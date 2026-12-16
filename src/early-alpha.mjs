@@ -14,8 +14,8 @@ const bool=x=>typeof x==="boolean"?Number(x):null;
 const safeWithin=(x,max)=>finite(x)?Number(between(x,0,max)):null;
 export function marketSample(e,now=Date.now(),cfg=DEFAULT_ALPHA){
  const chain=e.network??"solana",m=e.market??{},l=e.liveMarket??{},v=e.curveValue??{};
- const p=fresh(l.checkedAt,now,cfg.marketFreshMs)&&positive(l.priceUsd)?l:fresh(m.checkedAt,now,cfg.marketFreshMs)&&positive(m.priceUsd)?m:null;
- if(p){return {at:p.checkedAt,price:p.priceUsd,venue:p.pairAddress?"dex:"+p.pairAddress:null,source:p.source??null,liquidity:finite(p.liquidityUsd)&&p.liquidityUsd>=0?p.liquidityUsd:null,valuation:positive(p.marketCap)?p.marketCap:positive(p.fdv)?p.fdv:null,valuationKind:positive(p.marketCap)?"market cap":positive(p.fdv)?"FDV":null,change5m:finite(p.change5m)?p.change5m:null};}
+ const p=[l,m].filter(x=>fresh(x.checkedAt,now,cfg.marketFreshMs)&&positive(x.priceUsd)).sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0]??null;
+ if(p){return {at:p.checkedAt,price:p.priceUsd,venue:p.pairAddress&&!String(p.source??"").includes("aggregate liquidity")?"dex:"+p.pairAddress:null,source:p.source??null,liquidity:finite(p.liquidityUsd)&&p.liquidityUsd>=0?p.liquidityUsd:null,valuation:positive(p.marketCap)?p.marketCap:positive(p.fdv)?p.fdv:null,valuationKind:positive(p.marketCap)?"market cap":positive(p.fdv)?"FDV":null,change5m:finite(p.change5m)?p.change5m:null};}
  if(chain==="solana"&&e.onChainCurve?.complete===false&&fresh(v.checkedAt,now,cfg.marketFreshMs)&&positive(v.priceUsd))return {at:v.checkedAt,price:v.priceUsd,venue:e.curveAddress&&v.quoteAsset?"curve:"+e.curveAddress+":"+v.quoteAsset:null,source:"On-chain curve",liquidity:finite(v.realQuoteReservesUsd)&&v.realQuoteReservesUsd>=0?v.realQuoteReservesUsd:null,valuation:positive(v.impliedSupplyValueUsd)?v.impliedSupplyValueUsd:null,valuationKind:"implied supply value",change5m:null};
  return null;
 }
@@ -106,4 +106,28 @@ export function horizonOutcome(base,current,minutes,now=Date.now()){
  if(s&&b?.venue&&b.venue===s.venue&&b.source&&b.source===s.source&&positive(b.price)&&positive(s.price)&&at>=due&&at<=due+tolerance&&at<=now)return {status:"observed",at:s.at,returnPct:100*(s.price/b.price-1),liquidityChangePct:positive(b.liquidity)&&finite(s.liquidity)?100*(s.liquidity/b.liquidity-1):null,critical:current.critical??[],venue:s.venue};
  if(now>due+tolerance)return {status:"missing",at:new Date(now).toISOString(),reason:"No comparable source/venue observation in window",returnPct:null,liquidityChangePct:null,critical:current?.critical??[],venueChanged:!!(s?.venue&&b?.venue&&s.venue!==b.venue)};
  return null;
+}
+
+// Historical observations are matched to the original pair, never to a replacement pool.
+export function exactDexOutcome(pairs,k,base,now=Date.now()){
+ const [chain,mint]=k.split(":"),b=base.market;
+ if(!["solana","bsc","ethereum"].includes(chain)||!b?.venue?.startsWith("dex:")||!["DEX Screener","DEX Screener batched market observation"].includes(b.source)||!Array.isArray(pairs))return null;
+ const norm=x=>chain==="solana"?x:String(x??"").toLowerCase(),pair=b.venue.slice(4);
+ const p=pairs.find(x=>x?.chainId===chain&&norm(x.baseToken?.address)===norm(mint)&&norm(x.pairAddress)===norm(pair));
+ if(!p)return null;
+ const price=Number(p.priceUsd);
+ if(!positive(price))return null;
+ return {market:{at:new Date(now).toISOString(),venue:b.venue,source:b.source,price,liquidity:finite(p.liquidity?.usd)&&p.liquidity.usd>=0?p.liquidity.usd:null},critical:[],historicalMarketOnly:true};
+}
+export function retainAdverseSell(previous,current){
+ const bad=x=>["blocked","no-route-returned","high-impact"].includes(x?.state);
+ return bad(previous)&&!bad(current)&&!["route-quoted","simulation-passed"].includes(current?.state)?previous:current;
+}
+// Chronological holdout, with coverage separately disclosed. No training or activation.
+export function alphaHoldout(rows,minutes){
+ const valid=rows.filter(x=>x.minutes===minutes&&Number.isFinite(Date.parse(x.baselineAt))).sort((a,b)=>Date.parse(a.baselineAt)-Date.parse(b.baselineAt));
+ const cut=Math.floor(valid.length*.7),boundary=Date.parse(valid[cut]?.baselineAt??"");
+ const train=valid.slice(0,cut).filter(x=>Date.parse(x.outcome?.at??"")<boundary),test=valid.slice(cut);
+ const group=a=>{const observed=a.filter(x=>x.outcome?.status==="observed"&&finite(x.outcome.returnPct));return {total:a.length,observed:observed.length,missing:a.length-observed.length,meanReturnPct:observed.length?observed.reduce((s,x)=>s+x.outcome.returnPct,0)/observed.length:null};};
+ return {minutes,train:group(train),holdout:group(test),watchlist:group(test.filter(x=>x.liveLead===true)),baseline:group(test),activated:false,status:train.length>=100&&test.length>=30?"descriptive-holdout":"insufficient-data",warning:"Bounded cohort; missing outcomes may be non-random. Observed mark prices, not executable returns."};
 }
