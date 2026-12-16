@@ -1,0 +1,14 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {researchPriority,priorityBatch,riskDue,priorityCounts} from "../src/research-priority.mjs";
+const now=Date.parse("2026-12-16T15:00:00Z"),at=n=>new Date(n).toISOString();
+const empty={mint:"A".repeat(44),network:"solana"};
+const one={...empty,socialEvidence:{website:"https://example.org"}};
+test("no socials means deferred deep research, not deletion or verified rejection",()=>{const p=researchPriority(empty,now);assert.equal(p.priority,"NO_SOCIAL");assert.equal(p.deepAllowed,false);assert.equal(p.marketMs,3600000);assert.equal(riskDue(empty,now),false);});
+test("a new exact-contract social claim automatically restores research eligibility",()=>{const p=researchPriority({...empty,publicSocial:{links:["https://x.com/example"],checkedAt:at(now)}},now);assert.equal(p.priority,"LOW");assert.equal(p.deepAllowed,true);assert.equal(riskDue(one,now),true);});
+test("incumbents and owner watches retain priority even if social evidence is unavailable",()=>{for(const opts of [{protectedCandidate:true},{ownerWatched:true}]){assert.equal(researchPriority(empty,now,opts).priority,"INCUMBENT");assert.equal(riskDue(empty,now,opts),true);}});
+test("known adverse finding continues risk review, never treated as cleared",()=>{assert.equal(researchPriority(empty,now,{adverse:true}).priority,"RISK_REVIEW");assert.equal(riskDue(empty,now,{adverse:true}),true);});
+test("fresh valid exit evidence and recent attempts avoid redundant requests",()=>{assert.equal(riskDue({...one,sellability:{state:"simulation-passed",checkedAt:at(now-30000)}},now),false);assert.equal(riskDue({...one,lastRiskAttempt:at(now-60000)},now),false);assert.equal(riskDue({...one,sellability:{state:"unknown",checkedAt:at(now-30000)}},now),true);});
+test("batch reserves incumbent and discovery exploration capacity",()=>{const rows=Array.from({length:12},(_,i)=>({k:String(i),payload:JSON.stringify(i<8?one:empty),due:at(now-1000),state:"RESEARCH_PENDING"}));const keep=new Set(["0","1","2","3","4"]);const batch=priorityBatch(rows,now,keep,6);assert.equal(batch.length,6);assert.equal(batch.filter(x=>keep.has(x.k)).length,3);assert.ok(batch.some(x=>x.priorityInfo.priority==="NO_SOCIAL"));assert.equal(new Set(batch.map(x=>x.k)).size,6);});
+test("missing social status never inferred from malformed or unsafe claims",()=>{assert.equal(researchPriority({...empty,socialEvidence:{website:"http://example.org",x:"https://x.com/search"}},now).priority,"NO_SOCIAL");});
+test("priority telemetry counts distinct network cohorts without marking claims verified",()=>{const result=priorityCounts([empty,{...one,network:"bsc",mint:"0x"+"a".repeat(40)},{...one,network:"ethereum",mint:"0x"+"a".repeat(40)}],now,new Set());assert.equal(result.counts.NO_SOCIAL,1);assert.equal(result.counts.LOW,2);assert.equal(result.byChain.ethereum.LOW,1);assert.equal(result.byChain.bsc.LOW,1);});
