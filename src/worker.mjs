@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 export function normalize(raw, now = Date.now()) {
@@ -23,7 +24,7 @@ async function rpc(env,method,params) {
   const j=await r.json(); if(j.error) throw Error("RPC returned error"); return j.result;
 }
 async function sample() {
-  const response=await fetch("https://pumpportal.fun/api/data",{headers:{Upgrade:"websocket"},signal:AbortSignal.timeout(8000)});
+  const response=await fetch("https://pumpportal.fun/api/data",{headers:{Upgrade:"websocket"}});
   const ws=response.webSocket;
   if(!ws) throw Error("Feed unavailable");
   const events=[];
@@ -33,10 +34,26 @@ async function sample() {
     const timer=setTimeout(()=>finish(),15000);
     ws.addEventListener("message",e=>{try{const v=normalize(JSON.parse(e.data));if(v&&events.length<100)events.push(v);}catch{}});
     ws.addEventListener("error",()=>finish(Error("Feed socket error")));
-    ws.addEventListener("close",()=>finish(Error("Feed closed early")));
+    ws.addEventListener("close",()=>finish(events.length?null:Error("PumpPortal closed without events")));
     try{ws.accept();ws.send(JSON.stringify({method:"subscribeNewToken"}));ws.send(JSON.stringify({method:"subscribeMigration"}));}catch{finish(Error("Feed subscription failed"));}
   });
   return events;
+}
+// Free standard RPC. Deliberately bounded sampling, not exhaustive program indexing.
+async function rpcDiscovery(env){
+  const rows=await rpc(env,"getSignaturesForAddress",[PUMP,{limit:16,commitment:"confirmed"}]);
+  if(!Array.isArray(rows))throw Error("RPC discovery invalid result");
+  const selected=rows.filter(x=>x.err===null&&typeof x.signature==="string").slice(0,8);
+  const events=[];let inspected=0;
+  for(let i=0;i<selected.length;i+=4){
+    const batch=await Promise.allSettled(selected.slice(i,i+4).map(async x=>{
+      const tx=await rpc(env,"getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]);
+      return {tx,signature:x.signature};
+    }));
+    for(const x of batch)if(x.status==="fulfilled"&&x.value.tx){inspected++;events.push(...parsePumpTransaction(x.value.tx,x.value.signature));}
+  }
+  if(!inspected)throw Error("RPC discovery did not inspect a transaction");
+  return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");}
@@ -63,7 +80,14 @@ export class Radar {
     this.running=true;
     const started=new Date().toISOString();this.put("status",{started,state:"sampling",mode:"15-second sample per minute; not continuous"});
     try{
-      const events=await sample();let added=0;const candidates=[];
+      let discovery,feedError=null;
+      const lastFailure=this.get("pumpportal_failure")??0;
+      if(Date.now()-lastFailure>15*60000){
+        try{const events=await sample();if(events.length)discovery={events,inspected:null,source:"PumpPortal sample"};else throw Error("Empty PumpPortal sample");}
+        catch{feedError="PumpPortal unavailable; using RPC";this.put("pumpportal_failure",Date.now());}
+      }
+      if(!discovery)discovery=await rpcDiscovery(this.env);
+      const events=discovery.events;let added=0;const candidates=[];
       for(const e of events){
         if([...this.sql.exec("SELECT 1 FROM events WHERE signature=? AND kind=?",e.signature,e.kind)].length)continue;
         this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
@@ -71,7 +95,7 @@ export class Radar {
       }
       let enriched=0,sent=0;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
-      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN kind='migration' THEN 0 ELSE 1 END, CASE WHEN tries=0 THEN 0 ELSE 1 END,next LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString())];
+      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN tries=0 THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END, next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString())];
       for(const q of due){
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
@@ -88,6 +112,9 @@ export class Radar {
             if(market.ok){e.market=marketEvidence(await market.json(),e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
+          if(e.curveAddress&&e.globalAddress){
+            try{const [curve,global]=await Promise.all([rpc(this.env,"getAccountInfo",[e.curveAddress,{encoding:"base64",commitment:"confirmed"}]),rpc(this.env,"getAccountInfo",[e.globalAddress,{encoding:"base64",commitment:"confirmed"}])]);e.onChainCurve=decodeCurve(curve,global);}catch{}
+          }
           e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
@@ -99,8 +126,8 @@ export class Radar {
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
-      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,mode:"15-second sample per minute; gaps not recovered"});
-    }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:String(e.message).slice(0,120),mode:"sampled discovery"});}
+      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,feedError,mode:"bounded minute sampling; launches can be missed"});
+    }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;}
   }
   async notify(e){
@@ -193,7 +220,7 @@ export class Radar {
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({status,events,alerts,tracked,telegram:this.get("telegram_status"),coverage:"Sampled feed only. Missing data is unknown. Preliminary DEX momentum only; no verified utility alerts."});
+    return json({status,events,alerts,tracked,telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample. Missing launches and risk data remain unknown. Preliminary research only."});
   }
 }
 

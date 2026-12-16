@@ -64,4 +64,4 @@ jobs:
           PY
       - name: Check live dashboard API
         run: |
-          curl --fail --silent --show-error --retry 3 --retry-delay 5 https://gemradar-ai.pawansatoshi.workers.dev/api/events | python -c 'import json,sys; j=json.load(sys.stdin); assert isinstance(j["events"],list); assert isinstance(j["status"],dict); assert isinstance(j["alerts"],list); print(json.dumps({"status":j["status"],"stored_events":len(j["events"]),"alert_attempts":len(j["alerts"])}))'
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 https://gemradar-ai.pawansatoshi.workers.dev/api/events | python -c 'import json,sys; j=json.load(sys.stdin); assert isinstance(j["events"],list); assert isinstance(j["status"],dict); assert isinstance(j["alerts"],list); assert j["status"].get("state")=="ok", "Scanner not operational"; print(json.dumps({"status":j["status"],"stored_events":len(j["events"]),"alert_attempts":len(j["alerts"])}))'
