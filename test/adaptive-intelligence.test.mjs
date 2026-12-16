@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {MarketCache,requestMetrics,disagreementAudit,admitRequest,informationPriority,freezeDecision,shadowCalibration} from "../src/adaptive-intelligence.mjs";
+import {MarketCache,requestMetrics,disagreementAudit,admitRequest,informationPriority,freezeDecision,shadowCalibration,frozenDisagreementReport} from "../src/adaptive-intelligence.mjs";
 const now=Date.parse("2026-12-16T12:00:00Z"),a="0x"+"a".repeat(40),b="0x"+"b".repeat(40);
 const url=(chain,...mints)=>"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(",");
 const pair=(chain,address)=>({chainId:chain,baseToken:{address}});
@@ -53,4 +53,10 @@ test("shadow calibration excludes future training outcomes and legacy decisions"
  const rows=Array.from({length:100},(_,i)=>{const at=new Date(now+i*3600000).toISOString();return {minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at),at)},outcome:{status:"observed",returnPct:20,at:new Date(now+(i+1)*3600000).toISOString()}}});
  const r=shadowCalibration(rows,60,{minTrain:20,minTest:20});assert.equal(r.train,69);assert.equal(r.holdout,30);assert.equal(r.ready,true);assert.equal(r.activated,false);assert.ok(r.brier<.01);
  rows[0].baseline={};assert.equal(shadowCalibration(rows,60).train,68);
+});
+
+test("frozen disagreement outcome report excludes legacy and separates veto and missing outcomes",()=>{
+ const at=new Date(now).toISOString(),outcome={status:"observed",returnPct:20,at:new Date(now+3600000).toISOString()};
+ const rows=[{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at),at)},outcome},{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at,["blocked"]),at)},outcome},{minutes:60,baselineAt:at,baseline:{},outcome},{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at),at)},outcome:{status:"missing"}}];
+ const r=frozenDisagreementReport(rows,60);assert.equal(r.cohort,3);assert.equal(r.report.both.positive,1);assert.equal(r.report.both.missing,1);assert.equal(r.report.veto.observed,1);
 });
