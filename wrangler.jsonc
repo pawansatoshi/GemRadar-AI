@@ -14,7 +14,10 @@
         "name": "RADAR",
         "class_name": "Radar"
       }
-    ]
+    ],
+    "code_update_strategy": {
+      "mode": "immediate"
+    }
   },
   "migrations": [
     {

@@ -23,7 +23,7 @@ export function riskLabel(e,now=Date.now()){
 }
 const cb=(text,callback_data)=>({text,callback_data});
 export function homeKeyboard(){return {inline_keyboard:[
- [cb("💎 Find Gems","/gems"),cb("🚀 New Tokens","/scan")],
+ [cb("🏆 AI Top 10","/top10")],[cb("💎 Find Gems","/gems"),cb("🚀 New Tokens","/scan")],
  [cb("🔥 Momentum","/trending"),cb("🔄 Migration","/migration")],
  [cb("🛡 Security Check","/check"),cb("🐋 Wallet Activity","/whales")],
  [cb("⭐ Watchlist","/watchlist"),cb("🔔 Alerts","/alerts")],
