@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {socialProfile} from "./social.mjs";
 import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
@@ -106,7 +107,7 @@ export class Radar {
     const valid=result.filter(x=>x.status==="fulfilled"&&x.value.tx);
     return activitySample(valid.flatMap(x=>tradeEvents(x.value.tx,e.mint,e.curveAddress,x.value.signature)),list.length,valid.length);
   }
-  enrichDisplay(e){const rows=[...this.sql.exec("SELECT payload FROM lab_observations WHERE mint=? ORDER BY bucket DESC LIMIT 288",e.mint)].map(r=>JSON.parse(r.payload));const display={...e,priceRange:priceRange(rows),riskLabel:riskLabel(e),links:tokenLinks(e.mint)};return {...display,displayPrice:currentPrice(display),researchState:researchState(display),missingEvidence:candidateReasons(display)};}
+  enrichDisplay(e){const rows=[...this.sql.exec("SELECT payload FROM lab_observations WHERE mint=? ORDER BY bucket DESC LIMIT 288",e.mint)].map(r=>JSON.parse(r.payload));const display={...e,socialProfile:socialProfile(e),priceRange:priceRange(rows),riskLabel:riskLabel(e),links:tokenLinks(e.mint)};return {...display,displayPrice:currentPrice(display),researchState:researchState(display),missingEvidence:candidateReasons(display)};}
   recordObservation(e){
     const o=observation(e);if(!o)return;
     this.sql.exec("INSERT OR IGNORE INTO lab_observations VALUES(?,?,?,?)",o.mint,Math.floor(Date.parse(o.at)/300000),o.at,JSON.stringify(o));
@@ -208,7 +209,7 @@ export class Radar {
             }catch{}
             try{
               const asset=await this.read("getAsset",{id:e.mint});
-              if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,links:[links.external_url,links.website,links.twitter,links.telegram].filter(x=>typeof x==="string").slice(0,4)};}
+              if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord].filter(x=>typeof x==="string").slice(0,12)};}
             }catch{}
           }
           // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
@@ -224,7 +225,7 @@ export class Radar {
             this.put("risk_lookup_at",Date.now());
             try{const response=await fetch("https://api.rugcheck.xyz/v1/tokens/"+e.mint+"/report/summary?cacheOnly=true",{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(6000)});if(response.ok)e.thirdPartyRisk=riskSummary(await response.json(),e.mint);}catch{}
           }
-          e.socialEvidence=socialEvidence({websites:[...(e.market?.socialClaims?.websites??[]),...(e.metadataClaims?.links??[])],socials:e.market?.socialClaims?.socials??[]});
+          e.socialEvidence=socialProfile({...e,socialEvidence:null});
           if(!e.name){const prior=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? AND kind='create' ORDER BY observed DESC LIMIT 1",e.mint)][0];if(prior){const known=JSON.parse(prior.payload);if(known.name)e.name=known.name;}}
           e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);if(e.thirdPartyRisk?.materialFlag)e.assessment.flags.push("Third-party material risk flag; review RugCheck");
           e.signal=signal(e)??earlySignal(e);
