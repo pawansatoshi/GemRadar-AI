@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
@@ -258,7 +259,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:renderBotAlert(e,tokenBrief).slice(0,3900),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:localAlert(e,langOf(this.get("bot_language"))).slice(0,3900),reply_markup:localKeyboard(tokenKeyboard(e),langOf(this.get("bot_language"))),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
@@ -290,34 +291,35 @@ export class Radar {
         const status=this.get("status")??{state:"not yet scanned"};
         const count=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;
         const args=input.split(/\s+/).slice(1);
-        let keyboard=homeKeyboard();
+        let language=langOf(this.get("bot_language"));const t=k=>tr(language,k);let keyboard=homeKeyboard();let localized=false;
         let lookup=mint=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;};
         let reply;
-        if(cmd==="/help"){const topic=TOPICS[args[0]]??TOPICS.start;reply="📘 GemRadar AI User Guide\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();}
-        else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=r?calcText(r):"🧮 Paper-trade profit/loss calculator\nEnter: /calc budget entry exit buyCost sellCost\nAll values in USD; costs are optional dollar amounts.\nExample: /calc 20 0.000010 0.000012 0.20 0.20\nUse hypothetical prices, including adverse scenarios. No trade is placed.";keyboard=helpKeyboard();}
+        if(cmd==="/lang"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma";keyboard=languageKeyboard();}localized=true;}
+        else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();localized=true;}
+        else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=localCalc(language,r);keyboard=helpKeyboard();localized=true;}
         else if(cmd==="/start"||cmd==="/menu"){
           const settings=this.settings();const quote=this.get("sol_quote");const fresh=quote&&Date.now()-Date.parse(quote.checkedAt)<300000;
-          reply="💎 GemRadar AI\nSolana research assistant\n\nScanner: "+status.state+" | Stored events: "+count+"\nSOL price: "+(fresh?"$"+quote.usd.toFixed(2):"unavailable")+"\nAlert mode: "+settings.alertMode+"\n\nChoose a button. Find Gems = corroborated utility. New Tokens = raw discoveries. Momentum = high-risk observations. No trading or wallet custody. Tap Help for the beginner guide and calculator.";
+          reply="💎 GemRadar AI\n"+t("scanner")+": "+localState(language,status.state)+" | "+t("stored")+": "+count+"\n"+t("sol")+": "+(fresh?"$"+quote.usd.toFixed(2):t("unavailable"))+"\n"+t("mode")+": "+localMode(language,settings.alertMode)+"\n\n"+t("intro");localized=true;
         }
         else if(cmd==="/watch"||cmd==="/unwatch"||cmd==="/watchlist"){
           let watch=this.get("watchlist")??[];
           if(cmd!=="/watchlist"&&isMint(args[0])){watch=cmd==="/watch"?[...new Set([args[0],...watch])].slice(0,25):watch.filter(x=>x!==args[0]);this.put("watchlist",watch);}
           const chosen=watch.slice(0,5).map(mint=>lookup(mint)??{mint,name:"Waiting for observations"});
-          reply="⭐ Owner watchlist ("+watch.length+"/25)\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):"Open a token and tap Watch to add it. Watchlist records observations; it does not guarantee coverage.");
+          reply="⭐ "+t("watchlist")+" ("+watch.length+"/25)\n"+(chosen.length?chosen.map(e=>localLine(e,language)).join("\n\n"):t("noWatch"))+"\n"+t("sampled");localized=true;
           keyboard=listKeyboard(chosen);
         }
         else if((cmd==="/detail"||cmd==="/refresh")&&isMint(args[0])){
-          const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply="Refresh queued for the next research cycle.\n\n"+tokenBrief(e);}else reply="No active research record for this mint.\n\n"+tokenBrief(e);}else reply=tokenBrief(e);keyboard=tokenKeyboard(e);
+          const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply=t("refreshQueued")+"\n\n"+localBrief(e,language);localized=true;}else {reply=t("empty")+"\n\n"+localBrief(e,language);localized=true;}}else {reply=localBrief(e,language);localized=true;}keyboard=tokenKeyboard(e);
         }
-        else if(cmd==="/testalert"){reply="🔔 TEST NOTIFICATION — GemRadar AI\nThis is a delivery test, not a token alert. Automatic alerts require a qualified candidate. No transaction executed.";}
-        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+ist(status.finished??status.started)+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
+        else if(cmd==="/testalert"){reply="🔔 GemRadar AI\n"+t("testOnly");localized=true;}
+        else if(cmd==="/status"){reply="GemRadar AI | "+t("status")+"\n"+t("scanner")+": "+localState(language,status.state)+"\n"+t("lastScan")+": "+ist(status.finished??status.started)+"\n"+t("stored")+": "+count+"\n"+t("sampled")+"\n"+t("mode")+": "+localMode(language,this.settings().alertMode)+"\n"+t("latency")+": "+(this.get("telegram_status")?.lastReplyDelaySeconds??t("unknown"))+" s";localized=true;}
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
           const chosen=(cmd==="/migration"?rows.filter(e=>e.kind==="migration").slice(0,5):selectCommand(rows,cmd)).map(e=>this.enrichDisplay(e));keyboard=listKeyboard(chosen);
-          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":cmd==="/migration"?"Migration observations":"Latest sampled discoveries")+"\nLast scan: "+ist(status.finished??status.started)+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>listLine(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
+          reply="GemRadar AI | "+t(cmd==="/gems"?"gems":cmd==="/trending"?"highMomentum":cmd==="/migration"?"migration":"scan")+"\n"+t("lastScan")+": "+ist(status.finished??status.started)+"\n\n"+(chosen.length?chosen.map(e=>localLine(e,language)).join("\n\n"):t(cmd==="/gems"?"noGems":"empty"))+"\n"+t("sampled")+"\nhttps://gemradar-ai.vercel.app";localized=true;
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
-          reply="Recent alert attempts:\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):"No alert attempts recorded.");
+          reply=t("alerts")+":\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):t("empty"));localized=true;
          }else if(cmd==="/utility"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 100")].map(r=>JSON.parse(r.payload)).filter(e=>e.socialEvidence?.x&&e.socialEvidence?.telegram&&e.socialEvidence?.website).slice(0,5);
           reply="Utility watch | Claimed social links only; no independently verified product/team.\n"+(rows.length?rows.map(e=>(e.name||e.mint)+" | "+e.mint+"\n"+e.socialEvidence.x+"\n"+e.socialEvidence.telegram+"\n"+e.socialEvidence.website).join("\n"):"No matching social claims in stored observations.");
@@ -342,10 +344,10 @@ export class Radar {
           else if(action==="verified_only"){settings.alertMode="verified-only";settings.policyRevision=2;}
           else if(action==="preliminary_opt_in"){settings.alertMode="qualified-research";settings.policyRevision=2;}
           this.put("settings",settings);
-          reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
+          reply=t("scanner")+": "+t(settings.paused?"paused":"enabled")+"\n"+t("automatic")+": "+t(settings.alerts?"enabled":"disabled")+"\n"+t("mode")+": "+localMode(language,settings.alertMode);localized=true;
         }
         else continue;
-        const payload={chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId&&cmd!=="/testalert"){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
+        const payload={chat_id:chat,text:((!localized&&language!=="en"?t("englishFallback")+"\n\n":"")+reply).slice(0,3900),reply_markup:localKeyboard(keyboard,language),link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId&&cmd!=="/testalert"){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
       this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});
