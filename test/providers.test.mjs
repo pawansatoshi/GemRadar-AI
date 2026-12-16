@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";import {riskSummary,runtimeEvidence} from "../src/providers.mjs";
+const now=Date.parse("2026-12-16T09:00:00Z"),stamp=new Date(now).toISOString();
+test("RugCheck invalid response stays unknown",()=>{assert.equal(riskSummary({score_normalised:0},"mint",now),null);assert.equal(riskSummary({mint:"different",score_normalised:20,risks:[]},"mint",now),null);});
+test("RugCheck flag retained without safety inference",()=>{const r=riskSummary({score_normalised:40,risks:[{name:"Concentration",level:"danger"}]},"mint",now);assert.equal(r.materialFlag,true);assert.match(r.reportAge,/unknown/);});
+test("native runtime evidence checks release and freshness",()=>{const r=runtimeEvidence({status:{release:"current",finished:stamp,state:"ok",added:2},telegram:{finished:stamp,state:"ok"},stored:5},"current",now);assert.equal(r.releaseMatches,true);assert.equal(r.scanFresh,true);assert.equal(r.stored,5);assert.equal(runtimeEvidence({status:{release:"old",finished:stamp}},"current",now+180001).scanFresh,false);});

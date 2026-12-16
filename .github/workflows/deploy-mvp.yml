@@ -7,6 +7,7 @@ on:
       - '.github/workflows/deploy-mvp.yml'
       - 'src/**'
       - 'test/**'
+      - 'scripts/verify-runtime.py'
       - 'wrangler.jsonc'
 permissions:
   contents: read
@@ -42,37 +43,8 @@ jobs:
           trap 'rm -f "$file"' EXIT
           python -c 'import json,os,sys; json.dump({k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},open(sys.argv[1],"w"))' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
-      - name: Verify native scheduler using read-only health API
-        shell: bash
-        run: |
-          python - <<'PY'
-          import json, os, time, urllib.request, urllib.error, datetime
-          release=os.environ["GITHUB_SHA"]
-          url="https://gemradar-ai.pawansatoshi.workers.dev/api/events"
-          for i in range(8):
-              try:
-                  with urllib.request.urlopen(url,timeout=15) as response:
-                      j=json.load(response)
-                  status=j.get("status") or {}; telegram=j.get("telegram") or {}
-                  events=j.get("events") or []
-                  fresh=False
-                  try:
-                      stamp=datetime.datetime.fromisoformat(status["finished"].replace("Z","+00:00"))
-                      fresh=0<=(datetime.datetime.now(datetime.timezone.utc)-stamp).total_seconds()<180
-                  except (KeyError,ValueError,TypeError):
-                      pass
-                  print(json.dumps({"status":status,"telegram":telegram,"stored_events":len(events),"fresh":fresh,"release_matches":status.get("release")==release}),flush=True)
-                  if status.get("release")==release and status.get("state")=="ok" and fresh and telegram.get("state")=="ok":
-                      if events:
-                          print("Native scheduler, Telegram polling and persisted event observed.",flush=True)
-                          break
-                      print("Scheduler healthy; actual launch ingestion not yet demonstrated.",flush=True)
-              except urllib.error.HTTPError as exc:
-                  print("Read-only health HTTP "+str(exc.code),flush=True)
-                  if exc.code in (401,403):
-                      raise SystemExit("Health endpoint access denied; inspect configured access policy.")
-              except Exception as exc:
-                  print("Health request "+type(exc).__name__,flush=True)
-              if i==7: raise SystemExit("Runtime acceptance not established.")
-              time.sleep(55)
-          PY
+      - name: Verify scheduled runtime through authorized Cloudflare tail
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python scripts/verify-runtime.py

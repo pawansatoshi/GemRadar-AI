@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {riskSummary,runtimeEvidence} from "./providers.mjs";
 import {tradeEvents,activitySample,creatorHistory,utilityGate,utilityAlert,observation,evaluateOutcomes,shadowModel} from "./lab.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 import {SOL,holderEvidence,solQuote,curveValuation,assess,reserveBudget} from "./evidence.mjs";
@@ -194,14 +195,20 @@ export class Radar {
             }catch{}
           }
           // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
-          e.independentReview=null;e.activity=null;e.creatorHistory=null;
+          e.independentReview=null;e.activity=null;e.creatorHistory=null;e.thirdPartyRisk=null;
           if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&Math.floor(Date.now()/60000)%3===0){
             try{e.activity=await this.activity(e);}catch{}
             const creator=e.onChainCurve?.creator??e.creator;
             if(isMint(creator)){try{e.creatorHistory=creatorHistory(await this.read("getSignaturesForAddress",[creator,{limit:20,commitment:"confirmed"}]));}catch{}}
           }
+          // Cache-only risk lookups, at most one per five minutes, no paid refresh.
+          const priorRisk=this.get("risk_lookup_at")??0;
+          if(e.transactionConfirmed&&Date.now()-priorRisk>=300000&&e.kind==="create"){
+            this.put("risk_lookup_at",Date.now());
+            try{const response=await fetch("https://api.rugcheck.xyz/v1/tokens/"+e.mint+"/report/summary?cacheOnly=true",{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(6000)});if(response.ok)e.thirdPartyRisk=riskSummary(await response.json(),e.mint);}catch{}
+          }
           e.socialEvidence=socialEvidence({websites:[...(e.market?.socialClaims?.websites??[]),...(e.metadataClaims?.links??[])],socials:e.market?.socialClaims?.socials??[]});
-          e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);
+          e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);if(e.thirdPartyRisk?.materialFlag)e.assessment.flags.push("Third-party material risk flag; review RugCheck");
           e.signal=signal(e)??earlySignal(e);
           if(!e.curveAddress||!e.holders?.complete||!Number.isFinite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct>20||!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
           e.utilityGate=utilityGate(e);
@@ -310,7 +317,7 @@ export class Radar {
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==="/tick"&&request.method==="POST"){
-      try{await this.tick();return json({status:this.get("status"),telegram:this.get("telegram_status")});}
+      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;return json({status:this.get("status"),telegram:this.get("telegram_status"),stored});}
       catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
     }
     const status=this.get("status")??{state:"not yet scanned"};
@@ -324,5 +331,5 @@ export class Radar {
 export default {
   async fetch(req,env){const p=new URL(req.url).pathname;
     if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/events"||p==="/health")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state");return new Response("Not found",{status:404});},
-  async scheduled(event,env,ctx){const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");}
+  async scheduled(event,env,ctx){const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify(runtimeEvidence(tick,env.RADAR_RELEASE??"unknown")));}
 };
