@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/early-alpha-v3']
+    branches: ['feat/early-alpha-v3', 'feat/persistent-alpha-v4']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,3 +21,9 @@ jobs:
       - name: Check module syntax
         run: |
           for file in src/*.mjs test/*.mjs; do node --check "$file"; done
+      - name: Install pinned browser test dependency
+        run: npm install --no-save --no-package-lock playwright@1.51.1
+      - name: Install Chromium for rendered checks
+        run: npx playwright install --with-deps chromium
+      - name: Render mobile and desktop and verify interactions
+        run: node scripts/verify-alpha-browser.mjs
