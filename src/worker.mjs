@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist} from "./upgrade.mjs";
@@ -103,7 +104,7 @@ export class Radar {
     const valid=result.filter(x=>x.status==="fulfilled"&&x.value.tx);
     return activitySample(valid.flatMap(x=>tradeEvents(x.value.tx,e.mint,e.curveAddress,x.value.signature)),list.length,valid.length);
   }
-  enrichDisplay(e){const rows=[...this.sql.exec("SELECT payload FROM lab_observations WHERE mint=? ORDER BY bucket DESC LIMIT 288",e.mint)].map(r=>JSON.parse(r.payload));return {...e,priceRange:priceRange(rows),riskLabel:riskLabel(e),links:tokenLinks(e.mint)};}
+  enrichDisplay(e){const rows=[...this.sql.exec("SELECT payload FROM lab_observations WHERE mint=? ORDER BY bucket DESC LIMIT 288",e.mint)].map(r=>JSON.parse(r.payload));const display={...e,priceRange:priceRange(rows),riskLabel:riskLabel(e),links:tokenLinks(e.mint)};return {...display,displayPrice:currentPrice(display),researchState:researchState(display),missingEvidence:candidateReasons(display)};}
   recordObservation(e){
     const o=observation(e);if(!o)return;
     this.sql.exec("INSERT OR IGNORE INTO lab_observations VALUES(?,?,?,?)",o.mint,Math.floor(Date.parse(o.at)/300000),o.at,JSON.stringify(o));
@@ -152,14 +153,15 @@ export class Radar {
         this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
         this.sql.exec("INSERT INTO research_queue(mint,signature,kind,created,next,tries) VALUES(?,?,?,?,?,0) ON CONFLICT(mint) DO UPDATE SET signature=CASE WHEN excluded.kind='migration' THEN excluded.signature ELSE research_queue.signature END,kind=CASE WHEN excluded.kind='migration' THEN excluded.kind ELSE research_queue.kind END,next=CASE WHEN excluded.kind='migration' THEN excluded.next ELSE research_queue.next END",e.mint,e.signature,e.kind,e.observedAt,e.observedAt);
       }
-      let enriched=0,sent=0;const qualified=[];const quote=await this.solPrice();
+      let enriched=0,sent=0;const qualified=[];const quote=await this.solPrice();const scanDeadline=Date.now()+35000;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
       const preferRepeat=Math.floor(Date.now()/60000)%3===0;const deep=preferRepeat;const watched=JSON.stringify(this.get("watchlist")??[]);
       const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN mint IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN tries>0 THEN next END ASC,next DESC LIMIT ?",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),watched,preferRepeat?1:0,deep?1:2)];
       for(const q of due){
+        if(Date.now()>scanDeadline)break;
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
-        const e=JSON.parse(row.payload);
+        const e=JSON.parse(row.payload);const priorRiskEvidence=e.thirdPartyRisk;
         try{
           const [account,tx,largest,supply]=await Promise.all([this.read("getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTransaction",[e.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]),this.read("getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),this.read("getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
@@ -197,8 +199,8 @@ export class Radar {
           // Expensive DAS checks reserved for fresh candidates with a usable price, on every third minute.
           if(e.transactionConfirmed&&deep){
             try{
-              const result=await this.read("getTokenAccounts",{mint:e.mint,page:1,limit:1000,displayOptions:{showZeroBalance:false}});
-              if(Array.isArray(result?.token_accounts)&&result.token_accounts.length===1000){const second=await this.read("getTokenAccounts",{mint:e.mint,page:2,limit:1000,displayOptions:{showZeroBalance:false}});if(Array.isArray(second?.token_accounts))result.token_accounts.push(...second.token_accounts);}
+              const result=await this.read("getTokenAccounts",{mint:e.mint,page:1,limit:1000,options:{showZeroBalance:false}});
+              if(Array.isArray(result?.token_accounts)&&result.token_accounts.length===1000){const second=await this.read("getTokenAccounts",{mint:e.mint,page:2,limit:1000,options:{showZeroBalance:false}});if(Array.isArray(second?.token_accounts))result.token_accounts.push(...second.token_accounts);}
               e.holders=holderEvidence(result,supply,e.mint,e.curveAddress,e.onChainCurve?.creator??e.creator);
               if(e.holders?.complete&&e.holders.creatorHoldingPct!==null)e.creatorHoldingPct=e.holders.creatorHoldingPct;
             }catch{}
@@ -208,7 +210,7 @@ export class Radar {
             }catch{}
           }
           // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
-          e.independentReview=null;e.activity=null;e.creatorHistory=null;e.thirdPartyRisk=null;
+          e.independentReview=null;e.activity=null;e.creatorHistory=null;e.thirdPartyRisk=riskFresh(priorRiskEvidence)?priorRiskEvidence:null;
           if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&deep){
             try{e.activity=await this.activity(e);}catch{}
             const creator=e.onChainCurve?.creator??e.creator;
@@ -229,13 +231,13 @@ export class Radar {
           this.recordObservation(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           const settings=this.settings();
-          if(settings.alerts&&e.candidate&&(e.utilityGate.eligible||settings.alertMode==="qualified-research"||settings.alertMode==="preliminary-opt-in"))qualified.push(e);
+          if(canNotify(settings,e))qualified.push(e);
         }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
         const age=Date.now()-Date.parse(q.created);
         const delay=age<30*60000?180000:age<3600000?600000:3600000;
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
-      for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
+      for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(canNotify(this.settings(),e)&&candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
@@ -255,7 +257,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:researchAlert(e,tokenBrief).slice(0,3900),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:renderBotAlert(e,tokenBrief).slice(0,3900),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
@@ -304,6 +306,7 @@ export class Radar {
         else if((cmd==="/detail"||cmd==="/refresh")&&isMint(args[0])){
           const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply="Refresh queued for the next research cycle.\n\n"+tokenBrief(e);}else reply="No active research record for this mint.\n\n"+tokenBrief(e);}else reply=tokenBrief(e);keyboard=tokenKeyboard(e);
         }
+        else if(cmd==="/testalert"){reply="🔔 TEST NOTIFICATION — GemRadar AI\nThis is a delivery test, not a token alert. Automatic alerts require a qualified candidate. No transaction executed.";}
         else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+ist(status.finished??status.started)+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
@@ -339,7 +342,7 @@ export class Radar {
           reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
         }
         else continue;
-        const payload={chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
+        const payload={chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId&&cmd!=="/testalert"){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
       this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});
@@ -349,14 +352,14 @@ export class Radar {
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==="/tick"&&request.method==="POST"){
-      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;return json({status:this.get("status"),telegram:this.get("telegram_status"),stored});}
+      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),stored});}
       catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
     }
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({status,events,alerts,tracked,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    return json({release:BUILD_RELEASE,status,events,alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
