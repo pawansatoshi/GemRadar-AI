@@ -1,0 +1,44 @@
+name: Telegram setup
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: telegram-setup
+  cancel-in-progress: false
+jobs:
+  discover-chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - name: Reply privately with chat ID
+        shell: python
+        run: |
+          import os, json, urllib.request
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          if not token:
+              raise SystemExit("TELEGRAM_BOT_TOKEN secret is missing.")
+          def api(method, payload):
+              url = "https://api.telegram.org/bot" + token + "/" + method
+              request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      result = json.load(response)
+              except Exception:
+                  raise SystemExit("Telegram API request failed. Check token and webhook configuration.") from None
+              if not result.get("ok"):
+                  raise SystemExit("Telegram rejected the request.")
+              return result["result"]
+          updates = api("getUpdates", {"limit": 100, "timeout": 0, "allowed_updates": ["message"]})
+          chats = set()
+          for update in updates:
+              message = update.get("message", {})
+              chat = message.get("chat", {})
+              if chat.get("type") == "private" and message.get("text", "").strip() == "/start" and isinstance(chat.get("id"), int):
+                  chats.add(chat["id"])
+          if not chats:
+              raise SystemExit("No pending private /start message. Send /start to your bot and retry.")
+          for chat_id in chats:
+              api("sendMessage", {"chat_id": chat_id, "text": "GemRadar AI setup successful. Your Telegram Chat ID: " + str(chat_id) + "\nSave it as TELEGRAM_CHAT_ID in your repository secrets. Never share your bot token."})
+          print("Setup reply delivered privately. No chat IDs or tokens logged.")
