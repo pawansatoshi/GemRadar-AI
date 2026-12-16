@@ -19,7 +19,7 @@ import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBo
 import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision,shadowCalibration,frozenDisagreementReport} from "./adaptive-intelligence.mjs";
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
-import {scanFinalizedPairs} from "./evm-events.mjs";
+import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
 import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
@@ -165,15 +165,17 @@ export class Radar {
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
   eventDue(now=Date.now()){
-    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);
+    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.get("evm_event_sources_"+c)??{},now));
   }
   async eventScan(){
     if(this.eventRunning||this.settings().paused)return;
     const now=Date.now(),preferred=this.get("evm_event_next")??"bsc",order=[preferred,preferred==="bsc"?"ethereum":"bsc"];
-    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);if(!chain)return;
+    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.get("evm_event_sources_"+c)??{},now));if(!chain)return;
     this.eventRunning=true;this.put("evm_event_attempt_"+chain,now);this.put("evm_event_next",chain==="bsc"?"ethereum":"bsc");
     try{
-      const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain));
+      const sources=this.get("evm_event_sources_"+chain)??{},provider=selectEventProvider(chain,sources,now);if(!provider)return;
+      const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain),{provider});
+      sources[provider]={lastAttempt:now,retryAt:result.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};this.put("evm_event_sources_"+chain,sources);
       const {rows=[],...status}=result;
       if(result.ok){
         for(const e of rows){
@@ -184,7 +186,7 @@ export class Radar {
         this.ingestCompetitive(rows);
         this.put("evm_event_cursor_"+chain,result.cursor);
       }
-      this.put("evm_event_status_"+chain,{...status,received:rows.length,state:result.ok?"ok":"degraded",at:new Date().toISOString()});
+      this.put("evm_event_status_"+chain,{...status,provider,sources,received:rows.length,state:result.ok?"ok":"degraded",at:new Date().toISOString()});
     }catch{this.put("evm_event_status_"+chain,{state:"degraded",reason:"Finalized event persistence unavailable",at:new Date().toISOString(),retryAt:now+180000});}
     finally{this.eventRunning=false;}
   }
