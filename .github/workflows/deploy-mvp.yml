@@ -40,8 +40,26 @@ jobs:
           umask 077
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
-          python -c 'import json,os,sys; json.dump({k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},open(sys.argv[1],"w"))' "$file"
+          python -c 'import json,os,sys,secrets; json.dump({**{k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},"RADAR_BOOTSTRAP_KEY":secrets.token_hex(32)},open(sys.argv[1],"w"))' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file"
+          python - "$file" <<'PY'
+          import json, sys, urllib.request, time
+          key=json.load(open(sys.argv[1]))["RADAR_BOOTSTRAP_KEY"]
+          url="https://gemradar-ai.pawansatoshi.workers.dev/admin/bootstrap"
+          for attempt in range(3):
+              request=urllib.request.Request(url,data=b"{}",headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
+              try:
+                  with urllib.request.urlopen(request,timeout=55) as response:
+                      result=json.load(response)
+                  print(json.dumps({"scanner":result.get("status"),"telegram":result.get("telegram")}))
+                  if (result.get("status") or {}).get("state")=="ok" and (result.get("telegram") or {}).get("state")=="ok":
+                      break
+              except Exception:
+                  print("Bootstrap endpoint unavailable on attempt "+str(attempt+1))
+              if attempt==2:
+                  raise SystemExit("Runtime bootstrap verification failed.")
+              time.sleep(46)
+          PY
       - name: Check live dashboard API
         run: |
           curl --fail --silent --show-error --retry 3 --retry-delay 5 https://gemradar-ai.pawansatoshi.workers.dev/api/events | python -c 'import json,sys; j=json.load(sys.stdin); assert isinstance(j["events"],list); assert isinstance(j["status"],dict); assert isinstance(j["alerts"],list); print(json.dumps({"status":j["status"],"stored_events":len(j["events"]),"alert_attempts":len(j["alerts"])}))'
