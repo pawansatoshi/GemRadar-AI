@@ -20,9 +20,9 @@ export function metadataLinks(raw){
  const fields=["website","external_url","twitter","x","telegram","discord","github"];
  return [...new Set([raw,raw.extensions,raw.socials,raw.links].filter(v=>v&&typeof v==="object").flatMap(v=>fields.map(k=>safeClaim(v[k]))).filter(Boolean))].slice(0,12);
 }
-export async function readMetadata(uri,fetcher=fetch){
+export async function readMetadata(uri,fetcher=(input,init)=>globalThis.fetch(input,init)){
  const url=metadataGateway(uri);if(!url)return [];
- try{const res=await fetcher(url,{signal:AbortSignal.timeout(4000),redirect:"error",headers:{Accept:"application/json"}});if(!res.ok||!res.body)return [];
+ try{const res=await fetcher(url,{signal:AbortSignal.timeout(4000),redirect:"manual",headers:{Accept:"application/json"}});if(!res.ok||!res.body)return [];
  const type=res.headers.get("content-type")??"";if(!/^(application\/json|application\/octet-stream|text\/plain)(?:;|$)/i.test(type))return [];
  const reader=res.body.getReader(),decoder=new TextDecoder();let bytes=0,text="";try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>65536){await reader.cancel();return [];}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
  return metadataLinks(JSON.parse(text));

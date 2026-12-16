@@ -1,0 +1,3 @@
+# Provider transport compatibility
+
+Previous authenticated runtime: Helius and Telegram OK, public market requests fail in 16–17 ms with a TypeError. Cloudflare introduced redirect:error support recently; unsupported runtime configurations reject before dispatch. Use manual redirects and never follow them; explicitly report 3xx. Invoke global fetch with its original receiver. Classify runtime errors without publishing raw messages or secrets. These are plausible root-cause fixes, not proven recovery until authenticated runtime logs show real provider data. No proxy, access bypass, new secret, or paid provider. Reference: https://developers.cloudflare.com/workers/runtime-apis/request/ and https://developers.cloudflare.com/workers/observability/errors/ .

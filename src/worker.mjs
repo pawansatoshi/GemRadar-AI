@@ -1,7 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
-import {publicJSON} from "./public-provider.mjs";
+import {publicJSON,errorCode} from "./public-provider.mjs";
 import {jupiterRecent} from "./jupiter-discovery.mjs";
 import {profilePoolRows,mergeProfileRows} from "./profile-discovery.mjs";
 import {publicProfiles,profileKey,readMetadata} from "./public-social.mjs";
@@ -97,7 +97,7 @@ export class Radar {
   }
   async providerJSON(key,url,validate){
     const host=new URL(url).hostname,prior=this.get("provider_cooldown_"+host);
-    const result=await publicJSON(url,{prior,validate});
+    let result;try{result=await publicJSON(url,{prior,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
     const {data,...status}=result;this.put("provider_health_"+key,status);
     if(status.retryAt)this.put("provider_cooldown_"+host,status);
     else if(result.ok)this.put("provider_cooldown_"+host,null);
@@ -131,7 +131,7 @@ export class Radar {
       status.state=res.ok||status.jupiter==="ok"?"ok":"degraded";
       const prior=this.get("profile_discovery_rows")??[];const merged=new Map(prior.filter(e=>Date.now()-Date.parse(e.market?.checkedAt)<240000).map(e=>[profileKey(e.network,e.mint),e]));for(const e of rows)merged.set(profileKey(e.network,e.mint),e);
       this.put("profile_discovery_rows",[...merged.values()].slice(0,90));status.pools=rows.length;this.put("profile_discovery_status",status);
-    }catch{this.put("profile_discovery_status",{...status,state:"degraded"});}finally{this.profileRunning=false;}
+    }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
   async evmScan(){
     if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<180000)return;
@@ -327,7 +327,7 @@ export class Radar {
           const priorRisk=this.get("risk_lookup_at")??0;
           if(e.transactionConfirmed&&Date.now()-priorRisk>=300000&&e.kind==="create"){
             this.put("risk_lookup_at",Date.now());
-            try{const response=await fetch("https://api.rugcheck.xyz/v1/tokens/"+e.mint+"/report/summary?cacheOnly=true",{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(6000)});if(response.ok)e.thirdPartyRisk=riskSummary(await response.json(),e.mint);}catch{}
+            try{const response=await fetch("https://api.rugcheck.xyz/v1/tokens/"+e.mint+"/report/summary?cacheOnly=true",{headers:{Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(6000)});if(response.ok)e.thirdPartyRisk=riskSummary(await response.json(),e.mint);}catch{}
           }
           if(deep&&e.transactionConfirmed)await this.solSafety(e,supply?.value?.decimals);
           e.socialEvidence=socialProfile({...e,publicSocial:this.get("public_social_profiles")?.[profileKey("solana",e.mint)],socialEvidence:null});
