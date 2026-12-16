@@ -29,9 +29,9 @@ export function advanceAggregate(previous,samples,now=Date.now()){
  }
  return {cohorts};
 }
-export function aggregateDue(state,now=Date.now(),limit=30){
+export function aggregateDue(state,now=Date.now(),limit=30,samples={}){
  const candidates=[];
- for(const c of state?.cohorts??[]){for(const minutes of RECOVERY_HORIZONS){if(c.outcomes[minutes])continue;const due=STAMP(c.at)+minutes*60000,deadline=due+Math.max(5,Math.min(60,Math.ceil(minutes*.1)))*60000;if(due<=now&&now<=deadline){candidates.push({key:c.key,deadline});break;}}}
+ for(const c of state?.cohorts??[]){for(const minutes of RECOVERY_HORIZONS){if(c.outcomes[minutes])continue;const due=STAMP(c.at)+minutes*60000,deadline=due+Math.max(5,Math.min(60,Math.ceil(minutes*.1)))*60000;if(due<=now&&now<=deadline){const m=samples[c.key]?.market,t=STAMP(m?.at);if(!(m?.source===AGGREGATE_SOURCE&&finite(m.price)&&m.price>0&&t>=due&&t<=deadline&&t<=now)){candidates.push({key:c.key,deadline});break;}}}}
  return [...new Set(candidates.sort((a,b)=>a.deadline-b.deadline).map(x=>x.key))].slice(0,limit);
 }
 export function aggregateSummary(state){
