@@ -98,15 +98,31 @@ export class Radar {
     if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+15000);
   }
   async providerJSON(key,url,validate){
-    const host=new URL(url).hostname,prior=this.get("provider_cooldown_"+host);
-    let result;try{result=await publicJSON(url,{prior,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
-    const {data,...status}=result;this.put("provider_health_"+key,status);
-    if(status.retryAt)this.put("provider_cooldown_"+host,status);
-    else if(result.ok)this.put("provider_cooldown_"+host,null);
-    return result;
+    const host=new URL(url).hostname;
+    // Shared coordinator for all callers, including the scanner. One in-flight request per host.
+    this.providerLocks??=new Set();
+    const prior=this.get("provider_cooldown_"+host),now=Date.now();
+    const record=result=>{const {data,...status}=result;this.put("provider_health_"+key,status);return result;};
+    if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at,http:prior.http});
+    if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
+    const gap=host==="api.geckoterminal.com"?6500:host==="api.jup.ag"?2200:host==="api.dexscreener.com"?1200:1500;
+    const wait=Math.max(0,(this.get("provider_last_request_"+host)??0)+gap-now);
+    if(wait>2500)return record({ok:false,state:"deferred",reason:"local request pacing",at:new Date(now).toISOString()});
+    this.providerLocks.add(host);
+    try{
+      if(wait)await new Promise(r=>setTimeout(r,wait));
+      const latest=this.get("provider_cooldown_"+host);
+      if(latest?.retryAt>Date.now())return record({ok:false,state:"cooldown",reason:latest.reason,retryAt:latest.retryAt,at:latest.at,http:latest.http});
+      this.put("provider_last_request_"+host,Date.now());
+      let result;try{result=await publicJSON(url,{prior:latest,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
+      if(result.http===429&&result.state!=="cooldown"){const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);this.put("provider_429_strikes_"+host,strikes);result.retryAt=Math.max(result.retryAt??0,Date.now()+Math.min(1800000,180000*2**(strikes-1)));}
+      if(result.retryAt)this.put("provider_cooldown_"+host,{...result,data:undefined});
+      else if(result.ok){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
+      return record(result);
+    }finally{this.providerLocks.delete(host);}
   }
   providerHealth(){
-    return Object.fromEntries(["dex-profiles","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
+    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
@@ -136,10 +152,12 @@ export class Radar {
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
   async evmScan(){
-    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<180000)return;
+    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<90000)return;
+    if((this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)>Date.now())return;
     this.evmRunning=true;this.put("evm_attempt",Date.now());
     try{
-      for(const chain of Object.keys(CHAINS)){
+      const selectedChain=(this.get("evm_discovery_cursor")??"bsc");this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      for(const chain of [selectedChain]){
       const key="evm_status_"+chain;try{
         const network=chain==="ethereum"?"eth":"bsc";const r=await this.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));if(!r.ok){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:r.reason});continue;}let rows=poolObservations(r.data,chain);
         for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);e.sellability=(["blocked","no-route-returned","high-impact"].includes(prev.sellability?.state)||prev.market?.pairAddress===e.market?.pairAddress)?prev.sellability??e.sellability:e.sellability;e.socialEvidence=prev.socialEvidence??null;e.priceHistory=Array.isArray(prev.priceHistory)?prev.priceHistory.slice(-47):[];e.liveMarket=prev.liveMarket??null;}}
@@ -310,7 +328,8 @@ export class Radar {
   }
   async alarm(){
     try{
-      if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
+      if(!this.settings().paused&&Date.now()-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=Date.now())await Promise.allSettled([this.pollCommands(),this.evmScan()]);
+      else if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
       else {const next=(this.get("market_task")??"profile")==="profile"?"profile":"evm";this.put("market_task",next==="profile"?"evm":"profile");await Promise.allSettled([this.pollCommands(),next==="profile"?this.profileScan():this.evmScan()]);}
       try{await this.updateTop10();}catch{}
     }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
@@ -346,7 +365,7 @@ export class Radar {
   read(method,params){this.reserve(["getTokenAccounts","getAsset"].includes(method)?10:1);return rpc(this.env,method,params);}
   async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;
     const last=this.get("sol_attempt")??0;if(Date.now()-last<60000)return null;this.put("sol_attempt",Date.now());
-    try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(5000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}
+    try{const r=await this.providerJSON("dex-sol-quote","https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,Array.isArray);if(r.ok){const q=solQuote(r.data);if(q){this.put("sol_quote",q);return q;}}}catch{}
     try{const r=await fetch("https://api.exchange.coinbase.com/products/SOL-USD/ticker",{signal:AbortSignal.timeout(5000)});if(r.ok){const q=quoteFallback(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;
   }
   async scan(){
@@ -399,8 +418,8 @@ export class Radar {
           e.top10TokenAccountsPct=accountConcentration(largest,supply);
           e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;e.largestAccounts=Array.isArray(largest?.value)?largest.value.slice(0,10).map(a=>({address:a.address,amount:a.amount})):null;
           try{
-            const market=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,{signal:AbortSignal.timeout(6000)});
-            if(market.ok){e.market=marketEvidence(await market.json(),e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
+            const market=await this.providerJSON("dex-sol-research","https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,Array.isArray);
+            if(market.ok){e.market=marketEvidence(market.data,e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
           if(e.transactionConfirmed&&e.curveAddress&&e.globalAddress){
