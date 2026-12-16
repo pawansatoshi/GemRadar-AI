@@ -19,11 +19,14 @@ function socialURL(row){
  return ["x","twitter"].includes(p)?"https://x.com/"+handle:["telegram","tg"].includes(p)?"https://t.me/"+handle:null;
 }
 export function socialProfile(e){
- const result={website:null,x:null,telegram:null,discord:null,other:null,verified:false,sources:{},checkedAt:e.checkedAt??null};
- function collect(values,source){for(const v of values){const c=classify(socialURL(v));if(c&&!result[c[0]]){result[c[0]]=c[1];result.sources[c[0]]=source;}}}
+ const result={website:null,x:null,telegram:null,discord:null,other:null,verified:false,sources:{},sourceMatches:{},conflicts:[],checkedAt:e.checkedAt??null};
+ function collect(values,source){for(const v of values){const c=classify(socialURL(v));if(c){const [k,url]=c;if(!result[k]){result[k]=url;result.sources[k]=source;}if(result[k]===url){result.sourceMatches[k]=[...new Set([...(result.sourceMatches[k]??[]),source])];}else if(!result.conflicts.includes(k))result.conflicts.push(k);}}}
  const j=e.socialEvidence??{},m=e.market?.socialClaims??{},md=e.metadataClaims??{};
  collect([...(m.websites??[]),...(m.socials??[])],"DEX Screener exact mint");
  collect(md.links??[],"Mint metadata");
+ collect(e.metadataJsonClaims?.links??[],"Mint-bound public IPFS metadata");
+ collect(e.publicSocial?.links??[],"DEX Screener public token profile");
+ collect([...(e.liveMarket?.socialClaims?.websites??[]),...(e.liveMarket?.socialClaims?.socials??[])],"DEX Screener pair metadata");
  collect([j.website,j.x,j.telegram,j.discord,j.other].filter(Boolean),"Stored project claim");
  result.availableCount=["website","x","telegram","discord","other"].filter(k=>result[k]).length;
  return result;
