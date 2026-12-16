@@ -40,7 +40,7 @@ jobs:
               raise SystemExit("Expected a private Telegram chat ID.")
           rpc = "https://mainnet.helius-rpc.com/?api-key=" + urllib.parse.quote(key, safe="")
           result = post(rpc, {"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}, "Helius RPC")
-          if result.get("result") != "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp":
+          if result.get("result") != "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d":
               raise SystemExit("Solana mainnet RPC check failed.")
           print("Helius mainnet connection verified.")
           base = "https://api.telegram.org/bot" + token + "/"
