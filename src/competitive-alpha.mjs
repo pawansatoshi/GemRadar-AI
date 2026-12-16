@@ -4,7 +4,7 @@ import {alphaScores,alphaSnapshot,marketSample,retainAdverseSell} from "./early-
 import {socialProfile} from "./social.mjs";
 import {priceRange} from "./ui.mjs";
 export const V4="persistent-alpha-v4";
-export const V4_CONFIG=Object.freeze({watch:{growth:30,entry:30,confidence:40},elite:{security:85,growth:75,entry:75,confidence:85},activeCap:240,archiveCap:1200,retentionDays:7,archiveDays:30,batch:30,refreshMs:180000,margin:3,confirmations:2,largeAdvantage:8});
+export const V4_CONFIG=Object.freeze({watch:{growth:30,entry:30,confidence:40},elite:{security:85,growth:75,entry:75,confidence:85},activeCap:240,archiveCap:1200,retentionDays:7,archiveDays:30,batch:30,refreshMs:120000,margin:3,confirmations:2,largeAdvantage:8});
 export const chains=["solana","bsc","ethereum"];
 const finite=Number.isFinite,stamp=x=>Date.parse(x??""),iso=x=>new Date(x).toISOString();
 const newer=(a,b)=>finite(stamp(a))&&(!finite(stamp(b))||stamp(a)>stamp(b));
@@ -18,9 +18,9 @@ export function mergeCandidate(old,incoming,now=Date.now()){
  const n={...incoming,network:incoming.network??"solana",mint:(incoming.network??"solana")==="solana"?incoming.mint:incoming.mint.toLowerCase()};
  const out=old?{...old}:{...n};
  const observed=[n.observedAt,n.checkedAt,n.market?.checkedAt,n.liveMarket?.checkedAt].filter(x=>dated(x,now)).sort((a,b)=>stamp(a)-stamp(b)).at(-1);
- const first=[old?.firstObserved,n.observedAt,n.checkedAt,n.market?.checkedAt].filter(x=>dated(x,now)).sort((a,b)=>stamp(a)-stamp(b))[0]??null;
+ const first=[old?.firstObserved,n.firstObserved,n.observedAt,n.checkedAt,n.market?.checkedAt].filter(x=>dated(x,now)).sort((a,b)=>stamp(a)-stamp(b))[0]??null;
  if(!first)return old??null;
- out.firstObserved=first;out.lastSeen=newer(observed,old?.lastSeen)?observed:old?.lastSeen??observed??first;
+ out.firstObserved=first;out.lastSeen=old?newer(observed,old.lastSeen)?observed:old.lastSeen??observed??first:n.lastSeen??observed??first;
  // Discovery metadata cannot advance security freshness or erase evidence.
  if(!old||(!profile(n)&&newer(n.checkedAt,old.checkedAt))){
    for(const [k,v] of Object.entries(n))if(v!==undefined&&v!==null&&!["market","liveMarket","sellability","jupiterAudit","thirdPartyRisk","assessment","authorities","evmContractAudit","holders","creatorHoldingPct","insiderPct","sniperPct","bundlerPct","priceRange","priceHistory"].includes(k))out[k]=v;
@@ -77,7 +77,7 @@ const compare=(a,b)=>b.alpha.rankScore-a.alpha.rankScore||b.alpha.scores.confide
 export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V4_CONFIG){
  const unique=new Map();for(const e of rows)if(validCandidate(e))unique.set(key(e),mergeCandidate(unique.get(key(e)),e,now));
  const rmap=new Map(reviews.map(r=>[key(r),r])),all=[];
- for(const [k,e] of unique){if(!e)continue;const base=assessPick(e,rmap.get(k),now),prior=previous[k],m=marketSample(e,now);
+ for(const [k,e] of unique){if(!e)continue;const base=assessPick(e,rmap.get(k),now),prior=previous[k]??e.competitiveRiskMemory,m=marketSample(e,now);
  // Use earlier comparable observation, not arrival order. Keep liquidity decline reference.
  const older=e.competitiveSamples?.filter(x=>m?.venue===x.venue&&m?.source===x.source&&stamp(x.at)<stamp(m.at)&&now-stamp(x.at)<=3600000).at(0);
  const a=alphaScores(e,base,{...prior,market:older??prior?.market},now);
