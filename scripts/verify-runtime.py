@@ -46,7 +46,7 @@ def main():
             except ValueError: continue
             buffer=""
             for item in records(value):
-                safe={k:item.get(k) for k in ("release","objectRelease","scanRelease","releaseMatches","scanner","scanFresh","telegram","telegramFresh","stored","received","added","source","verifiedAlerts")}
+                safe={k:item.get(k) for k in ("release","objectRelease","scanRelease","releaseMatches","scanner","scanFresh","telegram","telegramFresh","stored","received","added","source","verifiedAlerts","ranking")}
                 if safe["release"]!=release: continue
                 print(json.dumps(safe),flush=True)
                 if safe["releaseMatches"] is True and safe["scanner"]=="ok" and safe["scanFresh"] is True and safe["telegram"]=="ok" and safe["telegramFresh"] is True and isinstance(safe["stored"],int) and safe["stored"]>0 and isinstance(safe["added"],int) and safe["added"]>0:

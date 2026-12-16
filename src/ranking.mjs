@@ -42,8 +42,19 @@ export function assessPick(e,review,now=Date.now()){
  // A live research lead is not a qualified pick: price and liquidity must be fresh, at least one social claim must exist, and known adverse evidence excludes it.
  const adverse=e.authorities?.mintRevoked===false||e.authorities?.freezeRevoked===false||e.thirdPartyRisk?.materialFlag||e.jupiterAudit?.suspicious===true||["blocked","no-route-returned","high-impact"].includes(e.sellability?.state)||(finite(e.creatorHoldingPct)&&e.creatorHoldingPct>5)||(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>20)||(Array.isArray(e.assessment?.flags)&&e.assessment.flags.length>0);
  const socialCount=[p.website,p.x,p.telegram].filter(Boolean).length;
- const liveLead=Boolean(market&&liquidity&&socialCount>0&&!adverse&&fresh(chain==="solana"?e.chainBlockTime:e.poolCreatedAt,now,86400000));
- return {key:key(e),network:chain,mint:e.mint,name:e.name??e.symbol??"Unnamed token",score:rounded,liveLead,socialCount,qualified:recent&&market&&links&&identity&&distribution&&attribution&&risk&&control&&exit&&liquidity&&activity&&rounded>=85,reasons,review:r,checksPassed:11-reasons.length,priceUsd:price?.usd??null,priceAt:price?.at??null,marketCap:m.marketCap??null,impliedValue:v.impliedSupplyValueUsd??m.fdv??null,liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,low:e.priceRange?.samples>=2?e.priceRange.low:null,high:e.priceRange?.samples>=2?e.priceRange.high:null,socials:{website:p.website,x:p.x,telegram:p.telegram},links:e.links??{},checkedAt:e.checkedAt??null};
+ const lm=e.liveMarket;
+ const lmFresh=finite(lm?.priceUsd)&&lm.priceUsd>0&&fresh(lm.checkedAt,now,240000);
+ const observedPrice=lmFresh?{usd:lm.priceUsd,at:lm.checkedAt}:price;
+ const livePrice=!!observedPrice&&!observedPrice.cached&&fresh(observedPrice.at,now,240000);
+ const liveLiquidity=(lmFresh&&finite(lm.liquidityUsd)&&lm.liquidityUsd>=5000)||(finite(m.liquidityUsd)&&m.liquidityUsd>=5000&&fresh(m.checkedAt,now,240000))||curve;
+ const liveReasons=[];
+ if(!livePrice)liveReasons.push("Fresh observed price missing");
+ if(!liveLiquidity)liveReasons.push("Fresh liquidity below threshold or missing");
+ if(!socialCount)liveReasons.push("No project social link found");
+ if(adverse)liveReasons.push("Known risk flag or excessive concentration");
+ if(!fresh(chain==="solana"?e.chainBlockTime:e.poolCreatedAt,now,86400000))liveReasons.push("Recent confirmed event or pool timestamp missing");
+ const liveLead=liveReasons.length===0;
+ return {key:key(e),network:chain,mint:e.mint,name:e.name??e.symbol??"Unnamed token",score:rounded,liveLead,liveReasons,socialCount,livePriceUsd:observedPrice?.usd??null,livePriceAt:observedPrice?.at??null,liveLiquidityUsd:lmFresh?lm.liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,qualified:recent&&market&&links&&identity&&distribution&&attribution&&risk&&control&&exit&&liquidity&&activity&&rounded>=85,reasons,review:r,checksPassed:11-reasons.length,priceUsd:price?.usd??null,priceAt:price?.at??null,marketCap:m.marketCap??null,impliedValue:v.impliedSupplyValueUsd??m.fdv??null,liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,low:e.priceRange?.samples>=2?e.priceRange.low:null,high:e.priceRange?.samples>=2?e.priceRange.high:null,socials:{website:p.website,x:p.x,telegram:p.telegram},links:e.links??{},checkedAt:e.checkedAt??null};
 }
 export function rankPicks(rows,reviews=[],now=Date.now()){
  const unique=new Map();for(const e of rows){if(!valid(e))continue;const k=key(e),old=unique.get(k);if(!old||Date.parse(e.checkedAt??e.observedAt??0)>Date.parse(old.checkedAt??old.observedAt??0))unique.set(k,e);}
@@ -51,8 +62,10 @@ export function rankPicks(rows,reviews=[],now=Date.now()){
  const live=evaluated.filter(e=>e.liveLead&&!e.qualified).sort((a,b)=>b.checksPassed-a.checksPassed||b.score-a.score||b.socialCount-a.socialCount||a.key.localeCompare(b.key));
  const sorted=evaluated.filter(e=>e.qualified).sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
  const rank=a=>a.slice(0,10).map((e,i)=>({...e,rank:i+1}));
+ const liveRank=a=>rank(a).map(e=>({...e,priceUsd:e.livePriceUsd,priceAt:e.livePriceAt,liquidityUsd:e.liveLiquidityUsd}));
+ const diagnostics={};for(const e of evaluated)for(const reason of e.liveReasons)diagnostics[reason]=(diagnostics[reason]??0)+1;
  const pending=evaluated.filter(e=>!e.qualified).sort((a,b)=>b.checksPassed-a.checksPassed||a.key.localeCompare(b.key));
- return {policy:POLICY,at:new Date(now).toISOString(),evaluated:evaluated.length,qualified:sorted.length,liveCount:live.length,live:rank(live),liveByChain:Object.fromEntries(CHAINS.map(c=>[c,rank(live.filter(e=>e.network===c))])),overall:rank(sorted),chains:Object.fromEntries(CHAINS.map(c=>[c,rank(sorted.filter(e=>e.network===c))])),pending:pending.slice(0,10),pendingByChain:Object.fromEntries(CHAINS.map(c=>[c,pending.filter(e=>e.network===c).slice(0,10)])),warning:"Evidence ranking only; no guarantee of safety or returns. Pending projects are not recommendations."};
+ return {policy:POLICY,at:new Date(now).toISOString(),evaluated:evaluated.length,qualified:sorted.length,liveCount:live.length,diagnostics,live:liveRank(live),liveByChain:Object.fromEntries(CHAINS.map(c=>[c,liveRank(live.filter(e=>e.network===c))])),overall:rank(sorted),chains:Object.fromEntries(CHAINS.map(c=>[c,rank(sorted.filter(e=>e.network===c))])),pending:pending.slice(0,10),pendingByChain:Object.fromEntries(CHAINS.map(c=>[c,pending.filter(e=>e.network===c).slice(0,10)])),warning:"Evidence ranking only; no guarantee of safety or returns. Pending projects are not recommendations."};
 }
 export function rankingChanges(previous,next){
  const a=new Map((previous?.overall??[]).map(e=>[e.key,e])),b=new Map(next.overall.map(e=>[e.key,e]));

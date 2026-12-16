@@ -11,7 +11,9 @@ test("live lead requires fresh price, liquidity and social claims without known 
  const a=rankPicks([e],[],now);assert.equal(a.live.length,1);assert.equal(a.overall.length,0);assert.equal(a.live[0].socialCount,1);
  assert.equal(rankPicks([{...e,sellability:{state:"no-route-returned"}}],[],now).live.length,0);
  assert.equal(rankPicks([{...e,creatorHoldingPct:96}],[],now).live.length,0);
- assert.equal(rankPicks([e],[],now+181000).live.length,0);
+ assert.equal(rankPicks([e],[],now+241000).live.length,0);
  assert.equal(rankPicks([{...e,socialEvidence:{}}],[],now).live.length,0);
 });
 test("public menus do not expose fixture demo",()=>{assert.ok(!rankingKeyboard().inline_keyboard.flat().some(b=>b.callback_data?.includes("demo")));});
+
+test("fresh batched market does not turn unverified project into strict pick",()=>{const e={mint,chainBlockTime:at,checkedAt:at,socialEvidence:{website:"https://example.org"},liveMarket:{priceUsd:1,liquidityUsd:6000,checkedAt:at}};const x=rankPicks([e],[],now);assert.equal(x.live.length,1);assert.equal(x.overall.length,0);assert.equal(x.live[0].priceUsd,1);assert.ok(rankPicks([{mint}],[],now).diagnostics["No project social link found"]);});
