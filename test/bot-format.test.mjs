@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";import {selectCommand,tokenBrief,scanFallback} from "../src/bot-format.mjs";
+const now=Date.parse("2026-12-16T09:00:00Z"),checkedAt=new Date(now).toISOString();
+test("gems requires fresh corroborated evidence",()=>{const raw={mint:"raw",kind:"create",checkedAt};const qualified={mint:"qualified",kind:"create",checkedAt,utilityGate:{eligible:true}};assert.deepEqual(selectCommand([raw,qualified],"/gems",now),[qualified]);assert.deepEqual(selectCommand([qualified],"/gems",now+181000),[]);assert.deepEqual(selectCommand([raw],"/scan",now),[raw]);});
+test("Telegram displays stored USD evidence without fabricating price",()=>{assert.match(tokenBrief({mint:"a",checkedAt,curveValue:{impliedSupplyValueUsd:10000,priceUsd:0.00001}},now),/\$10,000 \(implied supply\)/);assert.match(tokenBrief({mint:"b"},now),/Value: unknown/);});
+test("fallback scan only when native cron stale",()=>{assert.equal(scanFallback({started:checkedAt},now+60000),false);assert.equal(scanFallback({started:checkedAt},now+180000),true);});

@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {selectCommand,tokenBrief,scanFallback} from "./bot-format.mjs";
 import {riskSummary,runtimeEvidence} from "./providers.mjs";
 import {tradeEvents,activitySample,creatorHistory,utilityGate,utilityAlert,observation,evaluateOutcomes,shadowModel} from "./lab.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
@@ -76,16 +77,17 @@ export class Radar {
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async ensureAlarm(){
-    if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+60000);
+    if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+15000);
   }
   async alarm(){
-    try{await this.scan();await this.pollCommands();}
-    finally{await this.ctx.storage.setAlarm(Date.now()+60000);}
+    try{
+      if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
+      else await this.pollCommands();
+    }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
   }
   async tick(){
     await this.ensureAlarm();
-    await this.scan();
-    await this.pollCommands();
+    await Promise.allSettled([this.pollCommands(),this.scan()]);
   }
   settings(){return {paused:false,alerts:true,alertMode:"verified-only",...(this.get("settings")??{})};}
   async activity(e){
@@ -252,7 +254,7 @@ export class Radar {
     if(!token||!/^\d+$/.test(chat??""))return;
     this.polling=true;
     const started=new Date().toISOString();
-    let replies=0;
+    let replies=0,maxReplyDelaySeconds=null;
     try{
       const api=async(method,body)=>{
         const r=await fetch("https://api.telegram.org/bot"+token+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(7000)});
@@ -272,11 +274,11 @@ export class Radar {
         const args=(m.text??"").trim().split(/\s+/).slice(1);
         let reply;
         if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts /utility /whales MINT /check MINT /settings\nResearch only, sampled coverage. /research shows outcome research. /settings shows alert controls.";
-        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode;
+        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
-          const chosen=(cmd==="/trending"?rows.filter(e=>e.signal):rows.filter(e=>e.kind==="create")).slice(0,5);
-          reply="GemRadar AI | "+(cmd==="/trending"?"Preliminary momentum":"Latest sampled discoveries")+"\nLast scan: "+(status.finished??status.started??"none")+" ("+status.state+")\n"+(chosen.length?chosen.map(e=>(e.name||e.symbol||"Token").slice(0,60)+" | "+e.mint+" | "+(e.marketCapSol??"unknown")+" SOL observed MC | unverified").join("\n"):"No matching stored observations. This is not proof that no tokens exist.")+"\nhttps://gemradar-ai.pawansatoshi.workers.dev";
+          const chosen=selectCommand(rows,cmd);
+          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":"Latest sampled discoveries")+"\nLast scan: "+(status.finished??status.started??"none")+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
           reply="Recent alert attempts:\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):"No alert attempts recorded.");
@@ -307,10 +309,10 @@ export class Radar {
           reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
         }
         else continue;
-        await api("sendMessage",{chat_id:chat,text:reply,link_preview_options:{is_disabled:true}});replies++;
+        await api("sendMessage",{chat_id:chat,text:reply.slice(0,3900),link_preview_options:{is_disabled:true}});replies++;maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
-      this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies});
+      this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:replies?maxReplyDelaySeconds:this.get("telegram_status")?.lastReplyDelaySeconds??null});
     }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration"});}
     finally{this.polling=false;const t=this.get("telegram_status");console.log(JSON.stringify({event:"radar_telegram",release:this.env.RADAR_RELEASE??"unknown",state:t?.state??"unknown",replies:t?.replies??0}));}
   }
