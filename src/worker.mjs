@@ -18,6 +18,7 @@ import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
 import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision,shadowCalibration,frozenDisagreementReport} from "./adaptive-intelligence.mjs";
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan} from "./intelligence-v5.mjs";
+import {paperSummary} from "./paper-research.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -293,7 +294,8 @@ export class Radar {
     for(const row of due){
       const base=JSON.parse(row.payload),current=samples[row.k],minutes=HORIZONS[row.step],out=horizonOutcome(base,current,minutes,evaluatedAt);
       if(!out)continue;
-      if(current?.historicalMarketOnly)out.critical=current.critical??null;
+      if(current?.historicalMarketOnly)out.critical=null;
+      if(out.status==="observed"){out.price=current.market.price;out.liquidity=current.market.liquidity;out.source=current.market.source;out.exitFeasibility=current.historicalMarketOnly?null:current.exitFeasibility??null;}
       if(out.status==="observed"&&Number.isFinite(current?.market?.price))base.minPrice=Math.min(base.minPrice??current.market.price,current.market.price);
       out.sampledDrawdownPct=Number.isFinite(base.minPrice)&&base.market?.price>0?100*(base.minPrice/base.market.price-1):null;
       this.sql.exec("INSERT OR IGNORE INTO alpha_outcomes VALUES(?,?,?,?)",row.k,minutes,next.at,JSON.stringify(out));
@@ -302,11 +304,11 @@ export class Radar {
     }
     this.sql.exec("DELETE FROM alpha_baselines WHERE step>=? AND at<?",HORIZONS.length,new Date(now-30*86400000).toISOString());
     this.sql.exec("DELETE FROM alpha_outcomes WHERE at<?",new Date(now-30*86400000).toISOString());
-    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("adaptive_shadow_calibration",HORIZONS.map(h=>shadowCalibration(rows,h)));this.put("adaptive_frozen_disagreements",HORIZONS.map(h=>frozenDisagreementReport(rows,h)));this.put("alpha_holdout_at",now);}
+    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.k AS key,b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({key:r.key,baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("adaptive_shadow_calibration",HORIZONS.map(h=>shadowCalibration(rows,h)));this.put("adaptive_frozen_disagreements",HORIZONS.map(h=>frozenDisagreementReport(rows,h)));this.put("adaptive_paper_summary",paperSummary(rows));this.put("alpha_holdout_at",now);}
   }
   alphaOutcomeSummary(){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
-    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
+    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper:this.get("adaptive_paper_summary"),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
   async updateTop10(){
     if(this.rankingRunning||this.settings().paused)return;
