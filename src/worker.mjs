@@ -309,7 +309,7 @@ export class Radar {
   }
   async recordAggregate(next){
     const now=Date.now(),samples={...(next.alphaObservations??{})},prior=this.get("aggregate_outcome_v51");
-    const due=aggregateDue(prior,now).filter(k=>{const m=samples[k]?.market;return m?.source!==AGGREGATE_SOURCE||Date.parse(m.at)<now-60000;});
+    const due=aggregateDue(prior,now,30,samples);
     if(due.length&&now-(this.get("aggregate_attempt_v51")??0)>=120000&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now){
       this.put("aggregate_attempt_v51",now);
       const mints=due.map(k=>k.slice(7)).filter(isMint);
