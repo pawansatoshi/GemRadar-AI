@@ -57,7 +57,7 @@ export function solQuoteEvidence(raw,mint,amount,now=Date.now()){
 }
 export function solAlertGate(e,now=Date.now()){
  const q=e.sellability,a=e.jupiterAudit,age=x=>now-Date.parse(x??"");
- return q?.state==="route-quoted"&&age(q.checkedAt)>=0&&age(q.checkedAt)<=180000&&Number.isFinite(q.priceImpactPct)&&q.priceImpactPct<=10&&a&&age(a.checkedAt)>=0&&age(a.checkedAt)<=180000&&a.suspicious===false&&Number.isFinite(a.organicScore)&&a.organicScore>=50;
+ return Boolean(q?.state==="route-quoted"&&age(q.checkedAt)>=0&&age(q.checkedAt)<=180000&&Number.isFinite(q.priceImpactPct)&&q.priceImpactPct<=10&&!!a&&age(a.checkedAt)>=0&&age(a.checkedAt)<=180000&&a.suspicious===false&&Number.isFinite(a.organicScore)&&a.organicScore>=50);
 }
 export function evmDisplay(e){
  const p=socialProfile(e);return {...e,socialProfile:p,displayPrice:e.market?.priceUsd?{usd:e.market.priceUsd,at:e.market.checkedAt,source:e.market.source,cached:false}:null,riskLabel:e.sellability?.state==="blocked"?"High observed risk":Date.now()-Date.parse(e.checkedAt)>600000?"Unknown / stale":"Incomplete evidence",researchState:"DEX pool research only"};
