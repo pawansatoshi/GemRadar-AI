@@ -22,3 +22,37 @@ export function outcome(rows){
   for(const row of usable){high=Math.max(high,row.price);drawdown=Math.max(drawdown,1-row.price/high);}
   return {observations:usable.length,firstPrice:first,lastPrice:last,changePct:100*(last/first-1),maxObservedDrawdownPct:100*drawdown};
 }
+
+export function creatorShare(owned,supply){
+  try{
+    if(!Array.isArray(owned?.value)||!Number.isInteger(supply?.value?.decimals))return null;
+    const total=BigInt(supply.value.amount);if(total<=0n)return null;
+    let balance=0n;for(const x of owned.value){const a=x?.account?.data?.parsed?.info?.tokenAmount?.amount;if(typeof a!=="string"||!/^\d+$/.test(a))return null;balance+=BigInt(a);}
+    return balance<=total?Number(balance*10000n/total)/100:null;
+  }catch{return null;}
+}
+// Excludes only the identified curve token account, not all protocol accounts.
+// This is the concentration of observed token accounts, not top beneficial owners.
+export function nonCurveAccountShare(largest,supply,curveToken){
+  try{
+    if(!Array.isArray(largest?.value)||!isMint(curveToken))return null;
+    const total=BigInt(supply.value.amount);if(total<=0n)return null;
+    const rows=largest.value.filter(x=>x.address!==curveToken);
+    if(!rows.length||rows.some(x=>typeof x.amount!=="string"||!/^\d+$/.test(x.amount)))return null;
+    const balances=rows.map(x=>BigInt(x.amount)).sort((a,b)=>a>b?-1:a<b?1:0);
+    const sum=balances.slice(0,10).reduce((a,b)=>a+b,0n);
+    return sum<=total?Number(sum*10000n/total)/100:null;
+  }catch{return null;}
+}
+export function earlySignal(e,now=Date.now()){
+  const c=e.onChainCurve,p=e.curveMovement,age=now-Date.parse(e.chainBlockTime??"");
+  if(e.kind!=="create"||e.transactionConfirmed!==true||!Number.isFinite(age)||age<0||age>1800000)return null;
+  if(e.authorities?.mintRevoked!==true||e.authorities?.freezeRevoked!==true||c?.complete!==false)return null;
+  if(!Number.isFinite(c.estimatedProgressPct)||c.estimatedProgressPct<10||c.estimatedProgressPct>85)return null;
+  if(!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||!Number.isFinite(e.top10NonCurveAccountsPct)||e.top10NonCurveAccountsPct>20)return null;
+  if(!p||!Number.isFinite(p.observedChangePct)||p.observedChangePct<5||now-Date.parse(p.previousAt)>900000||now-Date.parse(p.observedAt)>120000)return null;
+  return "preliminary-curve-momentum";
+}
+export function earlyAlert(e){
+  return ["GemRadar AI | Early bonding curve research (VERY HIGH RISK)","यह verified utility या buy recommendation नहीं है।",String(e.name||e.symbol||"Token").slice(0,80),e.mint,"Launch UTC: "+e.chainBlockTime,"Curve progress estimate: "+e.onChainCurve.estimatedProgressPct+"%","Observed curve price movement: "+e.curveMovement.observedChangePct.toFixed(2)+"%","Creator wallet holdings: "+e.creatorHoldingPct+"%","Largest non-curve token accounts: "+e.top10NonCurveAccountsPct+"% of total supply (not unique holders)","Mint/freeze revoked; team, insider, sniper, bundler and product verification remain unknown.","https://pump.fun/coin/"+e.mint].join("\n");
+}

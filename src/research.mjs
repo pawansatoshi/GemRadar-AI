@@ -25,7 +25,7 @@ export function signal(e,now=Date.now()){
   // Account-level concentration is a conservative screen, NOT a top-holder or insider metric.
   if(!Number.isFinite(e.top10TokenAccountsPct)||e.top10TokenAccountsPct>20)return null;
   const m=e.market;
-  if(!m||!Number.isFinite(m.marketCap)||m.marketCap<5000||m.marketCap>150000||m.liquidityUsd<5000||!Number.isFinite(m.volume5m)||m.volume5m<2000||!Number.isFinite(m.buys5m)||!Number.isFinite(m.sells5m)||m.buys5m<20||m.buys5m<1.5*Math.max(1,m.sells5m)||!Number.isFinite(m.change5m)||m.change5m<5)return null;
+  if(!m||!Number.isFinite(Date.parse(m.checkedAt))||now-Date.parse(m.checkedAt)>120000||!Number.isFinite(m.marketCap)||m.marketCap<5000||m.marketCap>150000||m.liquidityUsd<5000||!Number.isFinite(m.volume5m)||m.volume5m<2000||!Number.isFinite(m.buys5m)||!Number.isFinite(m.sells5m)||m.buys5m<20||m.buys5m<1.5*Math.max(1,m.sells5m)||!Number.isFinite(m.change5m)||m.change5m<5)return null;
   return "preliminary-dex-momentum";
 }
 export function alertText(e){

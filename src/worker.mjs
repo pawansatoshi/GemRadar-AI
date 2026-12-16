@@ -1,5 +1,5 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
-import {isMint,curveEvidence,socialEvidence,summary,outcome} from "./intelligence.mjs";
+import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
@@ -115,7 +115,8 @@ export class Radar {
       }
       let enriched=0,sent=0;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
-      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN tries=0 THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END, next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString())];
+      const preferRepeat=Math.floor(Date.now()/60000)%3===0;
+      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END,next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),preferRepeat?1:0)];
       for(const q of due){
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
@@ -137,6 +138,11 @@ export class Radar {
           }
           if(e.onChainCurve){
             const curve=e.onChainCurve;
+            e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;
+            if(isMint(curve.creator)){
+              try{const owned=await rpc(this.env,"getTokenAccountsByOwner",[curve.creator,{mint:e.mint},{encoding:"jsonParsed",commitment:"confirmed"}]);e.creatorHoldingPct=creatorShare(owned,supply);}catch{}
+            }
+            e.top10NonCurveAccountsPct=nonCurveAccountShare(largest,supply,e.curveTokenAccount);
             const price=Number(curve.virtualQuoteRaw)/Number(curve.virtualBaseRaw);
             const old=[...this.sql.exec("SELECT progress,ratio,at FROM curve_samples WHERE mint=? ORDER BY at DESC LIMIT 1",e.mint)][0];
             const at=new Date().toISOString();
@@ -145,7 +151,7 @@ export class Radar {
               e.curveMovement=old&&old.ratio>0?{observedChangePct:100*(price/old.ratio-1),previousAt:old.at,observedAt:at}:null;
             }
           }
-          e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e);
+          e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e)??earlySignal(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
         }catch{e.enrichmentError=true;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
@@ -170,7 +176,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
