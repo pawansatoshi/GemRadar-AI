@@ -44,3 +44,62 @@ export function disagreementAudit(rows,minutes=60,{costPct=2,minSamples=30}={}){
  }));
  return {policy:"prospective-disagreement-audit-v1",minutes,holdout:test.length,boundary:Number.isFinite(boundary)?new Date(boundary).toISOString():null,disagreements:test.filter(r=>policies.existing(r)!==policies.balanced(r)).length,report,ready:Object.values(report).every(r=>r.observed>=minSamples),mode:"shadow only; fixed hypothetical cost, not executable returns; no automatic model promotion"};
 }
+
+// Conservative internal budgets, not claims about provider quotas.
+const HOST_BUDGETS={"api.dexscreener.com":{cap:12,reserve:4},"api.geckoterminal.com":{cap:5,reserve:3},"api.jup.ag":{cap:8,reserve:2},"api.honeypot.is":{cap:5,reserve:1}};
+export function requestClass(key){
+ if(/^(dex-profiles|dex-market-|gecko-|jupiter-recent)/.test(key))return "discovery";
+ if(/^(honeypot-|jupiter-audit|jupiter-quote)/.test(key))return "risk";
+ if(/^alpha-history-/.test(key))return "history";
+ return "research";
+}
+export function admitRequest(old,host,key,now=Date.now()){
+ const cfg=HOST_BUDGETS[host],kind=requestClass(key);
+ if(!cfg)return {allowed:true,state:old??null,kind};
+ // Sliding 60-second window, durable across worker restarts. Failures consume capacity.
+ const events=(Array.isArray(old?.events)?old.events:[]).filter(e=>Number.isFinite(e.at)&&e.at<=now&&now-e.at<60000);
+ const nonDiscovery=events.filter(e=>e.kind!=="discovery").length;
+ const allowed=events.length<cfg.cap&&(kind==="discovery"||nonDiscovery<cfg.cap-cfg.reserve);
+ return {allowed,kind,state:{events:allowed?[...events,{at:now,kind}]:events},reason:allowed?null:"local discovery-reserved request budget",retryAt:allowed?null:Math.min(...events.map(e=>e.at))+60000};
+}
+const num=x=>typeof x==="number"&&Number.isFinite(x)?x:null;
+export function informationPriority(e,now=Date.now()){
+ const time=Date.parse(e?.lastSuccessfulRefresh??e?.liveMarket?.checkedAt??e?.market?.checkedAt??"");
+ const age=Number.isFinite(time)&&time<=now?Math.min(30,(now-time)/60000):30;
+ const claimCount=e?.publicSocial?.links?.length??e?.metadataClaims?.links?.length??0;
+ const market=e?.liveMarket??e?.market??{};
+ const hasPrice=num(market.priceUsd)>0,hasLiquidity=num(market.liquidityUsd)>0;
+ // Heuristic information gain proxy: not a learned probability or return estimate.
+ return Math.min(100,age+Math.min(3,claimCount)*10+(hasPrice?10:0)+(hasLiquidity?10:0)+(e?.sellability?.state==="unknown"?10:0));
+}
+export const DECISION_VERSION="odl-fixed-v2";
+export function birthFingerprint(s,at){
+ const m=s?.market,activity=s?.activity,stamp=Date.parse(at),observed=Date.parse(m?.at??"");
+ if(!Number.isFinite(stamp))return null;
+ const marketValid=Number.isFinite(observed)&&observed<=stamp&&stamp-observed<=240000;
+ const age=num(s?.tokenAgeMinutes),poolAge=num(s?.poolAgeMinutes);
+ return {version:"obf-v1",at,marketAt:marketValid?m.at:null,tokenAgeMinutes:age,poolAgeMinutes:poolAge,
+  features:{security:num(s?.scores?.security),growth:num(s?.scores?.growth),entry:num(s?.scores?.entry),confidence:num(s?.scores?.confidence),liquidity:marketValid?num(m.liquidity):null,valuation:marketValid?num(m.valuation):null,change5m:marketValid?num(m.change5m):null,distinctBuyers:Date.parse(activity?.checkedAt??"")<=stamp&&stamp-Date.parse(activity.checkedAt)<=300000?num(activity.distinctBuyers):null},
+  scope:"first recorded research snapshot; not necessarily token birth; missing is null"};
+}
+export function freezeDecision(s,at){
+ const f=birthFingerprint(s,at),veto=!!s?.critical?.length;
+ const existing=!veto&&!!f?.marketAt&&(s.qualified===true||s.liveLead===true);
+ const balanced=!veto&&!!f?.marketAt&&["security","growth","entry","confidence"].every(k=>Number.isFinite(s?.scores?.[k])&&s.scores[k]>=60);
+ return {version:DECISION_VERSION,at,veto,existing,balanced,fingerprint:f};
+}
+// Fit a deliberately simple, smoothed baseline probability in shadow mode.
+// Training outcomes must have been known strictly before the holdout starts.
+export function shadowCalibration(rows,minutes=60,{minTrain=100,minTest=30,thresholdPct=10}={}){
+ const eligible=rows.filter(r=>r.minutes===minutes&&r.baseline?.decision?.version===DECISION_VERSION&&!r.baseline.decision.veto&&r.baseline.decision.fingerprint?.marketAt&&Number.isFinite(Date.parse(r.baselineAt))).sort((a,b)=>Date.parse(a.baselineAt)-Date.parse(b.baselineAt));
+ const boundary=Date.parse(eligible[Math.floor(eligible.length*.7)]?.baselineAt??"");
+ const label=r=>r.outcome?.status==="observed"&&num(r.outcome.returnPct)!==null&&Date.parse(r.outcome.at)>=Date.parse(r.baselineAt)+minutes*60000?Number(r.outcome.returnPct>=thresholdPct):null;
+ const train=eligible.filter(r=>Date.parse(r.baselineAt)<boundary&&Date.parse(r.outcome?.at??"")<boundary&&label(r)!==null);
+ const test=eligible.filter(r=>Date.parse(r.baselineAt)>=boundary),observed=test.filter(r=>label(r)!==null);
+ const ready=train.length>=minTrain&&observed.length>=minTest&&observed.length/test.length>=.8;
+ const groups=[false,true].map(v=>{const a=train.filter(r=>r.baseline.decision.balanced===v);return {balanced:v,n:a.length,p:a.length>=20?(1+a.reduce((sum,r)=>sum+label(r),0))/(a.length+2):null};});
+ const comparable=observed.filter(r=>groups.find(g=>g.balanced===r.baseline.decision.balanced)?.p!==null);
+ const p0=train.length?(1+train.reduce((sum,r)=>sum+label(r),0))/(train.length+2):null;
+ const brier=p=>comparable.length?comparable.reduce((sum,r)=>sum+(p(r)-label(r))**2,0)/comparable.length:null;
+ return {version:"shadow-calibration-v1",minutes,thresholdPct,train:train.length,holdout:test.length,observed:observed.length,comparable:comparable.length,groups,ready:ready&&comparable.length>=minTest,brier:brier(r=>groups.find(g=>g.balanced===r.baseline.decision.balanced).p),baselineBrier:brier(()=>p0),activated:false,scope:"observed mark outcomes only; no execution or investment recommendation"};
+}
