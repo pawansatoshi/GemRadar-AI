@@ -16,7 +16,7 @@ import {socialProfile} from "./social.mjs";
 import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
-import {MarketCache,requestMetrics,disagreementAudit} from "./adaptive-intelligence.mjs";
+import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision,shadowCalibration} from "./adaptive-intelligence.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -118,6 +118,9 @@ export class Radar {
       if(wait)await new Promise(r=>setTimeout(r,wait));
       const latest=this.get("provider_cooldown_"+host);
       if(latest?.retryAt>Date.now())return record({ok:false,state:"cooldown",reason:latest.reason,retryAt:latest.retryAt,at:latest.at,http:latest.http});
+      const admission=admitRequest(this.get("adaptive_budget_"+host),host,key,Date.now());
+      if(!admission.allowed)return record({ok:false,state:"deferred",reason:admission.reason,retryAt:admission.retryAt,at:new Date().toISOString()});
+      this.put("adaptive_budget_"+host,admission.state);
       this.put("provider_last_request_"+host,Date.now());
       let result;try{dispatched=true;result=await publicJSON(url,{prior:latest,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
       if(result.http===429&&result.state!=="cooldown"){const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);this.put("provider_429_strikes_"+host,strikes);result.retryAt=Math.max(result.retryAt??0,Date.now()+Math.min(1800000,180000*2**(strikes-1)));}
@@ -240,8 +243,8 @@ export class Radar {
       const current=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0];if(!current||current.state==="ARCHIVED")continue;
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
       if(observed){refreshed++;next.lastSeen=prior.lastSeen;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;if(chain==="solana"&&researchPriority(prior,now).priority==="NO_SOCIAL"&&researchPriority(next,now).deepAllowed)this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(now).toISOString(),next.mint);}
-      const priority=researchPriority(next,now,{protectedCandidate:protectedKeys.has(r.k),adverse:current.state==="QUARANTINED"}),retries=observed?0:Math.min(10,current.retries+1),delay=observed?priority.marketMs:Math.max(priority.marketMs,Math.min(1800000,cfg.refreshMs*Math.max(1,retries)));
-      const due=new Date(Math.max(now+delay,result.retryAt??0)).toISOString();
+      const priority=researchPriority(next,now,{protectedCandidate:protectedKeys.has(r.k),adverse:current.state==="QUARANTINED"}),retries=observed?0:result.state==="deferred"?current.retries:Math.min(10,current.retries+1),delay=observed?priority.marketMs:Math.max(priority.marketMs,Math.min(1800000,cfg.refreshMs*Math.max(1,retries)));
+      const due=new Date(result.state==="deferred"?Math.max(now+60000,result.retryAt??0):Math.max(now+delay,result.retryAt??0)).toISOString();
       this.sql.exec("UPDATE competitive_candidates SET due=?,lastAttempt=?,retries=?,payload=? WHERE k=?",due,new Date(now).toISOString(),retries,JSON.stringify(next),r.k);
     }
     this.put("competitive_refresh_status",{at:new Date().toISOString(),chain,state:result.ok?"ok":result.state??"degraded",reason:result.reason??null,requested:batch.length,refreshed,absentFromRecentDiscovery:absent,retryAt:result.retryAt??null});
@@ -267,7 +270,7 @@ export class Radar {
     const now=Date.parse(next.at),samples={...(next.alphaObservations??{})};
     // Bound work by the existing shortlist input and a durable due queue; never fabricate old prices.
     const known=new Set([...this.sql.exec("SELECT k FROM alpha_baselines")].map(x=>x.k));
-    for(const [k,s] of Object.entries(samples)){if(known.has(k))continue;const baseline={...s,at:next.at,minPrice:s.market?.price??null};this.sql.exec("INSERT OR IGNORE INTO alpha_baselines VALUES(?,?,?,?,?)",k,next.at,new Date(now+HORIZONS[0]*60000).toISOString(),0,JSON.stringify(baseline));}
+    for(const [k,s] of Object.entries(samples)){if(known.has(k))continue;if(!s.market?.venue||!Number.isFinite(s.market.price)||s.market.price<=0)continue;const baseline={...s,at:next.at,minPrice:s.market.price,decision:freezeDecision(s,next.at)};this.sql.exec("INSERT OR IGNORE INTO alpha_baselines VALUES(?,?,?,?,?)",k,next.at,new Date(now+HORIZONS[0]*60000).toISOString(),0,JSON.stringify(baseline));}
     const due=[...this.sql.exec("SELECT k,step,payload FROM alpha_baselines WHERE step<? AND due<=? ORDER BY due LIMIT 150",HORIZONS.length,next.at)];
     // Follow exact pairs even after they leave the live shortlist. Limit to three
     // existing free provider batches every three minutes, and honor host cooldown.
@@ -298,11 +301,11 @@ export class Radar {
     }
     this.sql.exec("DELETE FROM alpha_baselines WHERE step>=? AND at<?",HORIZONS.length,new Date(now-30*86400000).toISOString());
     this.sql.exec("DELETE FROM alpha_outcomes WHERE at<?",new Date(now-30*86400000).toISOString());
-    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("alpha_holdout_at",now);}
+    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("adaptive_shadow_calibration",HORIZONS.map(h=>shadowCalibration(rows,h)));this.put("alpha_holdout_at",now);}
   }
   alphaOutcomeSummary(){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
-    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
+    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
   async updateTop10(){
     if(this.rankingRunning||this.settings().paused)return;
