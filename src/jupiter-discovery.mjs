@@ -25,7 +25,7 @@ export function jupiterRecent(raw,now=Date.now()){
 export function jupiterRefresh(e,raw,now=Date.now()){
  if((e.network??"solana")!=="solana"||!mint(e.mint)||!Array.isArray(raw))return null;
  const x=raw.find(y=>y?.id===e.mint),at=Date.parse(x?.updatedAt??"");
- if(!x||!Number.isFinite(at)||at>now||now-at>240000||!(num(x.usdPrice)>0)||!(num(x.liquidity)>=0))return null;
+ if(!x||!Number.isFinite(at)||at>now||now-at>240000||!(num(x.usdPrice)>0)||num(x.liquidity)===null||x.liquidity<0)return null;
  const market={priceUsd:x.usdPrice,liquidityUsd:x.liquidity,marketCap:num(x.mcap),fdv:num(x.fdv),pairAddress:mint(x.firstPool?.id)?x.firstPool.id:null,checkedAt:new Date(at).toISOString(),source:"Jupiter token data; aggregate liquidity",change5m:num(x.stats5m?.priceChange)};
  const links=[x.website,x.twitter,x.telegram,x.discord].map(safeClaim).filter(Boolean);
  // Keep independent chain and sell evidence untouched. Audit observations are separately timestamped.
