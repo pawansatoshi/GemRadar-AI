@@ -45,6 +45,6 @@ export function decodeCurve(result,globalResult){
       const gb=Uint8Array.from(atob(g.data[0]),x=>x.charCodeAt(0));const gd=[167,232,232,177,200,108,114,127];
       if(gb.length>=97&&gd.every((x,i)=>gb[i]===x)){const init=new DataView(gb.buffer).getBigUint64(89,true);if(init>0n&&rt<=init)progress=Number((init-rt)*10000n/init)/100;}
     }
-    return {complete:b[48]===1,creator:encode58(b.slice(49,81)),virtualBaseRaw:vt.toString(),virtualQuoteRaw:vq.toString(),realBaseRaw:rt.toString(),realQuoteRaw:rq.toString(),estimatedProgressPct:progress,source:"Pump on-chain curve; global initial reserve estimate, quote units raw"};
+    return {complete:b[48]===1,creator:encode58(b.slice(49,81)),quoteMint:b.length>=115?encode58(b.slice(83,115)):null,virtualBaseRaw:vt.toString(),virtualQuoteRaw:vq.toString(),realBaseRaw:rt.toString(),realQuoteRaw:rq.toString(),estimatedProgressPct:progress,source:"Pump on-chain curve; global initial reserve estimate, quote units raw"};
   }catch{return null;}
 }

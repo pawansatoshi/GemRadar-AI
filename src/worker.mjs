@@ -2,6 +2,7 @@ import {accountConcentration,marketEvidence,signal,alertText} from "./research.m
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
+import {SOL,holderEvidence,solQuote,curveValuation,assess,reserveBudget} from "./evidence.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 export function normalize(raw, now = Date.now()) {
@@ -41,25 +42,26 @@ async function sample() {
 }
 // Free standard RPC. Deliberately bounded sampling, not exhaustive program indexing.
 // Exact instruction filter on Helius; never query unbounded history.
-async function parsedDiscovery(env){
+async function parsedDiscovery(env,read,reserve){
+  reserve(11);
   const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/scan?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({address:PUMP,match:{programs:[{programId:PUMP,instructions:["create","create_v2","migrate","migrate_v2"]}]},time:{gte:Math.floor(Date.now()/1000)-180},budget:{maxScannedTransactions:1000},returnShape:"signatures"}),signal:AbortSignal.timeout(9000)});
   if(!response.ok)throw Error("Parsed scan HTTP "+response.status);
   const data=await response.json();if(!Array.isArray(data.data)||!data.scan)throw Error("Parsed scan invalid result");
   const selected=data.data.filter(x=>typeof x.signature==="string").slice(0,4);
   const events=[];let inspected=0;
-  const results=await Promise.allSettled(selected.map(async x=>({signature:x.signature,tx:await rpc(env,"getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}])})));
+  const results=await Promise.allSettled(selected.map(async x=>({signature:x.signature,tx:await read("getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}])})));
   for(const x of results)if(x.status==="fulfilled"&&x.value.tx){inspected++;events.push(...parsePumpTransaction(x.value.tx,x.value.signature));}
   if(selected.length&&!inspected)throw Error("Parsed match transaction unavailable");
   return {events,inspected,source:"Helius instruction-filtered scan",matched:data.data.length,scanned:data.scan.scannedTransactions??null,partial:!!data.paginationToken||data.data.length>4||inspected<selected.length,credits:data.scan.creditsCharged??null};
 }
-async function rpcDiscovery(env){
-  const rows=await rpc(env,"getSignaturesForAddress",[PUMP,{limit:16,commitment:"confirmed"}]);
+async function rpcDiscovery(env,read){
+  const rows=await read("getSignaturesForAddress",[PUMP,{limit:16,commitment:"confirmed"}]);
   if(!Array.isArray(rows))throw Error("RPC discovery invalid result");
-  const selected=rows.filter(x=>x.err===null&&typeof x.signature==="string").slice(0,8);
+  const selected=rows.filter(x=>x.err===null&&typeof x.signature==="string").slice(0,6);
   const events=[];let inspected=0;
   for(let i=0;i<selected.length;i+=4){
     const batch=await Promise.allSettled(selected.slice(i,i+4).map(async x=>{
-      const tx=await rpc(env,"getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]);
+      const tx=await read("getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]);
       return {tx,signature:x.signature};
     }));
     for(const x of batch)if(x.status==="fulfilled"&&x.value.tx){inspected++;events.push(...parsePumpTransaction(x.value.tx,x.value.signature));}
@@ -84,6 +86,9 @@ export class Radar {
     await this.pollCommands();
   }
   settings(){return this.get("settings")??{paused:false,alerts:true};}
+  reserve(cost){const b=reserveBudget(this.get("credit_budget"),cost);this.put("credit_budget",{day:b.day,used:b.used,limit:b.limit});if(!b.allowed)throw Error("Daily research credit budget reached");}
+  read(method,params){this.reserve(["getTokenAccounts","getAsset"].includes(method)?10:1);return rpc(this.env,method,params);}
+  async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(6000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;}
   async scan(){
     if(this.running)return;
     if(this.settings().paused){this.put("status",{state:"paused",finished:new Date().toISOString()});return;}
@@ -100,12 +105,12 @@ export class Radar {
       }
       if(!discovery){
         const lastParsed=this.get("last_parsed_attempt")??0;
-        if(Date.now()-lastParsed>=110000){
+        if(Date.now()-lastParsed>=170000){
           this.put("last_parsed_attempt",Date.now());
-          try{discovery=await parsedDiscovery(this.env);}
+          try{discovery=await parsedDiscovery(this.env,this.read.bind(this),this.reserve.bind(this));}
           catch(e){feedError="Filtered scan unavailable; using standard RPC ("+(e?.message?.startsWith("Parsed scan HTTP ")?e.message:"request failed")+")";}
         }
-        if(!discovery)discovery=await rpcDiscovery(this.env);
+        if(!discovery)discovery=await rpcDiscovery(this.env,this.read.bind(this));
       }
       const events=discovery.events;let added=0;const candidates=[];
       for(const e of events){
@@ -122,10 +127,13 @@ export class Radar {
         if(!row)continue;
         const e=JSON.parse(row.payload);
         try{
-          const [account,tx,largest,supply]=await Promise.all([rpc(this.env,"getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTransaction",[e.signature,{encoding:"json",commitment:"confirmed",maxSupportedTransactionVersion:0}]),rpc(this.env,"getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),rpc(this.env,"getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
+          const [account,tx,largest,supply]=await Promise.all([this.read("getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTransaction",[e.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]),this.read("getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),this.read("getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
           e.chainBlockTime=Number.isFinite(tx?.blockTime)?new Date(tx.blockTime*1000).toISOString():null;
-          e.transactionConfirmed=!!tx&&tx.meta?.err===null&&Array.isArray(tx.transaction?.message?.accountKeys)&&tx.transaction.message.accountKeys.includes(e.mint);
+          const decoded=parsePumpTransaction(tx,e.signature).find(x=>x.mint===e.mint&&x.kind===e.kind);
+          e.transactionConfirmed=!!decoded;
+          if(decoded){for(const k of ["curveAddress","curveTokenAccount","globalAddress","creator","metadataUri","name","symbol"])if(decoded[k]!=null)e[k]=decoded[k];}
+          e.market=null;e.onChainCurve=null;e.curveValue=null;e.curveMovement=null;e.holders=null;e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;e.signal=null;
           e.top10TokenAccountsPct=accountConcentration(largest,supply);
           e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;e.largestAccounts=Array.isArray(largest?.value)?largest.value.slice(0,10).map(a=>({address:a.address,amount:a.amount})):null;
           try{
@@ -134,27 +142,43 @@ export class Radar {
           }catch{}
           if(e.authorities)enriched++;
           if(e.curveAddress&&e.globalAddress){
-            try{const [curve,global]=await Promise.all([rpc(this.env,"getAccountInfo",[e.curveAddress,{encoding:"base64",commitment:"confirmed"}]),rpc(this.env,"getAccountInfo",[e.globalAddress,{encoding:"base64",commitment:"confirmed"}])]);e.onChainCurve=decodeCurve(curve,global);}catch{}
+            try{const [curve,global]=await Promise.all([this.read("getAccountInfo",[e.curveAddress,{encoding:"base64",commitment:"confirmed"}]),this.read("getAccountInfo",[e.globalAddress,{encoding:"base64",commitment:"confirmed"}])]);e.onChainCurve=decodeCurve(curve,global);}catch{}
           }
           if(e.onChainCurve){
             const curve=e.onChainCurve;
             e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;
             if(isMint(curve.creator)){
-              try{const owned=await rpc(this.env,"getTokenAccountsByOwner",[curve.creator,{mint:e.mint},{encoding:"jsonParsed",commitment:"confirmed"}]);e.creatorHoldingPct=creatorShare(owned,supply);}catch{}
+              try{const owned=await this.read("getTokenAccountsByOwner",[curve.creator,{mint:e.mint},{encoding:"jsonParsed",commitment:"confirmed"}]);e.creatorHoldingPct=creatorShare(owned,supply);}catch{}
             }
             e.top10NonCurveAccountsPct=nonCurveAccountShare(largest,supply,e.curveTokenAccount);
             const price=Number(curve.virtualQuoteRaw)/Number(curve.virtualBaseRaw);
             const old=[...this.sql.exec("SELECT progress,ratio,at FROM curve_samples WHERE mint=? ORDER BY at DESC LIMIT 1",e.mint)][0];
             const at=new Date().toISOString();
-            if(Number.isFinite(price)&&price>0){
+            if(Number.isFinite(price)&&price>0&&curve.quoteMint){
               this.sql.exec("INSERT OR IGNORE INTO curve_samples VALUES(?,?,?,?)",e.mint,at,curve.estimatedProgressPct,price);
               e.curveMovement=old&&old.ratio>0?{observedChangePct:100*(price/old.ratio-1),previousAt:old.at,observedAt:at}:null;
             }
           }
-          e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e)??earlySignal(e);
+          if(e.onChainCurve){e.curveValue=curveValuation(e.onChainCurve,supply,await this.solPrice());}
+          // Expensive DAS checks reserved for fresh candidates with a usable price, on every third minute.
+          if(e.transactionConfirmed&&(e.curveValue?.priceUsd>0||e.market?.priceUsd>0)&&Math.floor(Date.now()/60000)%3===0){
+            try{
+              const result=await this.read("getTokenAccounts",{mint:e.mint,page:1,limit:1000,options:{showZeroBalance:false}});
+              e.holders=holderEvidence(result,supply,e.mint,e.curveAddress,e.onChainCurve?.creator??e.creator);
+              if(e.holders?.complete&&e.holders.creatorHoldingPct!==null)e.creatorHoldingPct=e.holders.creatorHoldingPct;
+            }catch{}
+            try{
+              const asset=await this.read("getAsset",{id:e.mint});
+              if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,links:[links.external_url,links.website,links.twitter,links.telegram].filter(x=>typeof x==="string").slice(0,4)};}
+            }catch{}
+          }
+          e.socialEvidence=socialEvidence({websites:[...(e.market?.socialClaims?.websites??[]),...(e.metadataClaims?.links??[])],socials:e.market?.socialClaims?.socials??[]});
+          e.checkedAt=new Date().toISOString();e.assessment=assess(e);
+          e.signal=signal(e)??earlySignal(e);
+          if(!e.holders?.complete||e.holders.top10OwnerPct>20||e.creatorHoldingPct===null||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
-        }catch{e.enrichmentError=true;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
+        }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
         const age=Date.now()-Date.parse(q.created);
         const delay=age<15*60000?300000:age<3600000?900000:3600000;
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
@@ -162,9 +186,9 @@ export class Radar {
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
-      this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,feedError,mode:"bounded minute sampling; launches can be missed"});
-    }catch(e){this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"error",reason:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
-    finally{this.running=false;}
+      this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,estimatedCreditBudget:this.get("credit_budget"),feedError,mode:"bounded minute sampling; launches can be missed"});
+    }catch(e){this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"error",reason:e?.message==="Daily research credit budget reached"?e.message:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
+    finally{this.running=false;const t=this.get("status");console.log(JSON.stringify({event:"radar_scan",release:this.env.RADAR_RELEASE??"unknown",state:t?.state,received:t?.received??null,added:t?.added??null,enriched:t?.enriched??null,source:t?.source??null}));}
   }
   async notify(e){
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
@@ -225,7 +249,7 @@ export class Radar {
           else{
             const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];
             const e=row?JSON.parse(row.payload):{mint,observedAt:"not in sampled feed"};
-            try{const [account,largest,supply]=await Promise.all([rpc(this.env,"getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTokenLargestAccounts",[mint]),rpc(this.env,"getTokenSupply",[mint])]);e.authorities=mintEvidence(account);e.top10TokenAccountsPct=accountConcentration(largest,supply);e.largestAccounts=largest?.value?.slice(0,5); }catch{e.liveCheckError=true;}
+            try{const [account,largest,supply]=await Promise.all([this.read("getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTokenLargestAccounts",[mint]),this.read("getTokenSupply",[mint])]);e.authorities=mintEvidence(account);e.top10TokenAccountsPct=accountConcentration(largest,supply);e.largestAccounts=largest?.value?.slice(0,5); }catch{e.liveCheckError=true;}
             reply=cmd==="/whales"?"Largest token accounts (not beneficial owners or smart-money profitability)\n"+(e.largestAccounts?.map(x=>x.address+" | raw units: "+x.amount).join("\n")||"Unknown")+"\nMint: "+mint:summary(e);
             if(e.liveCheckError)reply+="\nLive RPC check unavailable; other evidence may be stale.";
           }
@@ -256,7 +280,7 @@ export class Radar {
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({status,events,alerts,tracked,telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample. Missing launches and risk data remain unknown. Preliminary research only."});
+    return json({status,events,alerts,tracked,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample. Missing launches and risk data remain unknown. Preliminary research only."});
   }
 }
 
