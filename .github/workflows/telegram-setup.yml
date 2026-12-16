@@ -8,37 +8,58 @@ concurrency:
 jobs:
   discover-chat:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
-      - name: Reply privately with chat ID
+      - name: Verify bot and reply privately with chat ID
         shell: python
         run: |
-          import os, json, urllib.request
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          import os, json, time, urllib.request, urllib.error
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
           if not token:
               raise SystemExit("TELEGRAM_BOT_TOKEN secret is missing.")
-          def api(method, payload):
+          def api(method, payload, timeout=25):
               url = "https://api.telegram.org/bot" + token + "/" + method
               request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
               try:
-                  with urllib.request.urlopen(request, timeout=20) as response:
+                  with urllib.request.urlopen(request, timeout=timeout) as response:
                       result = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit("Telegram API " + method + " HTTP " + str(exc.code) + ".") from None
               except Exception:
-                  raise SystemExit("Telegram API request failed. Check token and webhook configuration.") from None
+                  raise SystemExit("Telegram API " + method + " request failed.") from None
               if not result.get("ok"):
-                  raise SystemExit("Telegram rejected the request.")
+                  raise SystemExit("Telegram rejected " + method + ".")
               return result["result"]
-          updates = api("getUpdates", {"limit": 100, "timeout": 0, "allowed_updates": ["message"]})
+          identity = api("getMe", {})
+          expected = "GemRadarPawanBot"
+          if identity.get("username", "").casefold() != expected.casefold():
+              raise SystemExit("Token belongs to another bot. Replace the secret with the token for @" + expected + ".")
+          print("Bot identity verified: @" + expected, flush=True)
+          webhook = api("getWebhookInfo", {})
+          if webhook.get("url"):
+              raise SystemExit("A webhook is active. Polling cannot be used until the owner disables that webhook. No settings changed.")
+          print("No active webhook. Listening for a private /setup or /start message.", flush=True)
+          deadline = time.monotonic() + 95
           chats = set()
-          for update in updates:
-              message = update.get("message", {})
-              chat = message.get("chat", {})
-              if chat.get("type") == "private" and message.get("text", "").strip() == "/start" and isinstance(chat.get("id"), int):
-                  chats.add(chat["id"])
+          while time.monotonic() < deadline:
+              updates = api("getUpdates", {"limit": 100, "timeout": 15, "allowed_updates": ["message"]}, timeout=25)
+              for update in updates:
+                  message = update.get("message") or {}
+                  chat = message.get("chat") or {}
+                  raw = message.get("text") or ""
+                  command = raw.strip().split(maxsplit=1)[0] if raw.strip() else ""
+                  command = command.casefold()
+                  if command in ("/setup", "/start", "/setup@" + expected.casefold(), "/start@" + expected.casefold()) and chat.get("type") == "private" and isinstance(chat.get("id"), int):
+                      chats.add(chat["id"])
+              if chats:
+                  break
+              time.sleep(2)
           if not chats:
-              raise SystemExit("No pending private /start message. Send /start to your bot and retry.")
-          for chat_id in chats:
-              api("sendMessage", {"chat_id": chat_id, "text": "GemRadar AI setup successful. Your Telegram Chat ID: " + str(chat_id) + "\nSave it as TELEGRAM_CHAT_ID in your repository secrets. Never share your bot token."})
+              raise SystemExit("No matching private message received. Open the verified bot, send /setup, and run a fresh workflow. If another service consumes updates, stop its polling first.")
+          if len(chats) != 1:
+              raise SystemExit("Multiple private chats detected. Cannot identify a single setup recipient safely.")
+          chat_id = next(iter(chats))
+          api("sendMessage", {"chat_id": chat_id, "text": "GemRadar AI setup successful. Your Telegram Chat ID: " + str(chat_id) + "\nSave this as TELEGRAM_CHAT_ID in GitHub repository secrets. This is a setup reply, not a live token alert."})
           print("Setup reply delivered privately. No chat IDs or tokens logged.")
