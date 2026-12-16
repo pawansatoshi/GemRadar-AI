@@ -16,6 +16,7 @@ import {socialProfile} from "./social.mjs";
 import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
+import {MarketCache,requestMetrics,disagreementAudit} from "./adaptive-intelligence.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -103,7 +104,10 @@ export class Radar {
     // Shared coordinator for all callers, including the scanner. One in-flight request per host.
     this.providerLocks??=new Set();
     const prior=this.get("provider_cooldown_"+host),now=Date.now();
-    const record=result=>{const {data,...status}=result;this.put("provider_health_"+key,status);return result;};
+    this.marketCache??=new MarketCache();
+    let dispatched=false;
+    const record=result=>{const {data,...status}=result;this.put("provider_health_"+key,status);this.put("adaptive_request_metrics",requestMetrics(this.get("adaptive_request_metrics"),key,result,dispatched));return result;};
+    const cached=this.marketCache.read(url,now);if(cached&&validate(cached.data))return record(cached);
     if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at,http:prior.http});
     if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
     const gap=host==="api.geckoterminal.com"?6500:host==="api.jup.ag"?2200:host==="api.dexscreener.com"?1200:1500;
@@ -115,10 +119,11 @@ export class Radar {
       const latest=this.get("provider_cooldown_"+host);
       if(latest?.retryAt>Date.now())return record({ok:false,state:"cooldown",reason:latest.reason,retryAt:latest.retryAt,at:latest.at,http:latest.http});
       this.put("provider_last_request_"+host,Date.now());
-      let result;try{result=await publicJSON(url,{prior:latest,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
+      let result;try{dispatched=true;result=await publicJSON(url,{prior:latest,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
       if(result.http===429&&result.state!=="cooldown"){const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);this.put("provider_429_strikes_"+host,strikes);result.retryAt=Math.max(result.retryAt??0,Date.now()+Math.min(1800000,180000*2**(strikes-1)));}
       if(result.retryAt)this.put("provider_cooldown_"+host,{...result,data:undefined});
       else if(result.ok){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
+      this.marketCache.write(url,result);
       return record(result);
     }finally{this.providerLocks.delete(host);}
   }
@@ -139,7 +144,7 @@ export class Radar {
         if(!mints.length){status.chains[chain]={profiles:0,pools:0};continue;}
         const p=await this.providerJSON("dex-market-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray);
         if(!p.ok){status.chains[chain]={profiles:mints.length,pools:0,reason:p.reason};continue;}
-        const found=profilePoolRows(chain,profiles,p.data);rows.push(...found);status.chains[chain]={profiles:mints.length,pools:found.length};
+        const found=profilePoolRows(chain,profiles,p.data,Date.parse(p.at));rows.push(...found);status.chains[chain]={profiles:mints.length,pools:found.length};
       }
       // Independent documented source. Same risk gates, no key required; never bypass a provider denial.
       if(Date.now()-(this.get("jupiter_attempt")??0)>=2200){
@@ -166,13 +171,13 @@ export class Radar {
         if(selected){try{const p=await this.providerJSON("honeypot-"+chain,"https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id+"&pair="+selected.market.pairAddress,x=>!!x&&typeof x==="object");if(p.ok)selected.sellability=retainAdverseSell(selected.sellability,honeypotEvidence(p.data,chain,selected.mint,Date.now(),selected.market.pairAddress));}catch{}
 
         }
-        if(rows.length){try{const p=await this.providerJSON("dex-market-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+rows.map(e=>e.mint).join(","),Array.isArray);if(p.ok)rows=attachMarket(rows,p.data,chain);}catch{}}
+        if(rows.length){try{const p=await this.providerJSON("dex-market-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+rows.map(e=>e.mint).join(","),Array.isArray);if(p.ok)rows=attachMarket(rows,p.data,chain,Date.parse(p.at));}catch{}}
         for(const e of rows){if(e.market.priceUsd>0){e.priceHistory=[...(e.priceHistory??[]),{at:e.market.checkedAt,price:e.market.priceUsd,venue:"dex:"+e.market.pairAddress}].slice(-48);}e.priceRange=priceRange(e.priceHistory??[]);this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));}
         this.put(key,{state:"ok",at:new Date().toISOString(),received:rows.length});
       }catch(e){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:/^HTTP \d{3}$/.test(e?.message??"")?e.message:"Provider unavailable"});}
     }
       // Refresh market/social observations for a bounded Solana batch without changing security freshness.
-      try{const raw=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(x=>JSON.parse(x.payload));const mints=[...new Set(raw.map(e=>e.mint).filter(isMint))].slice(0,30);if(mints.length){const p=await this.providerJSON("dex-market-solana","https://api.dexscreener.com/tokens/v1/solana/"+mints.join(","),Array.isArray);if(p.ok){const pairs=p.data;for(const e of attachMarket(raw,pairs,"solana"))if(e.liveMarket){const stored=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",e.signature,e.kind)][0];if(stored){const current=JSON.parse(stored.payload);current.liveMarket=e.liveMarket;current.socialEvidence=socialProfile({...current,market:{...current.market,socialClaims:e.liveMarket.socialClaims}});this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(current),e.signature,e.kind);}}}}}catch{}
+      try{const raw=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(x=>JSON.parse(x.payload));const mints=[...new Set(raw.map(e=>e.mint).filter(isMint))].slice(0,30);if(mints.length){const p=await this.providerJSON("dex-market-solana","https://api.dexscreener.com/tokens/v1/solana/"+mints.join(","),Array.isArray);if(p.ok){const pairs=p.data;for(const e of attachMarket(raw,pairs,"solana",Date.parse(p.at)))if(e.liveMarket){const stored=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",e.signature,e.kind)][0];if(stored){const current=JSON.parse(stored.payload);current.liveMarket=e.liveMarket;current.socialEvidence=socialProfile({...current,market:{...current.market,socialClaims:e.liveMarket.socialClaims}});this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(current),e.signature,e.kind);}}}}}catch{}
       this.sql.exec("DELETE FROM evm_pools WHERE observed<?",new Date(Date.now()-86400000).toISOString());}finally{this.evmRunning=false;}
   }
   async solSafety(e,decimals){
@@ -230,7 +235,7 @@ export class Radar {
     if(!mints.length)return;
     const result=await this.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray);
     let refreshed=0,absent=0;
-    for(const r of batch){const e=JSON.parse(r.payload),observed=result.ok?refreshFromPairs(e,result.data,Date.now()):null;
+    for(const r of batch){const e=JSON.parse(r.payload),observed=result.ok?refreshFromPairs(e,result.data,Date.parse(result.at)):null;
       // Reload after I/O: discovery may have advanced during the request.
       const current=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0];if(!current||current.state==="ARCHIVED")continue;
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
@@ -254,7 +259,7 @@ export class Radar {
   top10(){
     const rows=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC LIMIT 260")].map(r=>JSON.parse(r.payload));
     const result=competitiveRank(rows.length?rows:this.discoveryRows(),REVIEWED_PROJECTS,Date.now(),this.competitivePrevious(),this.competitiveConfig());
-    result.registry={researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
+    result.registry={requestMetrics:this.get("adaptive_request_metrics"),researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
     return result;
   }
@@ -266,7 +271,7 @@ export class Radar {
     const due=[...this.sql.exec("SELECT k,step,payload FROM alpha_baselines WHERE step<? AND due<=? ORDER BY due LIMIT 150",HORIZONS.length,next.at)];
     // Follow exact pairs even after they leave the live shortlist. Limit to three
     // existing free provider batches every three minutes, and honor host cooldown.
-    if(due.length&&Date.now()-(this.get("alpha_history_attempt")??0)>=180000){
+    if(due.length&&(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)<=Date.now()&&Date.now()-(this.get("alpha_history_attempt")??0)>=180000){
       this.put("alpha_history_attempt",Date.now());
       for(const chain of ["solana","bsc","ethereum"]){
         const eligible=due.filter(r=>{
@@ -277,7 +282,7 @@ export class Radar {
         const mints=eligible.map(r=>r.k.slice(chain.length+1)).filter(m=>chain==="solana"?isMint(m):/^0x[0-9a-fA-F]{40}$/.test(m));
         if(!mints.length)continue;
         const p=await this.providerJSON("alpha-history-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray);
-        if(p.ok)for(const r of eligible){const observed=exactDexOutcome(p.data,r.k,JSON.parse(r.payload));if(observed)samples[r.k]={...observed,critical:samples[r.k]?.critical??null};}
+        if(p.ok)for(const r of eligible){const observed=exactDexOutcome(p.data,r.k,JSON.parse(r.payload),Date.parse(p.at));if(observed)samples[r.k]={...observed,critical:samples[r.k]?.critical??null};}
       }
     }
     const evaluatedAt=Date.now();
@@ -293,11 +298,11 @@ export class Radar {
     }
     this.sql.exec("DELETE FROM alpha_baselines WHERE step>=? AND at<?",HORIZONS.length,new Date(now-30*86400000).toISOString());
     this.sql.exec("DELETE FROM alpha_outcomes WHERE at<?",new Date(now-30*86400000).toISOString());
-    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("alpha_holdout_at",now);}
+    if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("alpha_holdout_at",now);}
   }
   alphaOutcomeSummary(){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
-    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
+    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
   async updateTop10(){
     if(this.rankingRunning||this.settings().paused)return;
