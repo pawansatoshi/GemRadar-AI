@@ -212,7 +212,7 @@ export class Radar {
       // Reload after I/O: discovery may have advanced during the request.
       const current=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0];if(!current||current.state==="ARCHIVED")continue;
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
-      if(observed){refreshed++;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;}
+      if(observed){refreshed++;next.lastSeen=prior.lastSeen;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;}
       const retries=observed?0:Math.min(10,current.retries+1),delay=observed?cfg.refreshMs:Math.min(1800000,cfg.refreshMs*Math.max(1,retries));
       const due=new Date(Math.max(Date.now()+delay,result.retryAt??0)).toISOString();
       this.sql.exec("UPDATE competitive_candidates SET due=?,lastAttempt=?,retries=?,payload=? WHERE k=?",due,new Date(now).toISOString(),retries,JSON.stringify(next),r.k);
@@ -275,7 +275,8 @@ export class Radar {
       const now=Date.now(),before=this.competitivePrevious();this.ingestCompetitive(this.discoveryRows(),now);this.trimCompetitive(now);
       try{await this.refreshCompetitive(now);}catch{this.put("competitive_refresh_status",{state:"degraded",at:new Date().toISOString(),reason:"Refresh failed; prior observations retained"});}
       const next=this.top10(),changes=rankingChanges(last,next);
-      for(const d of decisionEvents(before,next.alphaObservations,next.at))this.recordCompetitiveDecision(d);
+      const decisions=decisionEvents(before,next.alphaObservations,next.at);for(const d of decisions)this.recordCompetitiveDecision(d);
+      const riskAlerts=decisions.filter(d=>d.code==="CRITICAL_RISK"&&before[d.key]&&before[d.key].lifecycle!=="QUARANTINED"&&Object.keys(before[d.key].ranks??{}).length>0);
       for(const [k,s] of Object.entries(next.alphaObservations))this.sql.exec("UPDATE competitive_candidates SET state=? WHERE k=? AND state!='ARCHIVED'",s.lifecycle,k);
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
@@ -283,14 +284,14 @@ export class Radar {
        this.put("alpha_snapshot",next.alphaObservations??{});
       this.put("top10_snapshot",{at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))});
       if(liveChanges.entered.length||liveChanges.removed.length||liveChanges.moved.length){const compact=xs=>xs.map(e=>({key:e.key,name:e.name,network:e.network,rank:e.rank,score:e.score,reason:e.reason??null,alpha:e.alpha?Object.fromEntries(Object.entries(e.alpha.scores).map(([k,v])=>[k,v.score])):null}));this.put("top10_live_history",[{at:next.at,entered:compact(liveChanges.entered),removed:compact(liveChanges.removed),moved:liveChanges.moved},...(this.get("top10_live_history")??[])].slice(0,30));}
-      if(!changes.entered.length&&!changes.removed.length&&!changes.moved.length)return;
+      if(!changes.entered.length&&!changes.removed.length&&!changes.moved.length&&!riskAlerts.length)return;
       const history=[changes,...(this.get("top10_history")??[])].slice(0,30);this.put("top10_history",history);
-      if(!this.settings().alerts||this.settings().paused||(!changes.entered.length&&!changes.removed.length))return;
+      if(!this.settings().alerts||this.settings().paused||(!changes.entered.length&&!changes.removed.length&&!riskAlerts.length))return;
       const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;if(!token||!/^\d+$/.test(chat??""))return;
       const cutoff=new Date(Date.now()-3600000).toISOString(),kind="top10-change";
       if([...this.sql.exec("SELECT COUNT(*) AS n FROM alerts WHERE at>=?",cutoff)][0].n>=3)return;
       const id="ranking:"+next.at;this.sql.exec("INSERT OR IGNORE INTO alerts VALUES(?,?,?,?)",id,kind,next.at,"attempted");
-      let state="unknown";try{const text=["GemRadar AI | Top 10 research update",...changes.entered.map(e=>"+ "+e.name+" ("+e.network+") "+e.score+"/100 | "+decimalPrice(e.priceUsd)+"\n"+e.mint),...changes.removed.map(e=>"− "+e.name+" ("+e.network+"): "+e.reason),"Evidence ranking, not a buy signal."].join("\n").slice(0,3900);const res=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text,reply_markup:rankingKeyboard("all","verified",next.overall),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});const j=await res.json();state=res.ok&&j.ok===true?"sent":"rejected";}catch{}
+      let state="unknown";try{const text=["GemRadar AI | Top 10 research update",...changes.entered.map(e=>"+ "+e.name+" ("+e.network+") "+e.score+"/100 | "+decimalPrice(e.priceUsd)+"\n"+e.mint),...changes.removed.map(e=>"− "+e.name+" ("+e.network+"): "+e.reason),...riskAlerts.map(d=>"Critical risk: "+d.key+" — "+d.reason),"Evidence ranking, not a buy signal."].join("\n").slice(0,3900);const res=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text,reply_markup:rankingKeyboard("all","verified",next.overall),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});const j=await res.json();state=res.ok&&j.ok===true?"sent":"rejected";}catch{}
       this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,id,kind);
     }finally{this.rankingRunning=false;}
   }
@@ -534,7 +535,7 @@ export class Radar {
         }
         else if(cmd==="/alpha"||cmd==="/top10"){
           const v=args[0]??"all";
-          if(v==="history"){const h=this.get(args[1]==="verified"?"top10_history":"top10_live_history")??[];reply="GemRadar AI | "+(args[1]==="verified"?"Verified":"Live research")+" ranking history\n"+(h.length?h.slice(0,5).map(x=>ist(x.at)+"\nEntered: "+(x.entered.map(e=>e.name).join(", ")||"none")+"\nRemoved: "+(x.removed.map(e=>e.name).join(", ")||"none")).join("\n\n"):"No qualifying ranking changes recorded.");keyboard=rankingKeyboard();}
+          if(v==="history"&&cmd==="/alpha"){const rank=this.top10();reply="GemRadar AI | Competitive decision history\n"+(rank.decisions.slice(0,6).map(d=>d.code+" · "+d.key+"\nRank "+(d.oldRank??"—")+" → "+(d.newRank??"—")+" | "+(d.oldComposite??"—")+" → "+(d.newComposite??"—")+"\n"+d.reason+" · "+ist(d.at)).join("\n\n")||"No decisions recorded");keyboard=rankingKeyboard();}else if(v==="history"){const h=this.get(args[1]==="verified"?"top10_history":"top10_live_history")??[];reply="GemRadar AI | "+(args[1]==="verified"?"Verified":"Live research")+" ranking history\n"+(h.length?h.slice(0,5).map(x=>ist(x.at)+"\nEntered: "+(x.entered.map(e=>e.name).join(", ")||"none")+"\nRemoved: "+(x.removed.map(e=>e.name).join(", ")||"none")).join("\n\n"):"No qualifying ranking changes recorded.");keyboard=rankingKeyboard();}
           else{const view=["solana","bsc","ethereum"].includes(v)?v:"all",rank=this.top10(),mode=["live","verified","pending","refresh"].includes(args[1])?args[1]:"live",rows=mode==="refresh"?(view==="all"?rank.refresh:rank.refreshByChain[view]):mode==="pending"?(view==="all"?rank.pending:rank.pendingByChain[view]):mode==="verified"?(view==="all"?rank.overall:rank.chains[view]):view==="all"?rank.live:rank.liveByChain[view];reply="GemRadar AI | "+(mode==="refresh"?"Refresh Pending — stale, not eligible":mode==="pending"?"Research queue — NOT picks":mode==="verified"?"Elite Verified Top 10":"Early Alpha Watchlist — NOT verified picks")+" · "+view+"\nEvaluated: "+rank.evaluated+" | Live leads: "+rank.liveCount+" | Strict qualified: "+rank.qualified+"\nEvaluated at: "+ist(rank.at)+"\n\n"+(rows.length?rows.map(e=>mode==="verified"?"#"+e.rank+" "+e.name+" ("+e.network+") "+e.score+"/100 | "+decimalPrice(e.priceUsd)+" | X "+e.review.xBadge:(e.rank?"#"+e.rank+" ":"")+e.name+" ("+e.network+") · "+e.score+"/100 | "+decimalPrice(e.priceUsd)+"\n"+Object.entries(e.alpha?.scores??{}).map(([k,v])=>k+" "+v.score).join(" · ")+"\nWhy: "+e.positives.slice(0,3).join("; ")+"\n"+e.riskState).join("\n\n"):"No matching live evidence. Open Research queue for missing checks. No filler tokens.")+"\n"+(!rows.length&&mode==="live"?Object.entries(rank.diagnostics).map(([k,n])=>k+": "+n).join("\n")+"\n":"")+rank.warning;keyboard=rankingKeyboard(view,mode,rows);}
         }
         else if(cmd==="/networks"){reply="GemRadar AI | Networks\nSolana: existing launch and curve research. BNB Chain / Ethereum: sampled new DEX pools, security simulation where available. EVM alerts are disabled until complete chain-specific risk gates are verified.";keyboard={inline_keyboard:[[{text:"Solana",callback_data:"/scan"}],[{text:"BNB Chain",callback_data:"/bsc"},{text:"Ethereum",callback_data:"/eth"}],[{text:"Home",callback_data:"/start"}]]};}
