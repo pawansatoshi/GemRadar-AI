@@ -40,6 +40,18 @@ async function sample() {
   return events;
 }
 // Free standard RPC. Deliberately bounded sampling, not exhaustive program indexing.
+// Exact instruction filter on Helius; never query unbounded history.
+async function parsedDiscovery(env){
+  const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/scan?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({address:PUMP,match:{programs:[{programId:PUMP,instructions:["create","create_v2","migrate","migrate_v2"]}]},time:{gte:Math.floor(Date.now()/1000)-180},budget:{maxScannedTransactions:1000},returnShape:"signatures"}),signal:AbortSignal.timeout(9000)});
+  if(!response.ok)throw Error("Parsed scan unavailable");
+  const data=await response.json();if(!Array.isArray(data.data)||!data.scan)throw Error("Parsed scan invalid result");
+  const selected=data.data.filter(x=>typeof x.signature==="string").slice(0,4);
+  const events=[];let inspected=0;
+  const results=await Promise.allSettled(selected.map(async x=>({signature:x.signature,tx:await rpc(env,"getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}])})));
+  for(const x of results)if(x.status==="fulfilled"&&x.value.tx){inspected++;events.push(...parsePumpTransaction(x.value.tx,x.value.signature));}
+  if(selected.length&&!inspected)throw Error("Parsed match transaction unavailable");
+  return {events,inspected,source:"Helius instruction-filtered scan",matched:data.data.length,scanned:data.scan.scannedTransactions??null,partial:!!data.paginationToken||data.data.length>4||inspected<selected.length,credits:data.scan.creditsCharged??null};
+}
 async function rpcDiscovery(env){
   const rows=await rpc(env,"getSignaturesForAddress",[PUMP,{limit:16,commitment:"confirmed"}]);
   if(!Array.isArray(rows))throw Error("RPC discovery invalid result");
@@ -56,7 +68,7 @@ async function rpcDiscovery(env){
   return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");}
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async ensureAlarm(){
@@ -86,7 +98,15 @@ export class Radar {
         try{const events=await sample();if(events.length)discovery={events,inspected:null,source:"PumpPortal sample"};else throw Error("Empty PumpPortal sample");}
         catch{feedError="PumpPortal unavailable; using RPC";this.put("pumpportal_failure",Date.now());}
       }
-      if(!discovery)discovery=await rpcDiscovery(this.env);
+      if(!discovery){
+        const lastParsed=this.get("last_parsed_attempt")??0;
+        if(Date.now()-lastParsed>=110000){
+          this.put("last_parsed_attempt",Date.now());
+          try{discovery=await parsedDiscovery(this.env);}
+          catch{feedError="Filtered scan unavailable; using standard RPC";}
+        }
+        if(!discovery)discovery=await rpcDiscovery(this.env);
+      }
       const events=discovery.events;let added=0;const candidates=[];
       for(const e of events){
         if([...this.sql.exec("SELECT 1 FROM events WHERE signature=? AND kind=?",e.signature,e.kind)].length)continue;
@@ -115,6 +135,16 @@ export class Radar {
           if(e.curveAddress&&e.globalAddress){
             try{const [curve,global]=await Promise.all([rpc(this.env,"getAccountInfo",[e.curveAddress,{encoding:"base64",commitment:"confirmed"}]),rpc(this.env,"getAccountInfo",[e.globalAddress,{encoding:"base64",commitment:"confirmed"}])]);e.onChainCurve=decodeCurve(curve,global);}catch{}
           }
+          if(e.onChainCurve){
+            const curve=e.onChainCurve;
+            const price=Number(curve.virtualQuoteRaw)/Number(curve.virtualBaseRaw);
+            const old=[...this.sql.exec("SELECT progress,ratio,at FROM curve_samples WHERE mint=? ORDER BY at DESC LIMIT 1",e.mint)][0];
+            const at=new Date().toISOString();
+            if(Number.isFinite(price)&&price>0){
+              this.sql.exec("INSERT OR IGNORE INTO curve_samples VALUES(?,?,?,?)",e.mint,at,curve.estimatedProgressPct,price);
+              e.curveMovement=old&&old.ratio>0?{observedChangePct:100*(price/old.ratio-1),previousAt:old.at,observedAt:at}:null;
+            }
+          }
           e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
@@ -124,9 +154,9 @@ export class Radar {
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
-      this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
+      this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
-      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,feedError,mode:"bounded minute sampling; launches can be missed"});
+      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,feedError,mode:"bounded minute sampling; launches can be missed"});
     }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;}
   }
