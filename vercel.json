@@ -1,0 +1,22 @@
+{
+  "framework": null,
+  "buildCommand": "node scripts/build-dashboard.mjs",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/events",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/events"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/events",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ]
+}

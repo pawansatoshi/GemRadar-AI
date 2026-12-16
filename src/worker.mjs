@@ -185,7 +185,10 @@ export class Radar {
   }
   async fetch(request){
     const path=new URL(request.url).pathname;
-    if(path==="/tick"&&request.method==="POST"){await this.tick();return json({status:this.get("status"),telegram:this.get("telegram_status")});}
+    if(path==="/tick"&&request.method==="POST"){
+      try{await this.tick();return json({status:this.get("status"),telegram:this.get("telegram_status")});}
+      catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
+    }
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];

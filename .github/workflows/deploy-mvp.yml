@@ -43,7 +43,7 @@ jobs:
           python -c 'import json,os,sys,secrets; json.dump({**{k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},"RADAR_BOOTSTRAP_KEY":secrets.token_hex(32)},open(sys.argv[1],"w"))' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file"
           python - "$file" <<'PY'
-          import json, sys, urllib.request, time
+          import json, sys, urllib.request, urllib.error, time
           key=json.load(open(sys.argv[1]))["RADAR_BOOTSTRAP_KEY"]
           url="https://gemradar-ai.pawansatoshi.workers.dev/admin/bootstrap"
           for attempt in range(3):
@@ -51,11 +51,13 @@ jobs:
               try:
                   with urllib.request.urlopen(request,timeout=55) as response:
                       result=json.load(response)
-                  print(json.dumps({"scanner":result.get("status"),"telegram":result.get("telegram")}))
+                  print(json.dumps({"scanner":result.get("status"),"telegram":result.get("telegram"),"runtimeError":result.get("runtimeError")}))
                   if (result.get("status") or {}).get("state")=="ok" and (result.get("telegram") or {}).get("state")=="ok":
                       break
-              except Exception:
-                  print("Bootstrap endpoint unavailable on attempt "+str(attempt+1))
+              except urllib.error.HTTPError as exc:
+                  print("Bootstrap HTTP status "+str(exc.code)+" on attempt "+str(attempt+1))
+              except Exception as exc:
+                  print("Bootstrap "+type(exc).__name__+" on attempt "+str(attempt+1))
               if attempt==2:
                   raise SystemExit("Runtime bootstrap verification failed.")
               time.sleep(46)
