@@ -30,10 +30,10 @@ export function chainCoverage(status,stats,now=Date.now()){
  return Object.fromEntries(["solana","bsc","ethereum"].map(c=>{const s=status[c],at=s?.lastSuccessfulScan??s?.finished??s?.at,age=now-stamp(at);
  return [c,{state:!s?"pending":s.state!=="ok"?"degraded":!Number.isFinite(age)||age<0||age>240000?"stale":"observed",at:at??null,stats:stats[c]??null,received:s?.received??null}];}));
 }
-export function researchPlan({now=Date.now(),solDue=false,evmDue=false,profileDue=false,previous=null}={}){
- const due=[["solana",solDue],["evm",evmDue],["profile",profileDue]].filter(([,v])=>v).map(([k])=>k);
+export function researchPlan({now=Date.now(),solDue=false,evmDue=false,profileDue=false,eventDue=false,previous=null}={}){
+ const due=[["solana",solDue],["evm",evmDue],["profile",profileDue],["event",eventDue]].filter(([,v])=>v).map(([k])=>k);
  if(!due.length)return null;
- const ring=["solana","evm","profile"],start=(ring.indexOf(previous)+1)%ring.length;
+ const ring=["solana","evm","profile","event"],start=(ring.indexOf(previous)+1)%ring.length;
  for(let i=0;i<ring.length;i++){const k=ring[(start+i)%ring.length];if(due.includes(k))return k;}
  return null;
 }
