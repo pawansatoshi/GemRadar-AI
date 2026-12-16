@@ -1,4 +1,6 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
+import {isMint,curveEvidence,socialEvidence,summary,outcome} from "./intelligence.mjs";
+import {page} from "./dashboard.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 export function normalize(raw, now = Date.now()) {
@@ -6,7 +8,7 @@ export function normalize(raw, now = Date.now()) {
   if (typeof raw.mint !== "string" || raw.mint.length < 32 || raw.mint.length > 44 || !BASE58.test(raw.mint)) return null;
   if (typeof raw.signature !== "string" || raw.signature.length < 64 || raw.signature.length > 90 || !BASE58.test(raw.signature)) return null;
   const num = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
-  return {mint:raw.mint,signature:raw.signature,kind:raw.txType==="create"?"create":"migration",name:typeof raw.name==="string"?raw.name.slice(0,80):null,symbol:typeof raw.symbol==="string"?raw.symbol.slice(0,20):null,marketCapSol:num(raw.marketCapSol),observedAt:new Date(now).toISOString(),source:"PumpPortal",verification:"unverified"};
+  return {mint:raw.mint,signature:raw.signature,kind:raw.txType==="create"?"create":"migration",name:typeof raw.name==="string"?raw.name.slice(0,80):null,symbol:typeof raw.symbol==="string"?raw.symbol.slice(0,20):null,marketCapSol:num(raw.marketCapSol),curve:curveEvidence(raw),observedAt:new Date(now).toISOString(),source:"PumpPortal",verification:"unverified"};
 }
 export function mintEvidence(result) {
   const info = result?.value?.data?.parsed?.info;
@@ -37,7 +39,7 @@ async function sample() {
   return events;
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");}
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async ensureAlarm(){
@@ -52,8 +54,10 @@ export class Radar {
     await this.scan();
     await this.pollCommands();
   }
+  settings(){return this.get("settings")??{paused:false,alerts:true};}
   async scan(){
     if(this.running)return;
+    if(this.settings().paused){this.put("status",{state:"paused",finished:new Date().toISOString()});return;}
     const last=this.get("status");
     if(last?.started&&Date.now()-Date.parse(last.started)<45000)return;
     this.running=true;
@@ -63,28 +67,37 @@ export class Radar {
       for(const e of events){
         if([...this.sql.exec("SELECT 1 FROM events WHERE signature=? AND kind=?",e.signature,e.kind)].length)continue;
         this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
+        this.sql.exec("INSERT INTO research_queue(mint,signature,kind,created,next,tries) VALUES(?,?,?,?,?,0) ON CONFLICT(mint) DO UPDATE SET signature=CASE WHEN excluded.kind='migration' THEN excluded.signature ELSE research_queue.signature END,kind=CASE WHEN excluded.kind='migration' THEN excluded.kind ELSE research_queue.kind END,next=CASE WHEN excluded.kind='migration' THEN excluded.next ELSE research_queue.next END",e.mint,e.signature,e.kind,e.observedAt,e.observedAt);
       }
       let enriched=0,sent=0;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
-      candidates.sort((a,b)=>Number(b.kind==="migration")-Number(a.kind==="migration"));
-      for(const e of candidates.slice(0,1)){
+      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN kind='migration' THEN 0 ELSE 1 END, CASE WHEN tries=0 THEN 0 ELSE 1 END,next LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString())];
+      for(const q of due){
+        const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
+        if(!row)continue;
+        const e=JSON.parse(row.payload);
         try{
           const [account,tx,largest,supply]=await Promise.all([rpc(this.env,"getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTransaction",[e.signature,{encoding:"json",commitment:"confirmed",maxSupportedTransactionVersion:0}]),rpc(this.env,"getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),rpc(this.env,"getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
           e.chainBlockTime=Number.isFinite(tx?.blockTime)?new Date(tx.blockTime*1000).toISOString():null;
           e.transactionConfirmed=!!tx&&tx.meta?.err===null&&Array.isArray(tx.transaction?.message?.accountKeys)&&tx.transaction.message.accountKeys.includes(e.mint);
           e.top10TokenAccountsPct=accountConcentration(largest,supply);
-          e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;
+          e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;e.largestAccounts=Array.isArray(largest?.value)?largest.value.slice(0,10).map(a=>({address:a.address,amount:a.amount})):null;
           try{
             const market=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,{signal:AbortSignal.timeout(6000)});
-            if(market.ok)e.market=marketEvidence(await market.json(),e.mint);
+            if(market.ok){e.market=marketEvidence(await market.json(),e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
-          e.signal=signal(e);
+          e.socialEvidence=socialEvidence(e.market?.socialClaims);e.checkedAt=new Date().toISOString();e.signal=signal(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
-          if(e.signal&&await this.notify(e))sent++;
+          if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
         }catch{e.enrichmentError=true;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
+        const age=Date.now()-Date.parse(q.created);
+        const delay=age<15*60000?300000:age<3600000?900000:3600000;
+        this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
+      this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
+      this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
       this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,mode:"15-second sample per minute; gaps not recovered"});
     }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:String(e.message).slice(0,120),mode:"sampled discovery"});}
@@ -129,8 +142,9 @@ export class Radar {
         const cmd=(m.text??"").trim().split(/\s+/)[0].split("@")[0].toLowerCase();
         const status=this.get("status")??{state:"not yet scanned"};
         const count=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;
+        const args=(m.text??"").trim().split(/\s+/).slice(1);
         let reply;
-        if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts\nScanner samples the live feed; not continuous. Research only, no trading.";
+        if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts /utility /whales MINT /check MINT /settings\nResearch only, sampled coverage. /settings pause|resume|alerts_off|alerts_on.";
         else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.";
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
@@ -139,13 +153,34 @@ export class Radar {
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
           reply="Recent alert attempts:\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):"No alert attempts recorded.");
-        }else if(["/utility","/whales","/check","/settings"].includes(cmd))reply="This research command is not implemented yet. Use /status or /scan. No fabricated results.";
+         }else if(cmd==="/utility"){
+          const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 100")].map(r=>JSON.parse(r.payload)).filter(e=>e.socialEvidence?.x&&e.socialEvidence?.telegram&&e.socialEvidence?.website).slice(0,5);
+          reply="Utility watch | Claimed social links only; no independently verified product/team.\n"+(rows.length?rows.map(e=>(e.name||e.mint)+" | "+e.mint+"\n"+e.socialEvidence.x+"\n"+e.socialEvidence.telegram+"\n"+e.socialEvidence.website).join("\n"):"No matching social claims in stored observations.");
+        }else if(cmd==="/check"||cmd==="/whales"){
+          const mint=args[0];
+          if(!isMint(mint))reply="Usage: "+cmd+" SOLANA_MINT";
+          else{
+            const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];
+            const e=row?JSON.parse(row.payload):{mint,observedAt:"not in sampled feed"};
+            try{const [account,largest,supply]=await Promise.all([rpc(this.env,"getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTokenLargestAccounts",[mint]),rpc(this.env,"getTokenSupply",[mint])]);e.authorities=mintEvidence(account);e.top10TokenAccountsPct=accountConcentration(largest,supply);e.largestAccounts=largest?.value?.slice(0,5); }catch{e.liveCheckError=true;}
+            reply=cmd==="/whales"?"Largest token accounts (not beneficial owners or smart-money profitability)\n"+(e.largestAccounts?.map(x=>x.address+" | raw units: "+x.amount).join("\n")||"Unknown")+"\nMint: "+mint:summary(e);
+            if(e.liveCheckError)reply+="\nLive RPC check unavailable; other evidence may be stale.";
+          }
+        }else if(cmd==="/settings"){
+          const settings=this.settings();const action=args[0];
+          if(action==="pause")settings.paused=true;
+          else if(action==="resume")settings.paused=false;
+          else if(action==="alerts_off")settings.alerts=false;
+          else if(action==="alerts_on")settings.alerts=true;
+          this.put("settings",settings);
+          reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\n/settings pause | resume | alerts_off | alerts_on";
+        }
         else continue;
         await api("sendMessage",{chat_id:chat,text:reply,link_preview_options:{is_disabled:true}});replies++;
         if(replies>=5)break;
       }
       this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies});
-    }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:String(e.message).slice(0,100)});}
+    }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration"});}
     finally{this.polling=false;}
   }
   async fetch(request){
@@ -153,10 +188,12 @@ export class Radar {
     if(path==="/tick"&&request.method==="POST"){await this.tick();return json({status:this.get("status"),telegram:this.get("telegram_status")});}
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
-    const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];return json({status,events,alerts,telegram:this.get("telegram_status"),coverage:"Sampled feed only. Missing data is unknown. Preliminary DEX momentum only; no verified utility alerts."});
+    const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
+    const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
+    return json({status,events,alerts,tracked,telegram:this.get("telegram_status"),coverage:"Sampled feed only. Missing data is unknown. Preliminary DEX momentum only; no verified utility alerts."});
   }
 }
-const page=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GemRadar AI</title><style>body{font:16px system-ui;background:#101b24;color:#e3f0f1;margin:0;padding:24px;max-width:900px;margin-inline:auto}h1{color:#66e0ca}article{border:1px solid #344650;padding:14px;border-radius:12px;margin:10px 0;overflow-wrap:anywhere}small{color:#b5c8d1}a{color:#66e0ca}button{padding:10px}pre{white-space:pre-wrap}</style><h1>GemRadar AI</h1><p>Solana discovery · Read-only MVP</p><p>Sampled coverage, not continuous. Preliminary DEX momentum screening; no verified utility or investment recommendations.</p><pre id="state">Loading actual scanner state…</pre><button id="refresh">Refresh</button><section id="list"></section><script>async function load(){try{const r=await fetch('/api/events',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();document.getElementById('state').textContent=JSON.stringify(j.status,null,2);const list=document.getElementById('list');list.replaceChildren();for(const e of j.events){const a=document.createElement('article');const title=document.createElement('strong');title.textContent=(e.name||e.symbol||e.mint)+' · '+e.kind;a.append(title);const p=document.createElement('p');p.textContent=e.mint+' | '+e.observedAt+' | observed MC in SOL: '+(e.marketCapSol??'unknown')+' | unverified';a.append(p);const detail=document.createElement('small');detail.textContent='Top 10 token accounts: '+(e.top10TokenAccountsPct??'unknown')+'% | mint/freeze: '+(e.authorities?String(e.authorities.mintRevoked)+'/'+String(e.authorities.freezeRevoked):'unknown')+' | signal: '+(e.signal??'none');a.append(detail);const link=document.createElement('a');link.href='https://pump.fun/coin/'+encodeURIComponent(e.mint);link.textContent='Pump.fun';a.append(link);list.append(a)}}catch{document.getElementById('state').textContent='Data unavailable';}}document.getElementById('refresh').onclick=load;load();setInterval(load,60000);</script></html>`;
+
 export default {
   async fetch(req,env){const p=new URL(req.url).pathname;
     if(p==="/admin/bootstrap"&&req.method==="POST"){

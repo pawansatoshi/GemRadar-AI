@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {isMint,curveEvidence,socialEvidence,outcome} from '../src/intelligence.mjs';
+test('mint validation',()=>{assert.equal(isMint('A'.repeat(44)),true);assert.equal(isMint('https://invalid'),false)});
+test('curve is virtual, not liquidity',()=>{assert.equal(curveEvidence({vSolInBondingCurve:30,vTokensInBondingCurve:1000}).indicativePriceSol,.03);assert.equal(curveEvidence({}).indicativePriceSol,null)});
+test('social evidence cannot imply verified utility',()=>{const x=socialEvidence({websites:['https://example.com'],socials:[{url:'https://x.com/example'},{url:'https://t.me/example'}]});assert.equal(x.verified,false);assert.equal(x.telegram,'https://t.me/example');assert.equal(socialEvidence({websites:['javascript:bad']}).website,null)});
+test('historical observations, drawdown and missing data',()=>{assert.equal(outcome([{price:1}]),null);const r=outcome([{price:1},{price:4},{price:2}]);assert.equal(r.changePct,100);assert.equal(r.maxObservedDrawdownPct,50)});
