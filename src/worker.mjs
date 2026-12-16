@@ -19,6 +19,7 @@ import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBo
 import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision,shadowCalibration,frozenDisagreementReport} from "./adaptive-intelligence.mjs";
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
+import {scanFinalizedPairs} from "./evm-events.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -161,6 +162,30 @@ export class Radar {
       const prior=this.get("profile_discovery_rows")??[];const merged=new Map(prior.filter(e=>Date.now()-Date.parse(e.market?.checkedAt)<240000).map(e=>[profileKey(e.network,e.mint),e]));for(const e of rows)merged.set(profileKey(e.network,e.mint),e);
       this.put("profile_discovery_rows",[...merged.values()].slice(0,90));status.pools=rows.length;this.put("profile_discovery_status",status);
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
+  }
+  eventDue(now=Date.now()){
+    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);
+  }
+  async eventScan(){
+    if(this.eventRunning||this.settings().paused)return;
+    const now=Date.now(),preferred=this.get("evm_event_next")??"bsc",order=[preferred,preferred==="bsc"?"ethereum":"bsc"];
+    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);if(!chain)return;
+    this.eventRunning=true;this.put("evm_event_attempt_"+chain,now);this.put("evm_event_next",chain==="bsc"?"ethereum":"bsc");
+    try{
+      const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain));
+      const {rows=[],...status}=result;
+      if(result.ok){
+        for(const e of rows){
+          const prior=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];
+          // New factory evidence may seed research but never replace an existing valued market.
+          if(!prior)this.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));
+        }
+        this.ingestCompetitive(rows);
+        this.put("evm_event_cursor_"+chain,result.cursor);
+      }
+      this.put("evm_event_status_"+chain,{...status,received:rows.length,state:result.ok?"ok":"degraded",at:new Date().toISOString()});
+    }catch{this.put("evm_event_status_"+chain,{state:"degraded",reason:"Finalized event persistence unavailable",at:new Date().toISOString(),retryAt:now+180000});}
+    finally{this.eventRunning=false;}
   }
   async evmScan(){
     if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<90000)return;
@@ -346,9 +371,9 @@ export class Radar {
   async alarm(){
     try{
       const now=Date.now(),paused=this.settings().paused,solDue=!paused&&!this.running&&scanFallback(this.get("status")),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
-      const task=researchPlan({now,solDue,evmDue,profileDue,previous:this.get("adaptive_discovery_cursor")});
+      const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
-      await Promise.allSettled([this.pollCommands(),...(task?[task==="solana"?this.scan():task==="evm"?this.evmScan():this.profileScan()]:[])]);
+      await Promise.allSettled([this.pollCommands(),...(task?[task==="solana"?this.scan():task==="evm"?this.evmScan():task==="event"?this.eventScan():this.profileScan()]:[])]);
       try{await this.updateTop10();}catch{}
     }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
   }
@@ -679,7 +704,7 @@ export class Radar {
     const evmEvents=Object.keys(CHAINS).flatMap(chain=>[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 30",chain)].map(r=>evmDisplay(this.withPublicSocial(JSON.parse(r.payload)))));
     const networkStatus={solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")};
     const stats={solana:discoveryStats(events.filter(e=>e.kind==="create"),"token"),bsc:discoveryStats(evmEvents.filter(e=>e.network==="bsc"),"pool"),ethereum:discoveryStats(evmEvents.filter(e=>e.network==="ethereum"),"pool")};
-    return json({release:BUILD_RELEASE,status,events,evmEvents,discoveryIntelligence:chainCoverage(networkStatus,stats),top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    return json({release:BUILD_RELEASE,status,events,evmEvents,discoveryIntelligence:chainCoverage(networkStatus,stats),eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
