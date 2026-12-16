@@ -135,7 +135,7 @@ export class Radar {
     }finally{this.providerLocks.delete(host);}
   }
   providerHealth(){
-    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
+    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum","alpha-history-jupiter"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
