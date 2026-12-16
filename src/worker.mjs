@@ -20,6 +20,7 @@ import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
 import {scanFinalizedPairs} from "./evm-events.mjs";
+import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -299,6 +300,22 @@ export class Radar {
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
     return result;
   }
+  async recordAggregate(next){
+    const now=Date.now(),samples={...(next.alphaObservations??{})},prior=this.get("aggregate_outcome_v51");
+    const due=aggregateDue(prior,now).filter(k=>{const m=samples[k]?.market;return m?.source!==AGGREGATE_SOURCE||Date.parse(m.at)<now-60000;});
+    if(due.length&&now-(this.get("aggregate_attempt_v51")??0)>=120000&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now){
+      this.put("aggregate_attempt_v51",now);
+      const mints=due.map(k=>k.slice(7)).filter(isMint);
+      if(mints.length){const r=await this.providerJSON("alpha-history-jupiter","https://api.jup.ag/tokens/v2/search?query="+mints.join(","),Array.isArray);
+        if(r.ok)for(const k of due){const m=aggregateMark(r.data,k.slice(7),Date.parse(r.at));if(m)samples[k]={...samples[k],market:m};}
+      }
+    }
+    const state=advanceAggregate(prior,samples,Date.now());
+    if(JSON.stringify(state)!==JSON.stringify(prior))this.put("aggregate_outcome_v51",state);
+  }
+  recoveryState(){
+    return recoveryReport({providers:this.providerHealth(),network:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},events:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},metrics:this.get("adaptive_request_metrics"),outcomes:this.alphaOutcomeSummary().horizons,aggregate:aggregateSummary(this.get("aggregate_outcome_v51")),previous:this.get("recovery_status_v51")});
+  }
   async recordAlpha(next){
     const now=Date.parse(next.at),samples={...(next.alphaObservations??{})};
     // Bound work by the existing shortlist input and a durable due queue; never fabricate old prices.
@@ -311,8 +328,8 @@ export class Radar {
       this.put("alpha_history_attempt",Date.now());
       for(const chain of ["solana","bsc","ethereum"]){
         const eligible=due.filter(r=>{
-          const b=JSON.parse(r.payload),m=b.market,current=samples[r.k]?.market;
-          return r.k.startsWith(chain+":")&&m?.venue?.startsWith("dex:")&&["DEX Screener","DEX Screener batched market observation"].includes(m.source)&&!(current?.venue===m.venue&&current?.source===m.source&&Date.parse(current.at)>=Date.parse(b.at)+HORIZONS[r.step]*60000);
+          const b=JSON.parse(r.payload),m=b.market,current=samples[r.k]?.market,minutes=HORIZONS[r.step],deadline=Date.parse(b.at)+minutes*60000+Math.max(5,Math.min(60,Math.ceil(minutes*.1)))*60000;
+          return Date.now()<=deadline&&r.k.startsWith(chain+":")&&m?.venue?.startsWith("dex:")&&["DEX Screener","DEX Screener batched market observation"].includes(m.source)&&!(current?.venue===m.venue&&current?.source===m.source&&Date.parse(current.at)>=Date.parse(b.at)+HORIZONS[r.step]*60000);
         }).slice(0,30);
         if(!eligible.length)continue;
         const mints=eligible.map(r=>r.k.slice(chain.length+1)).filter(m=>chain==="solana"?isMint(m):/^0x[0-9a-fA-F]{40}$/.test(m));
@@ -339,7 +356,7 @@ export class Radar {
   }
   alphaOutcomeSummary(){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
-    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper:this.get("adaptive_paper_summary"),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
+    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",aggregate:aggregateSummary(this.get("aggregate_outcome_v51")),aggregateStatus:this.get("aggregate_status_v51"),holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper:this.get("adaptive_paper_summary"),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
   async updateTop10(){
     if(this.rankingRunning||this.settings().paused)return;
@@ -359,6 +376,8 @@ export class Radar {
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
+       try{await this.recordAggregate(next);this.put("aggregate_status_v51",{state:"ok",at:new Date().toISOString()});}catch{this.put("aggregate_status_v51",{state:"degraded",at:new Date().toISOString()});}
+       try{this.put("recovery_status_v51",this.recoveryState());}catch{}
        this.put("alpha_snapshot",next.alphaObservations??{});
       this.put("top10_snapshot",{at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))});
       if(liveChanges.entered.length||liveChanges.removed.length||liveChanges.moved.length){const compact=xs=>xs.map(e=>({key:e.key,name:e.name,network:e.network,rank:e.rank,score:e.score,reason:e.reason??null,alpha:e.alpha?Object.fromEntries(Object.entries(e.alpha.scores).map(([k,v])=>[k,v.score])):null}));this.put("top10_live_history",[{at:next.at,entered:compact(liveChanges.entered),removed:compact(liveChanges.removed),moved:liveChanges.moved},...(this.get("top10_live_history")??[])].slice(0,30));}
@@ -709,7 +728,7 @@ export class Radar {
     const evmEvents=Object.keys(CHAINS).flatMap(chain=>[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 30",chain)].map(r=>evmDisplay(this.withPublicSocial(JSON.parse(r.payload)))));
     const networkStatus={solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")};
     const stats={solana:discoveryStats(events.filter(e=>e.kind==="create"),"token"),bsc:discoveryStats(evmEvents.filter(e=>e.network==="bsc"),"pool"),ethereum:discoveryStats(evmEvents.filter(e=>e.network==="ethereum"),"pool")};
-    return json({release:BUILD_RELEASE,status,events,evmEvents,discoveryIntelligence:chainCoverage(networkStatus,stats),eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    return json({release:BUILD_RELEASE,status,events,evmEvents,recovery:this.recoveryState(),discoveryIntelligence:chainCoverage(networkStatus,stats),eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
