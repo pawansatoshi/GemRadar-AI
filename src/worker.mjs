@@ -1,3 +1,4 @@
+import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 export function normalize(raw, now = Date.now()) {
@@ -36,7 +37,7 @@ async function sample() {
   return events;
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");}
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async scan(){
@@ -46,33 +47,59 @@ export class Radar {
       const events=await sample();let added=0;const candidates=[];
       for(const e of events){
         if([...this.sql.exec("SELECT 1 FROM events WHERE signature=? AND kind=?",e.signature,e.kind)].length)continue;
-        this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;if(e.kind==="create")candidates.push(e);
+        this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
       }
-      let enriched=0;
-      for(const e of candidates.slice(0,2)){
+      let enriched=0,sent=0;
+      // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
+      candidates.sort((a,b)=>Number(b.kind==="migration")-Number(a.kind==="migration"));
+      for(const e of candidates.slice(0,1)){
         try{
-          const [account,tx]=await Promise.all([rpc(this.env,"getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTransaction",[e.signature,{encoding:"json",commitment:"confirmed",maxSupportedTransactionVersion:0}])]);
+          const [account,tx,largest,supply]=await Promise.all([rpc(this.env,"getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),rpc(this.env,"getTransaction",[e.signature,{encoding:"json",commitment:"confirmed",maxSupportedTransactionVersion:0}]),rpc(this.env,"getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),rpc(this.env,"getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
           e.chainBlockTime=Number.isFinite(tx?.blockTime)?new Date(tx.blockTime*1000).toISOString():null;
-          e.transactionConfirmed=!!tx&&!tx.meta?.err;
+          e.transactionConfirmed=!!tx&&tx.meta?.err===null&&Array.isArray(tx.transaction?.message?.accountKeys)&&tx.transaction.message.accountKeys.includes(e.mint);
+          e.top10TokenAccountsPct=accountConcentration(largest,supply);
+          e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;
+          try{
+            const market=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,{signal:AbortSignal.timeout(6000)});
+            if(market.ok)e.market=marketEvidence(await market.json(),e.mint);
+          }catch{}
           if(e.authorities)enriched++;
+          e.signal=signal(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
-        }catch{}
+          if(e.signal&&await this.notify(e))sent++;
+        }catch{e.enrichmentError=true;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
       }
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
-      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,mode:"15-second sample per minute; gaps not recovered"});
+      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,mode:"15-second sample per minute; gaps not recovered"});
     }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:String(e.message).slice(0,120),mode:"sampled discovery"});}
     finally{this.running=false;}
+  }
+  async notify(e){
+    const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
+    if(!token||!/^\d+$/.test(chat??""))return false;
+    if([...this.sql.exec("SELECT 1 FROM alerts WHERE mint=? AND kind=?",e.mint,e.signal)].length)return false;
+    const cutoff=new Date(Date.now()-3600000).toISOString();
+    if([...this.sql.exec("SELECT COUNT(*) AS n FROM alerts WHERE at>=?",cutoff)][0].n>=3)return false;
+    // Record before sending; ambiguous delivery is not auto-retried (avoids duplicates).
+    this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
+    let state="unknown";
+    try{
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
+    }catch{}
+    this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
+    return state==="sent";
   }
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==="/tick"&&request.method==="POST"){await this.scan();return json({ok:true});}
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
-    return json({status,events,coverage:"Sampled feed only. Missing data is unknown. No verified token alerts or momentum scores yet."});
+    const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];return json({status,events,alerts,coverage:"Sampled feed only. Missing data is unknown. Preliminary DEX momentum only; no verified utility alerts."});
   }
 }
-const page=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GemRadar AI</title><style>body{font:16px system-ui;background:#101b24;color:#e3f0f1;margin:0;padding:24px;max-width:900px;margin-inline:auto}h1{color:#66e0ca}article{border:1px solid #344650;padding:14px;border-radius:12px;margin:10px 0;overflow-wrap:anywhere}small{color:#b5c8d1}a{color:#66e0ca}button{padding:10px}pre{white-space:pre-wrap}</style><h1>GemRadar AI</h1><p>Solana discovery · Read-only MVP</p><p>Sampled coverage, not continuous. No verified candidates or investment recommendations.</p><pre id="state">Loading actual scanner state…</pre><button id="refresh">Refresh</button><section id="list"></section><script>async function load(){try{const r=await fetch('/api/events',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();document.getElementById('state').textContent=JSON.stringify(j.status,null,2);const list=document.getElementById('list');list.replaceChildren();for(const e of j.events){const a=document.createElement('article');const title=document.createElement('strong');title.textContent=(e.name||e.symbol||e.mint)+' · '+e.kind;a.append(title);const p=document.createElement('p');p.textContent=e.mint+' | '+e.observedAt+' | observed MC in SOL: '+(e.marketCapSol??'unknown')+' | unverified';a.append(p);const link=document.createElement('a');link.href='https://pump.fun/coin/'+encodeURIComponent(e.mint);link.textContent='Pump.fun';a.append(link);list.append(a)}}catch{document.getElementById('state').textContent='Data unavailable';}}document.getElementById('refresh').onclick=load;load();setInterval(load,60000);</script></html>`;
+const page=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GemRadar AI</title><style>body{font:16px system-ui;background:#101b24;color:#e3f0f1;margin:0;padding:24px;max-width:900px;margin-inline:auto}h1{color:#66e0ca}article{border:1px solid #344650;padding:14px;border-radius:12px;margin:10px 0;overflow-wrap:anywhere}small{color:#b5c8d1}a{color:#66e0ca}button{padding:10px}pre{white-space:pre-wrap}</style><h1>GemRadar AI</h1><p>Solana discovery · Read-only MVP</p><p>Sampled coverage, not continuous. Preliminary DEX momentum screening; no verified utility or investment recommendations.</p><pre id="state">Loading actual scanner state…</pre><button id="refresh">Refresh</button><section id="list"></section><script>async function load(){try{const r=await fetch('/api/events',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();document.getElementById('state').textContent=JSON.stringify(j.status,null,2);const list=document.getElementById('list');list.replaceChildren();for(const e of j.events){const a=document.createElement('article');const title=document.createElement('strong');title.textContent=(e.name||e.symbol||e.mint)+' · '+e.kind;a.append(title);const p=document.createElement('p');p.textContent=e.mint+' | '+e.observedAt+' | observed MC in SOL: '+(e.marketCapSol??'unknown')+' | unverified';a.append(p);const detail=document.createElement('small');detail.textContent='Top 10 token accounts: '+(e.top10TokenAccountsPct??'unknown')+'% | mint/freeze: '+(e.authorities?String(e.authorities.mintRevoked)+'/'+String(e.authorities.freezeRevoked):'unknown')+' | signal: '+(e.signal??'none');a.append(detail);const link=document.createElement('a');link.href='https://pump.fun/coin/'+encodeURIComponent(e.mint);link.textContent='Pump.fun';a.append(link);list.append(a)}}catch{document.getElementById('state').textContent='Data unavailable';}}document.getElementById('refresh').onclick=load;load();setInterval(load,60000);</script></html>`;
 export default {
   async fetch(req,env){const p=new URL(req.url).pathname;if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/events"||p==="/health")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state");return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){ctx.waitUntil(env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"}));}

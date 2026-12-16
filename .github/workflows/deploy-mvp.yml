@@ -29,14 +29,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         shell: bash
         run: |
           set -eu
-          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY; do
+          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
             if [ -z "${!key}" ]; then echo "$key is missing"; exit 1; fi
           done
           umask 077
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
-          python -c 'import json,os,sys; json.dump({"HELIUS_API_KEY":os.environ["HELIUS_API_KEY"]},open(sys.argv[1],"w"))' "$file"
+          python -c 'import json,os,sys; json.dump({k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},open(sys.argv[1],"w"))' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file"
+      - name: Check live dashboard API
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 https://gemradar-ai.pawansatoshi.workers.dev/api/events | python -c 'import json,sys; j=json.load(sys.stdin); assert isinstance(j["events"],list); assert isinstance(j["status"],dict); assert isinstance(j["alerts"],list); print(json.dumps({"status":j["status"],"stored_events":len(j["events"]),"alert_attempts":len(j["alerts"])}))'
