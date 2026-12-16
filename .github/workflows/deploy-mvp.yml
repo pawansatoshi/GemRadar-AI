@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Embed immutable build release
+        run: node -e 'require("fs").writeFileSync("src/build-release.mjs", "export const BUILD_RELEASE="+JSON.stringify(process.env.GITHUB_SHA)+";\n")'
       - name: Unit tests
         run: node --test test/*.test.mjs
       - name: Deploy read-only Worker (no paid upgrades)
