@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {tradeEvents,activitySample,creatorHistory,utilityGate,utilityAlert,observation,evaluateOutcomes,shadowModel} from "./lab.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 import {SOL,holderEvidence,solQuote,curveValuation,assess,reserveBudget} from "./evidence.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
@@ -70,7 +71,7 @@ async function rpcDiscovery(env,read){
   return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");}
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async ensureAlarm(){
@@ -85,7 +86,27 @@ export class Radar {
     await this.scan();
     await this.pollCommands();
   }
-  settings(){return this.get("settings")??{paused:false,alerts:true};}
+  settings(){return {paused:false,alerts:true,alertMode:"verified-only",...(this.get("settings")??{})};}
+  async activity(e){
+    if(!e.transactionConfirmed||!isMint(e.curveAddress))return null;
+    const rows=await this.read("getSignaturesForAddress",[e.curveAddress,{limit:8,commitment:"confirmed"}]);
+    if(!Array.isArray(rows))return null;
+    const list=rows.filter(x=>x.err===null&&typeof x.signature==="string").slice(0,4);
+    const result=await Promise.allSettled(list.map(async x=>({signature:x.signature,tx:await this.read("getTransaction",[x.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}])})));
+    const valid=result.filter(x=>x.status==="fulfilled"&&x.value.tx);
+    return activitySample(valid.flatMap(x=>tradeEvents(x.value.tx,e.mint,e.curveAddress,x.value.signature)),list.length,valid.length);
+  }
+  recordObservation(e){
+    const o=observation(e);if(!o)return;
+    this.sql.exec("INSERT OR IGNORE INTO lab_observations VALUES(?,?,?,?)",o.mint,Math.floor(Date.parse(o.at)/300000),o.at,JSON.stringify(o));
+  }
+  evaluate(){
+    const last=this.get("lab_evaluation");if(last&&Date.now()-Date.parse(last.at)<3600000)return;
+    const rows=[...this.sql.exec("SELECT payload FROM lab_observations ORDER BY at DESC LIMIT 2500")].map(r=>JSON.parse(r.payload));
+    const result=evaluateOutcomes(rows),model=shadowModel(result.evaluated);delete result.evaluated;
+    this.put("lab_evaluation",{...result,model,at:new Date().toISOString(),window:"Up to 2,500 retained observations, bounded selection"});
+    this.sql.exec("DELETE FROM lab_observations WHERE at<?",new Date(Date.now()-30*86400000).toISOString());
+  }
   reserve(cost){const b=reserveBudget(this.get("credit_budget"),cost);this.put("credit_budget",{day:b.day,used:b.used,limit:b.limit});if(!b.allowed)throw Error("Daily research credit budget reached");}
   read(method,params){this.reserve(["getTokenAccounts","getAsset"].includes(method)?10:1);return rpc(this.env,method,params);}
   async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(6000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;}
@@ -121,7 +142,7 @@ export class Radar {
       let enriched=0,sent=0;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
       const preferRepeat=Math.floor(Date.now()/60000)%3===0;
-      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END,next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),preferRepeat?1:0)];
+      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END, CASE WHEN tries>0 THEN next END ASC,next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),preferRepeat?1:0)];
       for(const q of due){
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
@@ -172,12 +193,23 @@ export class Radar {
               if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,links:[links.external_url,links.website,links.twitter,links.telegram].filter(x=>typeof x==="string").slice(0,4)};}
             }catch{}
           }
+          // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
+          e.independentReview=null;e.activity=null;e.creatorHistory=null;
+          if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&Math.floor(Date.now()/60000)%3===0){
+            try{e.activity=await this.activity(e);}catch{}
+            const creator=e.onChainCurve?.creator??e.creator;
+            if(isMint(creator)){try{e.creatorHistory=creatorHistory(await this.read("getSignaturesForAddress",[creator,{limit:20,commitment:"confirmed"}]));}catch{}}
+          }
           e.socialEvidence=socialEvidence({websites:[...(e.market?.socialClaims?.websites??[]),...(e.metadataClaims?.links??[])],socials:e.market?.socialClaims?.socials??[]});
           e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);
           e.signal=signal(e)??earlySignal(e);
           if(!e.curveAddress||!e.holders?.complete||!Number.isFinite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct>20||!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
+          e.utilityGate=utilityGate(e);
+          this.recordObservation(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
-          if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
+          const settings=this.settings();
+          if(settings.alerts&&e.utilityGate.eligible){if(await this.notify({...e,signal:"verified-utility"}))sent++;}
+          else if(settings.alerts&&settings.alertMode==="preliminary-opt-in"&&e.signal){if(await this.notify(e))sent++;}
         }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
         const age=Date.now()-Date.parse(q.created);
         const delay=age<15*60000?300000:age<3600000?900000:3600000;
@@ -186,6 +218,7 @@ export class Radar {
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
+      try{this.evaluate();}catch{}
       this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,estimatedCreditBudget:this.get("credit_budget"),feedError,mode:"bounded minute sampling; launches can be missed"});
     }catch(e){this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"error",reason:e?.message==="Daily research credit budget reached"?e.message:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;const t=this.get("status");console.log(JSON.stringify({event:"radar_scan",release:this.env.RADAR_RELEASE??"unknown",state:t?.state,received:t?.received??null,added:t?.added??null,enriched:t?.enriched??null,source:t?.source??null}));}
@@ -200,7 +233,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="verified-utility"?utilityAlert(e):e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
@@ -231,8 +264,8 @@ export class Radar {
         const count=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;
         const args=(m.text??"").trim().split(/\s+/).slice(1);
         let reply;
-        if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts /utility /whales MINT /check MINT /settings\nResearch only, sampled coverage. /settings pause|resume|alerts_off|alerts_on.";
-        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.";
+        if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts /utility /whales MINT /check MINT /settings\nResearch only, sampled coverage. /research shows outcome research. /settings shows alert controls.";
+        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode;
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
           const chosen=(cmd==="/trending"?rows.filter(e=>e.signal):rows.filter(e=>e.kind==="create")).slice(0,5);
@@ -253,14 +286,18 @@ export class Radar {
             reply=cmd==="/whales"?"Largest token accounts (not beneficial owners or smart-money profitability)\n"+(e.largestAccounts?.map(x=>x.address+" | raw units: "+x.amount).join("\n")||"Unknown")+"\nMint: "+mint:summary(e);
             if(e.liveCheckError)reply+="\nLive RPC check unavailable; other evidence may be stale.";
           }
+        }else if(cmd==="/research"){
+          const r=this.get("lab_evaluation");reply=r?"Research outcomes (not executable returns)\nMatured: "+r.counts.matured+" | missing: "+r.counts.missing+"\nBaseline: "+JSON.stringify(r.baseline)+"\nSignals: "+JSON.stringify(r.signals)+"\nShadow model: "+r.model.status+" | train "+r.model.train+" | test "+r.model.test:"No historical evaluation yet.";
         }else if(cmd==="/settings"){
           const settings=this.settings();const action=args[0];
           if(action==="pause")settings.paused=true;
           else if(action==="resume")settings.paused=false;
           else if(action==="alerts_off")settings.alerts=false;
           else if(action==="alerts_on")settings.alerts=true;
+          else if(action==="verified_only")settings.alertMode="verified-only";
+          else if(action==="preliminary_opt_in")settings.alertMode="preliminary-opt-in";
           this.put("settings",settings);
-          reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\n/settings pause | resume | alerts_off | alerts_on";
+          reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
         }
         else continue;
         await api("sendMessage",{chat_id:chat,text:reply,link_preview_options:{is_disabled:true}});replies++;
@@ -268,7 +305,7 @@ export class Radar {
       }
       this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies});
     }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration"});}
-    finally{this.polling=false;}
+    finally{this.polling=false;const t=this.get("telegram_status");console.log(JSON.stringify({event:"radar_telegram",release:this.env.RADAR_RELEASE??"unknown",state:t?.state??"unknown",replies:t?.replies??0}));}
   }
   async fetch(request){
     const path=new URL(request.url).pathname;
@@ -280,7 +317,7 @@ export class Radar {
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({status,events,alerts,tracked,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample. Missing launches and risk data remain unknown. Preliminary research only."});
+    return json({status,events,alerts,tracked,research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
