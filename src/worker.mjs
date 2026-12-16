@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
@@ -292,9 +293,11 @@ export class Radar {
         let keyboard=homeKeyboard();
         let lookup=mint=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;};
         let reply;
-        if(cmd==="/start"||cmd==="/menu"||cmd==="/help"){
+        if(cmd==="/help"){const topic=TOPICS[args[0]]??TOPICS.start;reply="📘 GemRadar AI User Guide\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();}
+        else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=r?calcText(r):"🧮 Paper-trade profit/loss calculator\nEnter: /calc budget entry exit buyCost sellCost\nAll values in USD; costs are optional dollar amounts.\nExample: /calc 20 0.000010 0.000012 0.20 0.20\nUse hypothetical prices, including adverse scenarios. No trade is placed.";keyboard=helpKeyboard();}
+        else if(cmd==="/start"||cmd==="/menu"){
           const settings=this.settings();const quote=this.get("sol_quote");const fresh=quote&&Date.now()-Date.parse(quote.checkedAt)<300000;
-          reply="💎 GemRadar AI\nSolana research assistant\n\nScanner: "+status.state+" | Stored events: "+count+"\nSOL price: "+(fresh?"$"+quote.usd.toFixed(2):"unavailable")+"\nAlert mode: "+settings.alertMode+"\n\nChoose a button. Find Gems = corroborated utility. New Tokens = raw discoveries. Momentum = high-risk observations. No trading or wallet custody.";
+          reply="💎 GemRadar AI\nSolana research assistant\n\nScanner: "+status.state+" | Stored events: "+count+"\nSOL price: "+(fresh?"$"+quote.usd.toFixed(2):"unavailable")+"\nAlert mode: "+settings.alertMode+"\n\nChoose a button. Find Gems = corroborated utility. New Tokens = raw discoveries. Momentum = high-risk observations. No trading or wallet custody. Tap Help for the beginner guide and calculator.";
         }
         else if(cmd==="/watch"||cmd==="/unwatch"||cmd==="/watchlist"){
           let watch=this.get("watchlist")??[];
