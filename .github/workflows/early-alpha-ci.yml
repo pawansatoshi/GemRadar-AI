@@ -1,0 +1,23 @@
+name: Early Alpha regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/early-alpha-v3']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Complete existing and new unit tests
+        run: node --test test/*.test.mjs
+      - name: Check module syntax
+        run: |
+          for file in src/*.mjs test/*.mjs; do node --check "$file"; done

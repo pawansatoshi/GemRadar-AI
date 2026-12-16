@@ -2,7 +2,8 @@
 import {socialProfile,safeClaim} from "./social.mjs";
 import {solAlertGate} from "./multichain.mjs";
 import {currentPrice} from "./service.mjs";
-export const POLICY="top10-v2";
+import {alphaScores,alphaSnapshot} from "./early-alpha.mjs";
+export const POLICY="early-alpha-v3";
 const CHAINS=["solana","bsc","ethereum"];
 const finite=x=>typeof x==="number"&&Number.isFinite(x);
 const between=(x,a,b)=>finite(x)&&x>=a&&x<=b;
@@ -68,21 +69,29 @@ export function assessPick(e,review,now=Date.now()){
  const riskState=adverse?"Known adverse evidence":control&&exit&&freshRisk&&freshDist?"Core checks passed; still high risk":"Unverified / high risk";
  return {key:key(e),network:chain,mint:e.mint,name:e.name??e.symbol??"Unnamed token",score:rounded,breakdown,positives,riskState,liquidityKind:liqKind,socialSources:p.sources,socialConflicts:p.conflicts,organicScore:activity&&chain==="solana"?e.jupiterAudit.organicScore:null,sellState:fresh(e.sellability?.checkedAt,now,180000)?e.sellability.state:"unknown",sellCheckedAt:e.sellability?.checkedAt??null,creatorHoldingPct:freshDist?e.creatorHoldingPct:null,top10OwnerPct:freshDist?e.holders.top10OwnerPct:null,liveLead,liveReasons,socialCount,discoverySource:e.source??"Stored chain observation",poolCreatedAt:e.poolCreatedAt??null,livePriceUsd:observedPrice?.usd??null,livePriceAt:observedPrice?.at??null,liveLiquidityUsd:actualLiquidity,liveMarketCap:actualCap,qualified:recent&&market&&links&&identity&&distribution&&attribution&&risk&&control&&exit&&liquidity&&activity&&rounded>=85,reasons,review:r,checksPassed:11-reasons.length,priceUsd:price?.usd??null,priceAt:price?.at??null,marketCap:m.marketCap??null,impliedValue:v.impliedSupplyValueUsd??m.fdv??null,liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,low:e.priceRange?.samples>=2?e.priceRange.low:null,high:e.priceRange?.samples>=2?e.priceRange.high:null,socials:{website:p.website,x:p.x,telegram:p.telegram},links:e.links??{},checkedAt:e.checkedAt??null};
 }
-export function rankPicks(rows,reviews=[],now=Date.now()){
+export function rankPicks(rows,reviews=[],now=Date.now(),previous={}){
  const unique=new Map();for(const e of rows){if(!valid(e))continue;const k=key(e),old=unique.get(k);if(!old||Date.parse(e.checkedAt??e.observedAt??0)>Date.parse(old.checkedAt??old.observedAt??0))unique.set(k,e);}
- const records=new Map(reviews.map(r=>[key(r),r])),evaluated=[...unique.values()].map(e=>assessPick(e,records.get(key(e)),now));
- const cmp=(a,b)=>b.score-a.score||b.checksPassed-a.checksPassed||b.socialCount-a.socialCount||(b.liveLiquidityUsd??-1)-(a.liveLiquidityUsd??-1)||(Date.parse(b.livePriceAt??"1970-01-01")||0)-(Date.parse(a.livePriceAt??"1970-01-01")||0);
+ const records=new Map(reviews.map(r=>[key(r),r])),evaluated=[...unique.values()].map(e=>{
+ const base=assessPick(e,records.get(key(e)),now),alpha=alphaScores(e,base,previous[base.key],now);
+ const blocked=alpha.critical.length>0;
+ return {...base,symbol:e.symbol??null,alpha,qualified:base.qualified&&!blocked,liveLead:base.liveLead&&!blocked,riskState:blocked?"Quarantined — adverse evidence":base.riskState,reasons:[...new Set([...base.reasons,...alpha.critical])],liveReasons:[...new Set([...base.liveReasons,...alpha.critical])],socials:{...base.socials,discord:socialProfile(e).discord,github:socialProfile(e).github??null},socialObservations:socialProfile(e).observations??{}};
+ });
+ const cmp=(a,b)=>b.alpha.effectiveRankScore-a.alpha.effectiveRankScore||b.score-a.score||b.checksPassed-a.checksPassed||b.socialCount-a.socialCount||(b.liveLiquidityUsd??-1)-(a.liveLiquidityUsd??-1)||(Date.parse(b.livePriceAt??"1970-01-01")||0)-(Date.parse(a.livePriceAt??"1970-01-01")||0);
  const live=evaluated.filter(e=>e.liveLead&&!e.qualified).sort(cmp);
  const sorted=evaluated.filter(e=>e.qualified).sort(cmp);
- const rank=a=>{let position=0;return a.slice(0,10).map((e,i)=>{if(i===0||cmp(e,a[i-1])!==0)position=i+1;return {...e,rank:position,tied:(i>0&&cmp(e,a[i-1])===0)||(i+1<a.length&&cmp(e,a[i+1])===0)}});};
- const liveRank=a=>rank(a).map(e=>({...e,priceUsd:e.livePriceUsd,priceAt:e.livePriceAt,liquidityUsd:e.liveLiquidityUsd,marketCap:e.liveMarketCap??e.marketCap}));
+ const rank=(a,view)=>{let position=0;return a.slice(0,10).map((e,i)=>{if(i===0||cmp(e,a[i-1])!==0)position=i+1;const old=previous[e.key]?.ranks?.[view]??null;const prior=old?.rank===position?old.previousRank??position:old?.rank??null;return {...e,rank:position,previousRank:prior,newEntry:old==null,alpha:{...e.alpha,previousRank:prior},tied:(i>0&&cmp(e,a[i-1])===0)||(i+1<a.length&&cmp(e,a[i+1])===0)}});};
+ const liveRank=(a,view)=>rank(a,view).map(e=>({...e,priceUsd:e.livePriceUsd,priceAt:e.livePriceAt,liquidityUsd:e.liveLiquidityUsd,marketCap:e.liveMarketCap??e.marketCap}));
  const diagnostics={};for(const e of evaluated)for(const reason of e.liveReasons)diagnostics[reason]=(diagnostics[reason]??0)+1;
  const pending=evaluated.filter(e=>!e.qualified).sort(cmp);
- return {policy:POLICY,at:new Date(now).toISOString(),evaluated:evaluated.length,qualified:sorted.length,liveCount:live.length,diagnostics,live:liveRank(live),liveByChain:Object.fromEntries(CHAINS.map(c=>[c,liveRank(live.filter(e=>e.network===c))])),overall:rank(sorted),chains:Object.fromEntries(CHAINS.map(c=>[c,rank(sorted.filter(e=>e.network===c))])),pending:pending.slice(0,10),pendingByChain:Object.fromEntries(CHAINS.map(c=>[c,pending.filter(e=>e.network===c).slice(0,10)])),warning:"Evidence ranking only; no guarantee of safety or returns. Pending projects are not recommendations."};
+ const result={policy:POLICY,at:new Date(now).toISOString(),evaluated:evaluated.length,qualified:sorted.length,liveCount:live.length,diagnostics,live:liveRank(live,"live:all"),liveByChain:Object.fromEntries(CHAINS.map(c=>[c,liveRank(live.filter(e=>e.network===c),"live:"+c)])),overall:rank(sorted,"verified:all"),chains:Object.fromEntries(CHAINS.map(c=>[c,rank(sorted.filter(e=>e.network===c),"verified:"+c)])),pending:pending.slice(0,10),pendingByChain:Object.fromEntries(CHAINS.map(c=>[c,pending.filter(e=>e.network===c).slice(0,10)])),warning:"Evidence ranking only; no guarantee of safety or returns. Pending projects are not recommendations."};
+ const snapshots=Object.fromEntries(evaluated.map(e=>[e.key,{...alphaSnapshot(e),ranks:{}}]));
+ for(const [view,rows] of [["live:all",result.live],["verified:all",result.overall],...CHAINS.flatMap(c=>[["live:"+c,result.liveByChain[c]],["verified:"+c,result.chains[c]]])])for(const e of rows)snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};
+ // Private Worker persistence input; never included in JSON response.
+ Object.defineProperty(result,"alphaObservations",{value:snapshots,enumerable:false});return result;
 }
 export function rankingChanges(previous,next){
  const a=new Map((previous?.overall??[]).map(e=>[e.key,e])),b=new Map(next.overall.map(e=>[e.key,e]));
- return {at:next.at,entered:[...b.values()].filter(e=>!a.has(e.key)),removed:[...a.values()].filter(e=>!b.has(e.key)).map(e=>({...e,reason:"No longer in overall top 10; evidence may have expired, deteriorated or been outranked"})),moved:[...b.values()].filter(e=>a.has(e.key)&&a.get(e.key).rank!==e.rank).map(e=>({key:e.key,name:e.name,from:a.get(e.key).rank,to:e.rank}))};
+ return {at:next.at,entered:[...b.values()].filter(e=>!a.has(e.key)),removed:[...a.values()].filter(e=>!b.has(e.key)).map(e=>({...e,reason:next.alphaObservations?.[e.key]?.critical?.length?"Quarantined: "+next.alphaObservations[e.key].critical.join("; "):"No longer in top 10; evidence may have expired or been outranked"})),moved:[...b.values()].filter(e=>a.has(e.key)&&a.get(e.key).rank!==e.rank).map(e=>({key:e.key,name:e.name,from:a.get(e.key).rank,to:e.rank}))};
 }
 export function rankingKeyboard(view="all",mode="live",rows=[]){
  const buttons=rows.slice(0,10).map(e=>[{text:(e.rank?"#"+e.rank+" ":"")+String(e.name).slice(0,36)+" · "+e.score+"/100",callback_data:"/rank "+(e.network==="solana"?"s":e.network==="bsc"?"b":"e")+" "+e.mint}]);
