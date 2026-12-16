@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/early-alpha-v3', 'feat/persistent-alpha-v4']
+    branches: ['feat/early-alpha-v3', 'feat/persistent-alpha-v4', 'fix/provider-fairness-v4']
   workflow_dispatch:
 permissions:
   contents: read

@@ -9,6 +9,7 @@ import {attachMarket} from "./live-market.mjs";
 import {rankPicks,rankingChanges,rankingKeyboard,rankingDetailKeyboard} from "./ranking.mjs";
 import {HORIZONS,horizonOutcome,exactDexOutcome,retainAdverseSell,alphaHoldout} from "./early-alpha.mjs";
 import {V4,V4_CONFIG,validCandidate,mergeCandidate,refreshFromPairs,refreshSelection,evictionPlan,competitiveRank,decisionEvents} from "./competitive-alpha.mjs";
+import {researchPriority,priorityBatch,riskDue,priorityCounts,PRIORITY_POLICY} from "./research-priority.mjs";
 import {REVIEWED_PROJECTS} from "./reviewed-projects.mjs";
 import {CHAINS,poolObservations,honeypotEvidence,tokenAudit,sellAmount,solQuoteEvidence,solAlertGate,evmDisplay,evmBrief,evmKeyboard,SOL as EXIT_SOL} from "./multichain.mjs";
 import {socialProfile} from "./social.mjs";
@@ -98,15 +99,31 @@ export class Radar {
     if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+15000);
   }
   async providerJSON(key,url,validate){
-    const host=new URL(url).hostname,prior=this.get("provider_cooldown_"+host);
-    let result;try{result=await publicJSON(url,{prior,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
-    const {data,...status}=result;this.put("provider_health_"+key,status);
-    if(status.retryAt)this.put("provider_cooldown_"+host,status);
-    else if(result.ok)this.put("provider_cooldown_"+host,null);
-    return result;
+    const host=new URL(url).hostname;
+    // Shared coordinator for all callers, including the scanner. One in-flight request per host.
+    this.providerLocks??=new Set();
+    const prior=this.get("provider_cooldown_"+host),now=Date.now();
+    const record=result=>{const {data,...status}=result;this.put("provider_health_"+key,status);return result;};
+    if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at,http:prior.http});
+    if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
+    const gap=host==="api.geckoterminal.com"?6500:host==="api.jup.ag"?2200:host==="api.dexscreener.com"?1200:1500;
+    const wait=Math.max(0,(this.get("provider_last_request_"+host)??0)+gap-now);
+    if(wait>2500)return record({ok:false,state:"deferred",reason:"local request pacing",at:new Date(now).toISOString()});
+    this.providerLocks.add(host);
+    try{
+      if(wait)await new Promise(r=>setTimeout(r,wait));
+      const latest=this.get("provider_cooldown_"+host);
+      if(latest?.retryAt>Date.now())return record({ok:false,state:"cooldown",reason:latest.reason,retryAt:latest.retryAt,at:latest.at,http:latest.http});
+      this.put("provider_last_request_"+host,Date.now());
+      let result;try{result=await publicJSON(url,{prior:latest,validate});}catch(e){result={ok:false,state:"degraded",at:new Date().toISOString(),reason:errorCode(e)};}
+      if(result.http===429&&result.state!=="cooldown"){const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);this.put("provider_429_strikes_"+host,strikes);result.retryAt=Math.max(result.retryAt??0,Date.now()+Math.min(1800000,180000*2**(strikes-1)));}
+      if(result.retryAt)this.put("provider_cooldown_"+host,{...result,data:undefined});
+      else if(result.ok){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
+      return record(result);
+    }finally{this.providerLocks.delete(host);}
   }
   providerHealth(){
-    return Object.fromEntries(["dex-profiles","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
+    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
@@ -136,14 +153,16 @@ export class Radar {
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
   async evmScan(){
-    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<180000)return;
+    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<90000)return;
+    if((this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)>Date.now())return;
     this.evmRunning=true;this.put("evm_attempt",Date.now());
     try{
-      for(const chain of Object.keys(CHAINS)){
+      const selectedChain=(this.get("evm_discovery_cursor")??"bsc");this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      for(const chain of [selectedChain]){
       const key="evm_status_"+chain;try{
         const network=chain==="ethereum"?"eth":"bsc";const r=await this.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));if(!r.ok){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:r.reason});continue;}let rows=poolObservations(r.data,chain);
         for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);e.sellability=(["blocked","no-route-returned","high-impact"].includes(prev.sellability?.state)||prev.market?.pairAddress===e.market?.pairAddress)?prev.sellability??e.sellability:e.sellability;e.socialEvidence=prev.socialEvidence??null;e.priceHistory=Array.isArray(prev.priceHistory)?prev.priceHistory.slice(-47):[];e.liveMarket=prev.liveMarket??null;}}
-        const selected=rows.filter(e=>e.market.liquidityUsd>0).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
+        const selected=rows.filter(e=>e.market.liquidityUsd>0&&riskDue(this.withPublicSocial(e),Date.now(),{protectedCandidate:this.protectedCandidates().has(chain+":"+e.mint),adverse:["blocked","high-impact","no-route-returned"].includes(e.sellability?.state)})).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
         if(selected){try{const p=await this.providerJSON("honeypot-"+chain,"https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id+"&pair="+selected.market.pairAddress,x=>!!x&&typeof x==="object");if(p.ok)selected.sellability=retainAdverseSell(selected.sellability,honeypotEvidence(p.data,chain,selected.mint,Date.now(),selected.market.pairAddress));}catch{}
 
         }
@@ -183,7 +202,10 @@ export class Radar {
       // No rediscovery of an old cached row or churn of an archived record.
       if(old?.state==="ARCHIVED"&&Date.parse(next.lastSeen)<=Date.parse(old.lastSeen))continue;
       const payload=JSON.stringify(next);if(old&&payload===old.payload)continue;
-      const due=old?.state==="ARCHIVED"?new Date(now).toISOString():old?.due??new Date(now).toISOString();
+      const oldPriority=prev?researchPriority(prev,now):null,newPriority=researchPriority(next,now);
+      const recovered=oldPriority?.priority==="NO_SOCIAL"&&newPriority.priority!=="NO_SOCIAL";
+      const due=old?.state==="ARCHIVED"||recovered?new Date(now).toISOString():old?.due??new Date(now).toISOString();
+      if(recovered&&chain==="solana")this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(now).toISOString(),next.mint);
       this.sql.exec("INSERT OR REPLACE INTO competitive_candidates VALUES(?,?,?,?,?,?,?,?,?)",k,chain,old?.state==="ARCHIVED"?"RESEARCH_PENDING":old?.state??"DISCOVERED",next.firstObserved,next.lastSeen,due,old?.lastAttempt??null,old?.retries??0,payload);
     }
   }
@@ -203,7 +225,7 @@ export class Radar {
     const cfg=this.competitiveConfig(),chains=["solana","bsc","ethereum"],index=(this.get("competitive_chain_cursor")??0)%chains.length,chain=chains[index];
     this.put("competitive_chain_cursor",(index+1)%chains.length);
     const rows=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE chain=? AND state!='ARCHIVED' AND due<=? ORDER BY due LIMIT 240",chain,new Date(now).toISOString())];
-    const batch=refreshSelection(rows,now,this.protectedCandidates(),cfg.batch);if(!batch.length)return;
+    const protectedKeys=this.protectedCandidates(),batch=priorityBatch(rows,now,protectedKeys,cfg.batch);if(!batch.length)return;
     const mints=batch.map(r=>JSON.parse(r.payload).mint).filter(m=>validCandidate({network:chain,mint:m}));
     if(!mints.length)return;
     const result=await this.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray);
@@ -212,14 +234,14 @@ export class Radar {
       // Reload after I/O: discovery may have advanced during the request.
       const current=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0];if(!current||current.state==="ARCHIVED")continue;
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
-      if(observed){refreshed++;next.lastSeen=prior.lastSeen;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;}
-      const retries=observed?0:Math.min(10,current.retries+1),delay=observed?cfg.refreshMs:Math.min(1800000,cfg.refreshMs*Math.max(1,retries));
+      if(observed){refreshed++;next.lastSeen=prior.lastSeen;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;if(chain==="solana"&&researchPriority(prior,now).priority==="NO_SOCIAL"&&researchPriority(next,now).deepAllowed)this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(now).toISOString(),next.mint);}
+      const priority=researchPriority(next,now,{protectedCandidate:protectedKeys.has(r.k),adverse:current.state==="QUARANTINED"}),retries=observed?0:Math.min(10,current.retries+1),delay=observed?priority.marketMs:Math.max(priority.marketMs,Math.min(1800000,cfg.refreshMs*Math.max(1,retries)));
       const due=new Date(Math.max(now+delay,result.retryAt??0)).toISOString();
       this.sql.exec("UPDATE competitive_candidates SET due=?,lastAttempt=?,retries=?,payload=? WHERE k=?",due,new Date(now).toISOString(),retries,JSON.stringify(next),r.k);
     }
     this.put("competitive_refresh_status",{at:new Date().toISOString(),chain,state:result.ok?"ok":result.state??"degraded",reason:result.reason??null,requested:batch.length,refreshed,absentFromRecentDiscovery:absent,retryAt:result.retryAt??null});
     // One independently scheduled read-only exit/audit refresh per chain cycle.
-    const selected=batch.map(r=>[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0]).filter(Boolean).sort((a,b)=>{const x=JSON.parse(a.payload),y=JSON.parse(b.payload);return (Date.parse(x.lastRiskAttempt??"1970-01-01")||0)-(Date.parse(y.lastRiskAttempt??"1970-01-01")||0);})[0];
+    const selected=batch.map(r=>[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0]).filter(r=>r&&riskDue(JSON.parse(r.payload),now,{protectedCandidate:protectedKeys.has(r.k),adverse:r.state==="QUARANTINED"})).sort((a,b)=>Number(protectedKeys.has(b.k))-Number(protectedKeys.has(a.k))||(Date.parse(JSON.parse(a.payload).lastRiskAttempt??"1970-01-01")||0)-(Date.parse(JSON.parse(b.payload).lastRiskAttempt??"1970-01-01")||0))[0];
     if(selected){
       const e=JSON.parse(selected.payload);e.lastRiskAttempt=new Date().toISOString();let riskState="pending";
       try{if(chain==="solana"){const previous=e.sellability,oldAudit=e.jupiterAudit;await this.solSafety(e,e.jupiterAudit?.decimals);e.sellability=retainAdverseSell(previous,e.sellability);if(oldAudit?.suspicious===true&&e.jupiterAudit?.suspicious!==false)e.jupiterAudit=oldAudit;riskState=e.sellability?.state??"unknown";}
@@ -232,7 +254,7 @@ export class Radar {
   top10(){
     const rows=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC LIMIT 260")].map(r=>JSON.parse(r.payload));
     const result=competitiveRank(rows.length?rows:this.discoveryRows(),REVIEWED_PROJECTS,Date.now(),this.competitivePrevious(),this.competitiveConfig());
-    result.registry={riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
+    result.registry={researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
     return result;
   }
@@ -291,6 +313,7 @@ export class Radar {
         this.sql.exec("UPDATE competitive_candidates SET state=? WHERE k=? AND state!='ARCHIVED' AND state!=?",s.lifecycle,k,s.lifecycle);
         if(s.liquidityReference||before[k]?.liquidityReference){const memory={critical:s.critical,liquidityReference:s.liquidityReference,market:s.market,lastRank:s.lastRank};const old=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE k=?",k)][0];if(old){const e=JSON.parse(old.payload);if(JSON.stringify(e.competitiveRiskMemory)!==JSON.stringify(memory)){e.competitiveRiskMemory=memory;this.sql.exec("UPDATE competitive_candidates SET payload=? WHERE k=?",JSON.stringify(e),k);}}}
       }
+      for(const [k,s] of Object.entries(next.alphaObservations))if(Object.keys(s.ranks??{}).length){const due=new Date(Date.now()+120000).toISOString();this.sql.exec("UPDATE competitive_candidates SET due=? WHERE k=? AND due>? AND state!='ARCHIVED'",due,k,due);if(k.startsWith("solana:"))this.sql.exec("UPDATE research_queue SET next=? WHERE mint=? AND next>?",due,k.slice(7),due);}
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
@@ -310,7 +333,8 @@ export class Radar {
   }
   async alarm(){
     try{
-      if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
+      if(!this.settings().paused&&Date.now()-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=Date.now())await Promise.allSettled([this.pollCommands(),this.evmScan()]);
+      else if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
       else {const next=(this.get("market_task")??"profile")==="profile"?"profile":"evm";this.put("market_task",next==="profile"?"evm":"profile");await Promise.allSettled([this.pollCommands(),next==="profile"?this.profileScan():this.evmScan()]);}
       try{await this.updateTop10();}catch{}
     }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
@@ -346,7 +370,7 @@ export class Radar {
   read(method,params){this.reserve(["getTokenAccounts","getAsset"].includes(method)?10:1);return rpc(this.env,method,params);}
   async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;
     const last=this.get("sol_attempt")??0;if(Date.now()-last<60000)return null;this.put("sol_attempt",Date.now());
-    try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(5000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}
+    try{const r=await this.providerJSON("dex-sol-quote","https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,Array.isArray);if(r.ok){const q=solQuote(r.data);if(q){this.put("sol_quote",q);return q;}}}catch{}
     try{const r=await fetch("https://api.exchange.coinbase.com/products/SOL-USD/ticker",{signal:AbortSignal.timeout(5000)});if(r.ok){const q=quoteFallback(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;
   }
   async scan(){
@@ -379,15 +403,40 @@ export class Radar {
         this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
         this.sql.exec("INSERT INTO research_queue(mint,signature,kind,created,next,tries) VALUES(?,?,?,?,?,0) ON CONFLICT(mint) DO UPDATE SET signature=CASE WHEN excluded.kind='migration' THEN excluded.signature ELSE research_queue.signature END,kind=CASE WHEN excluded.kind='migration' THEN excluded.kind ELSE research_queue.kind END,next=CASE WHEN excluded.kind='migration' THEN excluded.next ELSE research_queue.next END",e.mint,e.signature,e.kind,e.observedAt,e.observedAt);
       }
-      let enriched=0,sent=0;const qualified=[];const quote=await this.solPrice();const scanDeadline=Date.now()+35000;
+      let enriched=0,sent=0,metadataOnly=0,deepStarted=0,metadataProbes=0;const qualified=[];let quote=null;const scanDeadline=Date.now()+35000;
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
       const preferRepeat=Math.floor(Date.now()/60000)%3===0;const deep=preferRepeat;const watched=JSON.stringify(this.get("watchlist")??[]);
-      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN mint IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN tries>0 THEN next END ASC,next DESC LIMIT ?",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),watched,preferRepeat?1:0,deep?1:2)];
+      const dueRows=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN mint IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, next ASC LIMIT 24",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),watched)];
+      const protectedKeys=this.protectedCandidates(),ownerSet=new Set(this.get("watchlist")??[]),priorityOrder={INCUMBENT:0,RISK_REVIEW:1,HIGH:2,MEDIUM:3,LOW:4,NO_SOCIAL:5};
+      const prepared=dueRows.map(q=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];if(!row)return null;const e=JSON.parse(row.payload),k="solana:"+q.mint,reg=[...this.sql.exec("SELECT payload,state FROM competitive_candidates WHERE k=?",k)][0],stored=reg?JSON.parse(reg.payload):{};const merged={...e,...stored,publicSocial:this.get("public_social_profiles")?.[k]??stored.publicSocial??e.publicSocial};const priority=researchPriority(merged,Date.now(),{protectedCandidate:protectedKeys.has(k),ownerWatched:ownerSet.has(q.mint),adverse:reg?.state==="QUARANTINED"});return {q,priority};}).filter(Boolean);
+      const strong=prepared.filter(x=>x.priority.deepAllowed).sort((a,b)=>priorityOrder[a.priority.priority]-priorityOrder[b.priority.priority]||Date.parse(a.q.next)-Date.parse(b.q.next));
+      const explore=prepared.filter(x=>!x.priority.deepAllowed).sort((a,b)=>Date.parse(a.q.next)-Date.parse(b.q.next));
+      const deepLimit=deep?1:2,due=[...strong.slice(0,deepLimit),...explore.slice(0,1)].map(x=>x.q);
       for(const q of due){
         if(Date.now()>scanDeadline)break;
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
         const e=JSON.parse(row.payload);const priorRiskEvidence=e.thirdPartyRisk;
+        const k="solana:"+e.mint,reg=[...this.sql.exec("SELECT payload,state FROM competitive_candidates WHERE k=?",k)][0],stored=reg?JSON.parse(reg.payload):null;
+        const protectedCandidate=this.protectedCandidates().has(k),ownerWatched=(this.get("watchlist")??[]).includes(e.mint),adverse=reg?.state==="QUARANTINED"||e.thirdPartyRisk?.materialFlag===true||e.assessment?.flags?.length>0||["blocked","high-impact","no-route-returned"].includes(e.sellability?.state);
+        const opts={protectedCandidate,ownerWatched,adverse};
+        const publicSocial=this.get("public_social_profiles")?.[k];
+        // Reuse only exact-mint registry metadata; never copy positive security checks into an event.
+        if(stored){for(const f of ["metadataClaims","metadataJsonClaims","publicSocial","providerSocial","liveMarket"])if(stored[f]&&(!e[f]||Date.parse(stored[f].checkedAt)>Date.parse(e[f].checkedAt)))e[f]=stored[f];}
+        if(publicSocial)e.publicSocial=publicSocial;
+        let priority=researchPriority(e,Date.now(),opts);
+        if(!priority.deepAllowed){
+          // Cheap metadata lookup first, bounded to one DAS request per scan; no arbitrary URL fetching.
+          if(metadataProbes<1&&(!e.metadataProbeAt||Date.now()-Date.parse(e.metadataProbeAt)>=3600000)){
+            metadataProbes++;e.metadataProbeAt=new Date().toISOString();
+            try{const asset=await this.read("getAsset",{id:e.mint});if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};e.metadataClaims={checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,links.github,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(uri){const ls=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(ls.length)e.metadataJsonClaims={links:ls,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}}catch{}
+          }
+          priority=researchPriority(e,Date.now(),opts);
+          if(!priority.deepAllowed){metadataOnly++;e.researchPriority=priority.priority;e.socialEvidence=socialProfile(e);this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);this.ingestCompetitive([e]);this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.now()+(e.metadataProbeAt?priority.deepMs:300000)).toISOString(),q.mint);continue;}
+        }
+        if(!protectedCandidate&&!ownerWatched&&q.tries>0&&e.checkedAt&&Date.now()-Date.parse(e.checkedAt)<priority.deepMs){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.parse(e.checkedAt)+priority.deepMs).toISOString(),q.mint);continue;}
+        if(deepStarted>=deepLimit){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.now()+60000).toISOString(),q.mint);continue;}
+        deepStarted++;e.researchPriority=priority.priority;if(!quote)quote=await this.solPrice();
         try{
           const [account,tx,largest,supply]=await Promise.all([this.read("getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTransaction",[e.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]),this.read("getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),this.read("getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
@@ -395,12 +444,12 @@ export class Radar {
           const decoded=parsePumpTransaction(tx,e.signature,Date.now(),86400000).find(x=>x.mint===e.mint&&x.kind===e.kind);
           e.transactionConfirmed=!!decoded;
           if(decoded){for(const k of ["curveAddress","curveTokenAccount","globalAddress","creator","metadataUri","name","symbol"])if(decoded[k]!=null)e[k]=decoded[k];}
-          e.market=null;e.onChainCurve=null;e.curveValue=null;e.curveMovement=null;e.holders=null;e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;e.signal=null;
+          const cachedMarket=stored?.market??e.market;const cacheAge=Date.now()-Date.parse(cachedMarket?.checkedAt??"");e.market=cacheAge>=0&&cacheAge<120000?cachedMarket:null;e.onChainCurve=null;e.curveValue=null;e.curveMovement=null;e.holders=null;e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;e.signal=null;
           e.top10TokenAccountsPct=accountConcentration(largest,supply);
           e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;e.largestAccounts=Array.isArray(largest?.value)?largest.value.slice(0,10).map(a=>({address:a.address,amount:a.amount})):null;
           try{
-            const market=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,{signal:AbortSignal.timeout(6000)});
-            if(market.ok){e.market=marketEvidence(await market.json(),e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
+            const market=e.market?null:await this.providerJSON("dex-sol-research","https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,Array.isArray);
+            if(market?.ok){e.market=marketEvidence(market.data,e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
           if(e.transactionConfirmed&&e.curveAddress&&e.globalAddress){
@@ -431,7 +480,7 @@ export class Radar {
               if(e.holders?.complete&&e.holders.creatorHoldingPct!==null)e.creatorHoldingPct=e.holders.creatorHoldingPct;
             }catch{}
             try{
-              const asset=await this.read("getAsset",{id:e.mint});
+              const asset=(!e.metadataClaims?.checkedAt||Date.now()-Date.parse(e.metadataClaims.checkedAt)>=3600000)?await this.read("getAsset",{id:e.mint}):null;
               if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,links.github,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(uri&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}
             }catch{}
           }
@@ -463,9 +512,10 @@ export class Radar {
           if(canNotify(settings,e))qualified.push(e);
         }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
         const age=Date.now()-Date.parse(q.created);
-        const delay=age<30*60000?180000:age<3600000?600000:3600000;
+        const delay=protectedCandidate||ownerWatched?priority.deepMs:Math.max(priority.deepMs,age<30*60000?180000:age<3600000?600000:3600000);
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
+      const prefilter={policy:PRIORITY_POLICY,at:new Date().toISOString(),metadataOnly,deepStarted,metadataProbes};this.put("research_prefilter_status",prefilter);const day=prefilter.at.slice(0,10),prior=this.get("research_prefilter_daily");this.put("research_prefilter_daily",{day,metadataOnly:(prior?.day===day?prior.metadataOnly:0)+metadataOnly,deepStarted:(prior?.day===day?prior.deepStarted:0)+deepStarted,metadataProbes:(prior?.day===day?prior.metadataProbes:0)+metadataProbes});
       for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(canNotify(this.settings(),e)&&solAlertGate(e)&&candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
