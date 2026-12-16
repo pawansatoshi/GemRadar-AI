@@ -7,6 +7,11 @@ export const EVM_EVENT_CONFIG=Object.freeze({
  ethereum:{url:"https://ethereum-rpc.publicnode.com",factory:"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",wrapped:"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",maxBlocks:32,label:"Uniswap V2"},
  bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,label:"PancakeSwap V2"}
 });
+// Independent documented public providers. One attempt per chain interval, no immediate retry cascade.
+export const EVENT_PROVIDERS=Object.freeze({bsc:["https://bsc-rpc.publicnode.com","https://bsc.drpc.org"],ethereum:["https://ethereum-rpc.publicnode.com"]});
+export function selectEventProvider(chain,health={},now=Date.now()){
+ return (EVENT_PROVIDERS[chain]??[]).filter(url=>(health[url]?.retryAt??0)<=now).sort((a,b)=>(health[a]?.lastAttempt??0)-(health[b]?.lastAttempt??0))[0]??null;
+}
 export const PAIR_TOPIC="0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9";
 const addr=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)?x.toLowerCase():null;
 const hash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
@@ -31,14 +36,15 @@ export function decodePairLogs(chain,logs,range,now=Date.now()){
  }
  return [...rows.values()].slice(0,30);
 }
-export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now()}={}){
- const cfg=EVM_EVENT_CONFIG[chain];if(!cfg)return {ok:false,reason:"unsupported-chain"};
+export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null}={}){
+ const cfg=EVM_EVENT_CONFIG[chain],url=provider??cfg?.url;if(!cfg||!EVENT_PROVIDERS[chain]?.includes(url))return {ok:false,reason:"unsupported-chain-or-provider"};
  async function read(method,params){
-  const r=await fetcher(cfg.url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(6000)});
+  const r=await fetcher(url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(6000)});
   if(!r.ok){const e=new Error("HTTP "+r.status);e.retryAt=now+Math.max(60000,retryDelay(r.status,r.headers.get("Retry-After"),now));throw e;}
   const j=await r.json();if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error("RPC unavailable");return j.result;
  }
  try{
+  if(url!==cfg.url){const id=await read("eth_chainId",[]);if(int(id)!==(chain==="bsc"?56:1))throw Error("Unexpected chain ID");}
   const head=await read("eth_getBlockByNumber",["finalized",false]),n=int(head?.number);
   if(n===null||!hash(head?.hash))throw Error("Finalized block unavailable");
   if(Number.isSafeInteger(cursor)&&n<cursor)return {ok:false,reason:"Finalized cursor regression",retryAt:now+300000};
