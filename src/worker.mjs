@@ -164,16 +164,21 @@ export class Radar {
       this.put("profile_discovery_rows",[...merged.values()].slice(0,90));status.pools=rows.length;this.put("profile_discovery_status",status);
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
+  eventSources(chain){
+    const saved=this.get("evm_event_sources_"+chain);if(saved)return saved;
+    const old=this.get("evm_event_status_"+chain),primary=chain==="bsc"?"https://bsc-rpc.publicnode.com":"https://ethereum-rpc.publicnode.com";
+    return old?{[old.provider??primary]:{lastAttempt:Date.parse(old.at??"")||0,retryAt:old.retryAt??0,state:old.state,reason:old.reason}}:{};
+  }
   eventDue(now=Date.now()){
-    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.get("evm_event_sources_"+c)??{},now));
+    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.eventSources(c),now));
   }
   async eventScan(){
     if(this.eventRunning||this.settings().paused)return;
     const now=Date.now(),preferred=this.get("evm_event_next")??"bsc",order=[preferred,preferred==="bsc"?"ethereum":"bsc"];
-    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.get("evm_event_sources_"+c)??{},now));if(!chain)return;
+    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.eventSources(c),now));if(!chain)return;
     this.eventRunning=true;this.put("evm_event_attempt_"+chain,now);this.put("evm_event_next",chain==="bsc"?"ethereum":"bsc");
     try{
-      const sources=this.get("evm_event_sources_"+chain)??{},provider=selectEventProvider(chain,sources,now);if(!provider)return;
+      const sources=this.eventSources(chain),provider=selectEventProvider(chain,sources,now);if(!provider)return;
       const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain),{provider});
       sources[provider]={lastAttempt:now,retryAt:result.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};this.put("evm_event_sources_"+chain,sources);
       const {rows=[],...status}=result;
