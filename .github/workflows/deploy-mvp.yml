@@ -1,0 +1,42 @@
+name: Deploy discovery MVP
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-mvp.yml'
+      - 'src/**'
+      - 'test/**'
+      - 'wrangler.jsonc'
+permissions:
+  contents: read
+concurrency:
+  group: gemradar-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit tests
+        run: node --test test/*.test.mjs
+      - name: Deploy read-only Worker (no paid upgrades)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+        shell: bash
+        run: |
+          set -eu
+          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY; do
+            if [ -z "${!key}" ]; then echo "$key is missing"; exit 1; fi
+          done
+          umask 077
+          file="$(mktemp)"
+          trap 'rm -f "$file"' EXIT
+          python -c 'import json,os,sys; json.dump({"HELIUS_API_KEY":os.environ["HELIUS_API_KEY"]},open(sys.argv[1],"w"))' "$file"
+          npx --yes wrangler@4 deploy --secrets-file "$file"
