@@ -1,0 +1,56 @@
+name: Connection check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/connection-check.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: Validate read-only RPC and Telegram delivery
+        shell: python
+        run: |
+          import os, json, urllib.request, urllib.parse, urllib.error, re
+          def secret(name):
+              value = os.environ.get(name, "").strip()
+              if not value:
+                  raise SystemExit(name + " is missing.")
+              return value
+          def post(url, payload, label):
+              req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      result = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(label + " HTTP " + str(exc.code)) from None
+              except Exception:
+                  raise SystemExit(label + " connection failed.") from None
+              return result
+          key = secret("HELIUS_API_KEY")
+          token = secret("TELEGRAM_BOT_TOKEN")
+          chat = secret("TELEGRAM_CHAT_ID")
+          if not re.fullmatch(r"[0-9]+", chat):
+              raise SystemExit("Expected a private Telegram chat ID.")
+          rpc = "https://mainnet.helius-rpc.com/?api-key=" + urllib.parse.quote(key, safe="")
+          result = post(rpc, {"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}, "Helius RPC")
+          if result.get("result") != "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp":
+              raise SystemExit("Solana mainnet RPC check failed.")
+          print("Helius mainnet connection verified.")
+          base = "https://api.telegram.org/bot" + token + "/"
+          info = post(base + "getMe", {}, "Telegram identity")
+          if not info.get("ok") or info.get("result", {}).get("username", "").casefold() != "gemradarpawanbot":
+              raise SystemExit("Telegram bot identity mismatch.")
+          target = post(base + "getChat", {"chat_id": int(chat)}, "Telegram chat")
+          if not target.get("ok") or target.get("result", {}).get("type") != "private" or target.get("result", {}).get("id") != int(chat):
+              raise SystemExit("Telegram private destination verification failed.")
+          delivered = post(base + "sendMessage", {"chat_id": int(chat), "text": "GemRadar AI | Connection test PASS. Solana mainnet RPC and private Telegram delivery are working. Live scanner is not yet deployed."}, "Telegram test")
+          if not delivered.get("ok"):
+              raise SystemExit("Telegram delivery failed.")
+          print("Telegram private test message accepted. No credentials logged.")
