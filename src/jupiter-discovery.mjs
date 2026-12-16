@@ -20,3 +20,15 @@ export function jupiterRecent(raw,now=Date.now()){
  }
  return rows;
 }
+
+// Exact-mint, fresh aggregate provider observation; never substitute a pair-level quote.
+export function jupiterRefresh(e,raw,now=Date.now()){
+ if((e.network??"solana")!=="solana"||!mint(e.mint)||!Array.isArray(raw))return null;
+ const x=raw.find(y=>y?.id===e.mint),at=Date.parse(x?.updatedAt??"");
+ if(!x||!Number.isFinite(at)||at>now||now-at>240000||!(num(x.usdPrice)>0)||!(num(x.liquidity)>=0))return null;
+ const market={priceUsd:x.usdPrice,liquidityUsd:x.liquidity,marketCap:num(x.mcap),fdv:num(x.fdv),pairAddress:mint(x.firstPool?.id)?x.firstPool.id:null,checkedAt:new Date(at).toISOString(),source:"Jupiter token data; aggregate liquidity",change5m:num(x.stats5m?.priceChange)};
+ const links=[x.website,x.twitter,x.telegram,x.discord].map(safeClaim).filter(Boolean);
+ // Keep independent chain and sell evidence untouched. Audit observations are separately timestamped.
+ const audit=tokenAudit([x],e.mint,at);
+ return {...e,liveMarket:market,providerSocial:{links,source:"Jupiter token metadata",checkedAt:market.checkedAt},jupiterAudit:audit};
+}
