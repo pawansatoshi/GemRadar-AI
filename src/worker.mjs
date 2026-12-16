@@ -214,15 +214,25 @@ export class Radar {
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
       if(observed){refreshed++;next.lastSeen=prior.lastSeen;next.lastSuccessfulRefresh=observed.liveMarket.checkedAt;if(now-Date.parse(prior.lastSeen)>240000)absent++;}
       const retries=observed?0:Math.min(10,current.retries+1),delay=observed?cfg.refreshMs:Math.min(1800000,cfg.refreshMs*Math.max(1,retries));
-      const due=new Date(Math.max(Date.now()+delay,result.retryAt??0)).toISOString();
+      const due=new Date(Math.max(now+delay,result.retryAt??0)).toISOString();
       this.sql.exec("UPDATE competitive_candidates SET due=?,lastAttempt=?,retries=?,payload=? WHERE k=?",due,new Date(now).toISOString(),retries,JSON.stringify(next),r.k);
     }
     this.put("competitive_refresh_status",{at:new Date().toISOString(),chain,state:result.ok?"ok":result.state??"degraded",reason:result.reason??null,requested:batch.length,refreshed,absentFromRecentDiscovery:absent,retryAt:result.retryAt??null});
+    // One independently scheduled read-only exit/audit refresh per chain cycle.
+    const selected=batch.map(r=>[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0]).filter(Boolean).sort((a,b)=>{const x=JSON.parse(a.payload),y=JSON.parse(b.payload);return (Date.parse(x.lastRiskAttempt??"1970-01-01")||0)-(Date.parse(y.lastRiskAttempt??"1970-01-01")||0);})[0];
+    if(selected){
+      const e=JSON.parse(selected.payload);e.lastRiskAttempt=new Date().toISOString();let riskState="pending";
+      try{if(chain==="solana"){const previous=e.sellability,oldAudit=e.jupiterAudit;await this.solSafety(e,e.jupiterAudit?.decimals);e.sellability=retainAdverseSell(previous,e.sellability);if(oldAudit?.suspicious===true&&e.jupiterAudit?.suspicious!==false)e.jupiterAudit=oldAudit;riskState=e.sellability?.state??"unknown";}
+      else{const m=e.liveMarket??e.market,pair=m?.pairAddress;if(/^0x[0-9a-fA-F]{40}$/.test(pair??"")){const p=await this.providerJSON("honeypot-"+chain,"https://api.honeypot.is/v2/IsHoneypot?address="+e.mint+"&chainID="+CHAINS[chain].id+"&pair="+pair,x=>!!x&&typeof x==="object");if(p.ok)e.sellability=retainAdverseSell(e.sellability,honeypotEvidence(p.data,chain,e.mint,Date.now(),pair));riskState=p.ok?e.sellability?.state??"unknown":p.state??"degraded";}}}catch{riskState="degraded";}
+      const current=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE k=?",selected.k)][0];
+      if(current){const old=JSON.parse(current.payload),merged=mergeCandidate(old,e,Date.now());merged.lastSeen=old.lastSeen;merged.lastRiskAttempt=e.lastRiskAttempt;this.sql.exec("UPDATE competitive_candidates SET payload=? WHERE k=?",JSON.stringify(merged),selected.k);}
+      this.put("competitive_risk_status",{at:e.lastRiskAttempt,chain,state:riskState});
+    }
   }
   top10(){
     const rows=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC LIMIT 260")].map(r=>JSON.parse(r.payload));
     const result=competitiveRank(rows.length?rows:this.discoveryRows(),REVIEWED_PROJECTS,Date.now(),this.competitivePrevious(),this.competitiveConfig());
-    result.registry={active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
+    result.registry={riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
     return result;
   }
@@ -276,8 +286,11 @@ export class Radar {
       try{await this.refreshCompetitive(now);}catch{this.put("competitive_refresh_status",{state:"degraded",at:new Date().toISOString(),reason:"Refresh failed; prior observations retained"});}
       const next=this.top10(),changes=rankingChanges(last,next);
       const decisions=decisionEvents(before,next.alphaObservations,next.at);for(const d of decisions)this.recordCompetitiveDecision(d);
-      const riskAlerts=decisions.filter(d=>d.code==="CRITICAL_RISK"&&before[d.key]&&before[d.key].lifecycle!=="QUARANTINED"&&Object.keys(before[d.key].ranks??{}).length>0);
-      for(const [k,s] of Object.entries(next.alphaObservations))this.sql.exec("UPDATE competitive_candidates SET state=? WHERE k=? AND state!='ARCHIVED'",s.lifecycle,k);
+      const riskAlerts=[...new Map(decisions.filter(d=>["CRITICAL_RISK","LIQUIDITY_COLLAPSE"].includes(d.code)&&before[d.key]&&before[d.key].lifecycle!=="QUARANTINED"&&Object.keys(before[d.key].ranks??{}).length>0).map(d=>[d.key,d])).values()];
+      for(const [k,s] of Object.entries(next.alphaObservations)){
+        this.sql.exec("UPDATE competitive_candidates SET state=? WHERE k=? AND state!='ARCHIVED' AND state!=?",s.lifecycle,k,s.lifecycle);
+        if(s.liquidityReference||before[k]?.liquidityReference){const memory={critical:s.critical,liquidityReference:s.liquidityReference,market:s.market,lastRank:s.lastRank};const old=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE k=?",k)][0];if(old){const e=JSON.parse(old.payload);if(JSON.stringify(e.competitiveRiskMemory)!==JSON.stringify(memory)){e.competitiveRiskMemory=memory;this.sql.exec("UPDATE competitive_candidates SET payload=? WHERE k=?",JSON.stringify(e),k);}}}
+      }
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
@@ -587,7 +600,7 @@ export class Radar {
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==="/tick"&&request.method==="POST"){
-      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;const rank=this.top10();return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),stored,ranking:{evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}});}
+      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;const rank=this.top10();return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),stored,ranking:{policy:rank.policy,evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,registry:rank.registry,countsByChain:rank.countsByChain,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}});}
       catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
     }
     const status=this.get("status")??{state:"not yet scanned"};
