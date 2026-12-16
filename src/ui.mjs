@@ -28,7 +28,7 @@ export function homeKeyboard(){return {inline_keyboard:[
  [cb("⭐ Watchlist","/watchlist"),cb("🔔 Alerts","/alerts")],
  [cb("🧠 Research","/research"),cb("📊 Status","/status")],
  [cb("⚙ Settings","/settings"),cb("📘 How to Use","/help")],[cb("🧮 P/L Calculator","/calc")],
- [cb("🌐 Language","/lang")],[{text:"🌐 Open website",url:SITE}]
+ [cb("🌐 Networks","/networks"),cb("🌐 Language","/lang")],[{text:"🌐 Open website",url:SITE}]
  ]};}
 export function tokenKeyboard(e){const l=tokenLinks(e.mint);if(!l.detail)return homeKeyboard();return {inline_keyboard:[
  [{text:"Full research",url:l.detail},{text:"Copy contract",copy_text:{text:e.mint}}],

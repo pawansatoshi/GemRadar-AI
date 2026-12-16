@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {CHAINS,poolObservations,honeypotEvidence,tokenAudit,sellAmount,solQuoteEvidence,solAlertGate,evmDisplay,evmBrief,evmKeyboard,SOL as EXIT_SOL} from "./multichain.mjs";
 import {socialProfile} from "./social.mjs";
 import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
@@ -81,16 +82,41 @@ async function rpcDiscovery(env,read){
   return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS evm_pools(network TEXT NOT NULL,mint TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(network,mint))");}
   get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
   put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
   async ensureAlarm(){
     if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+15000);
   }
+  async evmScan(){
+    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<300000)return;
+    this.evmRunning=true;this.put("evm_attempt",Date.now());
+    try{for(const chain of Object.keys(CHAINS)){
+      const key="evm_status_"+chain;try{
+        const network=chain==="ethereum"?"eth":"bsc";const r=await fetch("https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",{signal:AbortSignal.timeout(5000),redirect:"error"});if(!r.ok)throw Error("HTTP "+r.status);const rows=poolObservations(await r.json(),chain);
+        for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);e.sellability=prev.sellability??e.sellability;e.socialEvidence=prev.socialEvidence??null;}}
+        const selected=rows.filter(e=>e.market.liquidityUsd>0).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
+        if(selected){try{const p=await fetch("https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok)selected.sellability=honeypotEvidence(await p.json(),chain,selected.mint);}catch{}
+          try{const p=await fetch("https://api.dexscreener.com/token-pairs/v1/"+chain+"/"+selected.mint,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok){const pairs=await p.json(),match=Array.isArray(pairs)?pairs.filter(x=>x.chainId===chain&&x.baseToken?.address?.toLowerCase()===selected.mint).sort((a,b)=>(b.liquidity?.usd??0)-(a.liquidity?.usd??0))[0]:null;if(match){selected.socialEvidence=socialProfile({market:{socialClaims:{websites:(match.info?.websites??[]).map(x=>x.url),socials:match.info?.socials??[]}}});}}}catch{}
+        }
+        for(const e of rows)this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));
+        this.put(key,{state:"ok",at:new Date().toISOString(),received:rows.length});
+      }catch(e){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:/^HTTP \d{3}$/.test(e?.message??"")?e.message:"Provider unavailable"});}
+    }this.sql.exec("DELETE FROM evm_pools WHERE observed<?",new Date(Date.now()-86400000).toISOString());}finally{this.evmRunning=false;}
+  }
+  async solSafety(e,decimals){
+    const last=this.get("jupiter_attempt")??0;if(Date.now()-last<15000)return;this.put("jupiter_attempt",Date.now());
+    e.sellability={state:"unknown",source:"Jupiter",checkedAt:new Date().toISOString()};e.jupiterAudit=null;
+    try{const p=await fetch("https://api.jup.ag/tokens/v2/search?query="+e.mint,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok)e.jupiterAudit=tokenAudit(await p.json(),e.mint);}catch{}
+    if(e.jupiterAudit?.links?.length)e.metadataClaims={...(e.metadataClaims??{}),links:[...(e.metadataClaims?.links??[]),...e.jupiterAudit.links]};
+    const amount=sellAmount(e.market?.priceUsd??e.curveValue?.priceUsd??e.jupiterAudit?.priceUsd,decimals??e.jupiterAudit?.decimals);if(!amount)return;
+    await new Promise(resolve=>setTimeout(resolve,2200));
+    try{const p=await fetch("https://api.jup.ag/swap/v2/order?inputMint="+e.mint+"&outputMint="+EXIT_SOL+"&amount="+amount,{signal:AbortSignal.timeout(6000),redirect:"error"});if(p.ok)e.sellability=solQuoteEvidence(await p.json(),e.mint,amount);else e.sellability={state:"unknown",source:"Jupiter HTTP "+p.status,checkedAt:new Date().toISOString()};}catch{}
+  }
   async alarm(){
     try{
       if(scanFallback(this.get("status"))&&!this.running)await Promise.allSettled([this.pollCommands(),this.scan()]);
-      else await this.pollCommands();
+      else await Promise.allSettled([this.pollCommands(),this.evmScan()]);
     }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
   }
   async tick(){
@@ -225,12 +251,13 @@ export class Radar {
             this.put("risk_lookup_at",Date.now());
             try{const response=await fetch("https://api.rugcheck.xyz/v1/tokens/"+e.mint+"/report/summary?cacheOnly=true",{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(6000)});if(response.ok)e.thirdPartyRisk=riskSummary(await response.json(),e.mint);}catch{}
           }
+          if(deep&&e.transactionConfirmed)await this.solSafety(e,supply?.value?.decimals);
           e.socialEvidence=socialProfile({...e,socialEvidence:null});
           if(!e.name){const prior=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? AND kind='create' ORDER BY observed DESC LIMIT 1",e.mint)][0];if(prior){const known=JSON.parse(prior.payload);if(known.name)e.name=known.name;}}
           e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);if(e.thirdPartyRisk?.materialFlag)e.assessment.flags.push("Third-party material risk flag; review RugCheck");
           e.signal=signal(e)??earlySignal(e);
           if(!e.curveAddress||!e.holders?.complete||!Number.isFinite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct>20||!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
-          e.utilityGate=utilityGate(e);e.candidate=candidate(e);e.signal=e.candidate?.kind??null;
+          e.utilityGate=utilityGate(e);e.candidate=solAlertGate(e)?candidate(e):null;e.signal=e.candidate?.kind??null;if(!solAlertGate(e)){e.utilityGate={...e.utilityGate,eligible:false,reasons:[...(e.utilityGate.reasons??[]),"Fresh sell route and organic activity gate not passed"]};}
           this.recordObservation(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           const settings=this.settings();
@@ -240,7 +267,7 @@ export class Radar {
         const delay=age<30*60000?180000:age<3600000?600000:3600000;
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
-      for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(canNotify(this.settings(),e)&&candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
+      for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(canNotify(this.settings(),e)&&solAlertGate(e)&&candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
@@ -251,6 +278,7 @@ export class Radar {
     finally{this.running=false;const t=this.get("status");console.log(JSON.stringify({event:"radar_scan",release:BUILD_RELEASE,state:t?.state,received:t?.received??null,added:t?.added??null,enriched:t?.enriched??null,source:t?.source??null}));}
   }
   async notify(e){
+    if(!solAlertGate(e))return false;
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
     if(!token||!/^\d+$/.test(chat??""))return false;
     if([...this.sql.exec("SELECT 1 FROM alerts WHERE mint=? AND kind=?",e.mint,e.signal)].length)return false;
@@ -312,6 +340,9 @@ export class Radar {
         else if((cmd==="/detail"||cmd==="/refresh")&&isMint(args[0])){
           const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply=t("refreshQueued")+"\n\n"+localBrief(e,language);localized=true;}else {reply=t("empty")+"\n\n"+localBrief(e,language);localized=true;}}else {reply=localBrief(e,language);localized=true;}keyboard=tokenKeyboard(e);
         }
+        else if(cmd==="/networks"){reply="GemRadar AI | Networks\nSolana: existing launch and curve research. BNB Chain / Ethereum: sampled new DEX pools, security simulation where available. EVM alerts are disabled until complete chain-specific risk gates are verified.";keyboard={inline_keyboard:[[{text:"Solana",callback_data:"/scan"}],[{text:"BNB Chain",callback_data:"/bsc"},{text:"Ethereum",callback_data:"/eth"}],[{text:"Home",callback_data:"/start"}]]};}
+        else if(cmd==="/bsc"||cmd==="/eth"){const chain=cmd==="/bsc"?"bsc":"ethereum",rows=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 5",chain)].map(x=>evmDisplay(JSON.parse(x.payload)));const st=this.get("evm_status_"+chain);reply=CHAINS[chain].label+" | New DEX pools\nFeed: "+(st?.state??"pending")+" · "+ist(st?.at)+"\n"+(rows.length?rows.map(e=>(e.name??e.mint)+" | "+decimalPrice(e.market?.priceUsd)+" | "+(e.sellability?.state??"unknown")).join("\n"):"No stored observations yet.")+"\nPool age is not token age; unverified research only.";keyboard={inline_keyboard:[...rows.map(e=>[{text:"View "+String(e.name??"Token").slice(0,35),callback_data:"/evm "+(chain==="bsc"?"b":"e")+" "+e.mint}]),[{text:"Networks",callback_data:"/networks"},{text:"Home",callback_data:"/start"}]]};}
+        else if(cmd==="/evm"&&["b","e"].includes(args[0])&&/^0x[0-9a-fA-F]{40}$/.test(args[1]??"")){const chain=args[0]==="b"?"bsc":"ethereum",row=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,args[1].toLowerCase())][0];if(row){const e=evmDisplay(JSON.parse(row.payload));reply=evmBrief(e);keyboard=evmKeyboard(e);}else reply="No stored pool for this chain and contract.";}
         else if(cmd==="/testalert"){reply="🔔 GemRadar AI\n"+t("testOnly");localized=true;}
         else if(cmd==="/status"){reply="GemRadar AI | "+t("status")+"\n"+t("scanner")+": "+localState(language,status.state)+"\n"+t("lastScan")+": "+ist(status.finished??status.started)+"\n"+t("stored")+": "+count+"\n"+t("sampled")+"\n"+t("mode")+": "+localMode(language,this.settings().alertMode)+"\n"+t("latency")+": "+(this.get("telegram_status")?.lastReplyDelaySeconds??t("unknown"))+" s";localized=true;}
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
@@ -365,7 +396,8 @@ export class Radar {
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({release:BUILD_RELEASE,status,events,alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    const evmEvents=Object.keys(CHAINS).flatMap(chain=>[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 30",chain)].map(r=>evmDisplay(JSON.parse(r.payload))));
+    return json({release:BUILD_RELEASE,status,events,evmEvents,networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
