@@ -42,7 +42,7 @@ export function mergeCandidate(old,incoming,now=Date.now()){
  if(n.jupiterAudit&&(n.jupiterAudit.suspicious===true||newer(n.jupiterAudit.checkedAt,out.jupiterAudit?.checkedAt))){if(out.jupiterAudit?.suspicious!==true||n.jupiterAudit.suspicious===false||n.jupiterAudit.suspicious===true)out.jupiterAudit=n.jupiterAudit;}
  if(n.thirdPartyRisk&&(n.thirdPartyRisk.materialFlag===true||newer(n.thirdPartyRisk.fetchedAt,out.thirdPartyRisk?.fetchedAt)))if(out.thirdPartyRisk?.materialFlag!==true||typeof n.thirdPartyRisk.materialFlag==="boolean")out.thirdPartyRisk=n.thirdPartyRisk;
  out.links={...out.links,...n.links};out.poolCreatedAt=out.poolCreatedAt??n.poolCreatedAt??null;
- const m=marketSample(out,now);const prior=old?.competitiveSamples??[];
+ const m=marketSample(out,now);const prior=old?.competitiveSamples??n.competitiveSamples??[];
  const samples=[...prior];if(m?.venue&&m.source&&m.price>0&&!samples.some(x=>x.at===m.at&&x.venue===m.venue&&x.source===m.source))samples.push(m);
  out.competitiveSamples=samples.sort((a,b)=>stamp(a.at)-stamp(b.at)).filter(x=>now-stamp(x.at)<=86400000).slice(-48);
  const same=m?out.competitiveSamples.filter(x=>x.venue===m.venue&&x.source===m.source):[];
@@ -57,7 +57,7 @@ export function refreshFromPairs(e,pairs,now=Date.now()){
  const usable=pairs.filter(p=>p?.chainId===c&&norm(p.baseToken?.address)===norm(e.mint)&&typeof p.pairAddress==="string"&&(!old||norm(p.pairAddress)===norm(old.pairAddress))&&Number(p.priceUsd)>0&&finite(p.liquidity?.usd)&&p.liquidity.usd>=0);
  const p=usable.sort((a,b)=>b.liquidity.usd-a.liquidity.usd)[0];if(!p)return null;
  const n=x=>finite(x)?x:null;
- return {...e,liveMarket:{pairAddress:p.pairAddress,source:"DEX Screener batched market observation",checkedAt:iso(now),priceUsd:Number(p.priceUsd),liquidityUsd:p.liquidity.usd,marketCap:n(p.marketCap),fdv:n(p.fdv),change5m:n(p.priceChange?.m5),socialClaims:{websites:p.info?.websites??[],socials:p.info?.socials??[]}},poolCreatedAt:e.poolCreatedAt??(finite(p.pairCreatedAt)&&p.pairCreatedAt<=now?iso(p.pairCreatedAt):null)};
+ return {...e,liveMarket:{pairAddress:p.pairAddress,source:old&&["DEX Screener","DEX Screener batched market observation"].includes(old.source)?old.source:"DEX Screener batched market observation",checkedAt:iso(now),priceUsd:Number(p.priceUsd),liquidityUsd:p.liquidity.usd,marketCap:n(p.marketCap),fdv:n(p.fdv),change5m:n(p.priceChange?.m5),socialClaims:{websites:p.info?.websites??[],socials:p.info?.socials??[]}},poolCreatedAt:e.poolCreatedAt??(finite(p.pairCreatedAt)&&p.pairCreatedAt<=now?iso(p.pairCreatedAt):null)};
 }
 export function refreshSelection(rows,now,protectedKeys,limit=30){
  const due=rows.filter(x=>stamp(x.due)<=now),order=(a,b)=>stamp(a.due)-stamp(b.due)||stamp(a.lastAttempt)-stamp(b.lastAttempt);
