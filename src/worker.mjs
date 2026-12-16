@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {tokenLinks,priceRange,riskLabel,homeKeyboard,tokenKeyboard,listKeyboard,settingsKeyboard,ownerUpdate} from "./ui.mjs";
 import {selectCommand,tokenBrief,scanFallback} from "./bot-format.mjs";
 import {riskSummary,runtimeEvidence} from "./providers.mjs";
 import {tradeEvents,activitySample,creatorHistory,utilityGate,utilityAlert,observation,evaluateOutcomes,shadowModel} from "./lab.mjs";
@@ -99,6 +100,7 @@ export class Radar {
     const valid=result.filter(x=>x.status==="fulfilled"&&x.value.tx);
     return activitySample(valid.flatMap(x=>tradeEvents(x.value.tx,e.mint,e.curveAddress,x.value.signature)),list.length,valid.length);
   }
+  enrichDisplay(e){const rows=[...this.sql.exec("SELECT payload FROM lab_observations WHERE mint=? ORDER BY bucket DESC LIMIT 288",e.mint)].map(r=>JSON.parse(r.payload));return {...e,priceRange:priceRange(rows),riskLabel:riskLabel(e),links:tokenLinks(e.mint)};}
   recordObservation(e){
     const o=observation(e);if(!o)return;
     this.sql.exec("INSERT OR IGNORE INTO lab_observations VALUES(?,?,?,?)",o.mint,Math.floor(Date.parse(o.at)/300000),o.at,JSON.stringify(o));
@@ -242,7 +244,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="verified-utility"?utilityAlert(e):e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="verified-utility"?utilityAlert(e):e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
@@ -261,24 +263,41 @@ export class Radar {
         const j=await r.json();if(!r.ok||j.ok!==true)throw Error("Telegram "+method+" rejected ("+r.status+")");return j.result;
       };
       const offset=this.get("telegram_offset")??0;
-      const updates=await api("getUpdates",{offset,limit:50,timeout:0,allowed_updates:["message"]});
+      const updates=await api("getUpdates",{offset,limit:50,timeout:0,allowed_updates:["message","callback_query"]});
       for(const u of updates){
         if(!Number.isSafeInteger(u.update_id)||u.update_id<offset)continue;
         this.put("telegram_offset",u.update_id+1);
-        const m=u.message;
-        if(String(m?.chat?.id)!==chat||m?.chat?.type!=="private"||String(m?.from?.id)!==chat)continue;
-        if(!m.date||Date.now()-m.date*1000>15*60000)continue;
-        const cmd=(m.text??"").trim().split(/\s+/)[0].split("@")[0].toLowerCase();
+        const m=ownerUpdate(u,chat);if(!m)continue;
+        if(m.callbackId){try{await api("answerCallbackQuery",{callback_query_id:m.callbackId});}catch{}}
+        else if(!m.date||Date.now()-m.date*1000>15*60000)continue;
+        let input=m.text.trim();
+        if(isMint(input)){const pending=this.get("bot_input");input=(pending?.cmd==="/whales"?"/whales":"/check")+" "+input;this.put("bot_input",null);}
+        const cmd=input.split(/\s+/)[0].split("@")[0].toLowerCase();
         const status=this.get("status")??{state:"not yet scanned"};
         const count=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;
-        const args=(m.text??"").trim().split(/\s+/).slice(1);
+        const args=input.split(/\s+/).slice(1);
+        let keyboard=homeKeyboard();
+        let lookup=mint=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;};
         let reply;
-        if(cmd==="/start"||cmd==="/help")reply="GemRadar AI | Owner research bot\n/start /help /status /scan /gems /trending /alerts /utility /whales MINT /check MINT /settings\nResearch only, sampled coverage. /research shows outcome research. /settings shows alert controls.";
+        if(cmd==="/start"||cmd==="/menu"||cmd==="/help"){
+          const settings=this.settings();const quote=this.get("sol_quote");const fresh=quote&&Date.now()-Date.parse(quote.checkedAt)<300000;
+          reply="💎 GemRadar AI\nSolana research assistant\n\nScanner: "+status.state+" | Stored events: "+count+"\nSOL price: "+(fresh?"$"+quote.usd.toFixed(2):"unavailable")+"\nAlert mode: "+settings.alertMode+"\n\nChoose a button. Find Gems = corroborated utility. New Tokens = raw discoveries. Momentum = high-risk observations. No trading or wallet custody.";
+        }
+        else if(cmd==="/watch"||cmd==="/unwatch"||cmd==="/watchlist"){
+          let watch=this.get("watchlist")??[];
+          if(cmd!=="/watchlist"&&isMint(args[0])){watch=cmd==="/watch"?[...new Set([args[0],...watch])].slice(0,25):watch.filter(x=>x!==args[0]);this.put("watchlist",watch);}
+          const chosen=watch.slice(0,5).map(mint=>lookup(mint)??{mint,name:"Waiting for observations"});
+          reply="⭐ Owner watchlist ("+watch.length+"/25)\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):"Open a token and tap Watch to add it. Watchlist records observations; it does not guarantee coverage.");
+          keyboard=listKeyboard(chosen);
+        }
+        else if(cmd==="/detail"&&isMint(args[0])){
+          const e=lookup(args[0])??{mint:args[0]};reply=tokenBrief(e)+"\nRisk: "+(e.riskLabel??"Unknown")+"\nObserved low/high are samples, not lifetime extrema.";keyboard=tokenKeyboard(e);
+        }
         else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
-        else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"){
+        else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
-          const chosen=selectCommand(rows,cmd);
-          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":"Latest sampled discoveries")+"\nLast scan: "+(status.finished??status.started??"none")+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
+          const chosen=(cmd==="/migration"?rows.filter(e=>e.kind==="migration").slice(0,5):selectCommand(rows,cmd)).map(e=>this.enrichDisplay(e));keyboard=listKeyboard(chosen);
+          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":cmd==="/migration"?"Migration observations":"Latest sampled discoveries")+"\nLast scan: "+(status.finished??status.started??"none")+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
           reply="Recent alert attempts:\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):"No alert attempts recorded.");
@@ -287,18 +306,18 @@ export class Radar {
           reply="Utility watch | Claimed social links only; no independently verified product/team.\n"+(rows.length?rows.map(e=>(e.name||e.mint)+" | "+e.mint+"\n"+e.socialEvidence.x+"\n"+e.socialEvidence.telegram+"\n"+e.socialEvidence.website).join("\n"):"No matching social claims in stored observations.");
         }else if(cmd==="/check"||cmd==="/whales"){
           const mint=args[0];
-          if(!isMint(mint))reply="Usage: "+cmd+" SOLANA_MINT";
+          if(!isMint(mint)){this.put("bot_input",{cmd,at:Date.now()});reply="Paste a Solana token contract address. I will show "+(cmd==="/whales"?"largest token accounts":"security evidence")+"."; }
           else{
             const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];
             const e=row?JSON.parse(row.payload):{mint,observedAt:"not in sampled feed"};
             try{const [account,largest,supply]=await Promise.all([this.read("getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTokenLargestAccounts",[mint]),this.read("getTokenSupply",[mint])]);e.authorities=mintEvidence(account);e.top10TokenAccountsPct=accountConcentration(largest,supply);e.largestAccounts=largest?.value?.slice(0,5); }catch{e.liveCheckError=true;}
             reply=cmd==="/whales"?"Largest token accounts (not beneficial owners or smart-money profitability)\n"+(e.largestAccounts?.map(x=>x.address+" | raw units: "+x.amount).join("\n")||"Unknown")+"\nMint: "+mint:summary(e);
-            if(e.liveCheckError)reply+="\nLive RPC check unavailable; other evidence may be stale.";
+            if(e.liveCheckError)reply+="\nLive RPC check unavailable; other evidence may be stale.";keyboard=tokenKeyboard(e);
           }
         }else if(cmd==="/research"){
           const r=this.get("lab_evaluation");reply=r?"Research outcomes (not executable returns)\nMatured: "+r.counts.matured+" | missing: "+r.counts.missing+"\nBaseline: "+JSON.stringify(r.baseline)+"\nSignals: "+JSON.stringify(r.signals)+"\nShadow model: "+r.model.status+" | train "+r.model.train+" | test "+r.model.test:"No historical evaluation yet.";
         }else if(cmd==="/settings"){
-          const settings=this.settings();const action=args[0];
+          const settings=this.settings();const action=args[0];keyboard=settingsKeyboard();
           if(action==="pause")settings.paused=true;
           else if(action==="resume")settings.paused=false;
           else if(action==="alerts_off")settings.alerts=false;
@@ -309,10 +328,10 @@ export class Radar {
           reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
         }
         else continue;
-        await api("sendMessage",{chat_id:chat,text:reply.slice(0,3900),link_preview_options:{is_disabled:true}});replies++;maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
+        await api("sendMessage",{chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}});replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
-      this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:replies?maxReplyDelaySeconds:this.get("telegram_status")?.lastReplyDelaySeconds??null});
+      this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});
     }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration"});}
     finally{this.polling=false;const t=this.get("telegram_status");console.log(JSON.stringify({event:"radar_telegram",release:this.env.RADAR_RELEASE??"unknown",state:t?.state??"unknown",replies:t?.replies??0}));}
   }
@@ -323,10 +342,10 @@ export class Radar {
       catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
     }
     const status=this.get("status")??{state:"not yet scanned"};
-    const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>JSON.parse(r.payload));
+    const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
     const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
-    return json({status,events,alerts,tracked,research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    return json({status,events,alerts,tracked,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
   }
 }
 
