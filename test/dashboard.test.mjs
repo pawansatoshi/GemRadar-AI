@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {page} from "../src/dashboard.mjs";
+test("production UI displays corrected evidence and explicit unknowns",()=>{for(const field of ["Top 10 owner addresses","Real curve reserves","Evidence coverage","Holder count","Insider / sniper / bundler"])assert.ok(page.includes(field)||field==="Holder count"&&page.includes("Holders (reconciled snapshot)"));assert.ok(page.includes("not safety score"));});
+test("dashboard inline script parses",()=>{const script=page.match(/<script>([\s\S]*?)<\/script>/)[1];assert.doesNotThrow(()=>new Function(script));});

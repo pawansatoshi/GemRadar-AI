@@ -18,9 +18,9 @@ const patterns=[
 ];
 const isKey=x=>typeof x==="string"&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
 function strings(bytes){const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let i=8;const out=[];for(let j=0;j<3;j++){if(i+4>bytes.length)throw Error("short");const n=dv.getUint32(i,true);i+=4;if(n>2048||i+n>bytes.length)throw Error("invalid length");out.push(new TextDecoder().decode(bytes.slice(i,i+n)));i+=n;}return {name:out[0].slice(0,80),symbol:out[1].slice(0,20),metadataUri:out[2].slice(0,500),creator:bytes.length>=i+32?encode58(bytes.slice(i,i+32)):null};}
-export function parsePumpTransaction(tx,signature,now=Date.now()){
+export function parsePumpTransaction(tx,signature,now=Date.now(),maxAgeMs=3600000){
   if(tx?.meta?.err!==null||!Number.isFinite(tx?.blockTime)||!Array.isArray(tx?.transaction?.message?.instructions))return [];
-  if(now-tx.blockTime*1000>3600000||tx.blockTime*1000>now+60000)return [];
+  if(now-tx.blockTime*1000>maxAgeMs||tx.blockTime*1000>now+60000)return [];
   const instructions=[...tx.transaction.message.instructions,...(tx.meta.innerInstructions??[]).flatMap(x=>x.instructions??[])];
   const events=new Map();
   for(const ix of instructions){if(ix.programId!==PUMP||!Array.isArray(ix.accounts)||typeof ix.data!=="string")continue;

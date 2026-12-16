@@ -130,7 +130,7 @@ export class Radar {
           const [account,tx,largest,supply]=await Promise.all([this.read("getAccountInfo",[e.mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTransaction",[e.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]),this.read("getTokenLargestAccounts",[e.mint,{commitment:"confirmed"}]),this.read("getTokenSupply",[e.mint,{commitment:"confirmed"}])]);
           e.authorities=mintEvidence(account);
           e.chainBlockTime=Number.isFinite(tx?.blockTime)?new Date(tx.blockTime*1000).toISOString():null;
-          const decoded=parsePumpTransaction(tx,e.signature).find(x=>x.mint===e.mint&&x.kind===e.kind);
+          const decoded=parsePumpTransaction(tx,e.signature,Date.now(),86400000).find(x=>x.mint===e.mint&&x.kind===e.kind);
           e.transactionConfirmed=!!decoded;
           if(decoded){for(const k of ["curveAddress","curveTokenAccount","globalAddress","creator","metadataUri","name","symbol"])if(decoded[k]!=null)e[k]=decoded[k];}
           e.market=null;e.onChainCurve=null;e.curveValue=null;e.curveMovement=null;e.holders=null;e.creatorHoldingPct=null;e.top10NonCurveAccountsPct=null;e.signal=null;
@@ -141,7 +141,7 @@ export class Radar {
             if(market.ok){e.market=marketEvidence(await market.json(),e.mint);if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
-          if(e.curveAddress&&e.globalAddress){
+          if(e.transactionConfirmed&&e.curveAddress&&e.globalAddress){
             try{const [curve,global]=await Promise.all([this.read("getAccountInfo",[e.curveAddress,{encoding:"base64",commitment:"confirmed"}]),this.read("getAccountInfo",[e.globalAddress,{encoding:"base64",commitment:"confirmed"}])]);e.onChainCurve=decodeCurve(curve,global);}catch{}
           }
           if(e.onChainCurve){
@@ -173,9 +173,9 @@ export class Radar {
             }catch{}
           }
           e.socialEvidence=socialEvidence({websites:[...(e.market?.socialClaims?.websites??[]),...(e.metadataClaims?.links??[])],socials:e.market?.socialClaims?.socials??[]});
-          e.checkedAt=new Date().toISOString();e.assessment=assess(e);
+          e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);
           e.signal=signal(e)??earlySignal(e);
-          if(!e.holders?.complete||e.holders.top10OwnerPct>20||e.creatorHoldingPct===null||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
+          if(!e.curveAddress||!e.holders?.complete||!Number.isFinite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct>20||!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           if(e.signal&&this.settings().alerts&&await this.notify(e))sent++;
         }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
