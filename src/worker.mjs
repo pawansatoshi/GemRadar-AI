@@ -1,6 +1,7 @@
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
+import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist} from "./upgrade.mjs";
 import {tokenLinks,priceRange,riskLabel,homeKeyboard,tokenKeyboard,listKeyboard,settingsKeyboard,ownerUpdate} from "./ui.mjs";
 import {selectCommand,tokenBrief,scanFallback} from "./bot-format.mjs";
 import {riskSummary,runtimeEvidence} from "./providers.mjs";
@@ -90,7 +91,7 @@ export class Radar {
     await this.ensureAlarm();
     await Promise.allSettled([this.pollCommands(),this.scan()]);
   }
-  settings(){return {paused:false,alerts:true,alertMode:"verified-only",...(this.get("settings")??{})};}
+  settings(){const saved=this.get("settings")??{};return {paused:false,alerts:true,...saved,alertMode:alertMode(saved)};}
   async activity(e){
     if(!e.transactionConfirmed||!isMint(e.curveAddress))return null;
     const rows=await this.read("getSignaturesForAddress",[e.curveAddress,{limit:8,commitment:"confirmed"}]);
@@ -114,16 +115,20 @@ export class Radar {
   }
   reserve(cost){const b=reserveBudget(this.get("credit_budget"),cost);this.put("credit_budget",{day:b.day,used:b.used,limit:b.limit});if(!b.allowed)throw Error("Daily research credit budget reached");}
   read(method,params){this.reserve(["getTokenAccounts","getAsset"].includes(method)?10:1);return rpc(this.env,method,params);}
-  async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(6000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;}
+  async solPrice(){const old=this.get("sol_quote");if(old&&Date.now()-Date.parse(old.checkedAt)<180000)return old;
+    const last=this.get("sol_attempt")??0;if(Date.now()-last<60000)return null;this.put("sol_attempt",Date.now());
+    try{const r=await fetch("https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,{signal:AbortSignal.timeout(5000)});if(r.ok){const q=solQuote(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}
+    try{const r=await fetch("https://api.exchange.coinbase.com/products/SOL-USD/ticker",{signal:AbortSignal.timeout(5000)});if(r.ok){const q=quoteFallback(await r.json());if(q){this.put("sol_quote",q);return q;}}}catch{}return null;
+  }
   async scan(){
     if(this.running)return;
     if(this.settings().paused){this.put("status",{state:"paused",finished:new Date().toISOString()});return;}
     const last=this.get("status");
-    if(last?.started&&Date.now()-Date.parse(last.started)<45000)return;
+    if(last?.release===(this.env.RADAR_RELEASE??"unknown")&&last?.started&&Date.now()-Date.parse(last.started)<45000)return;
     this.running=true;
     const started=new Date().toISOString();this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,state:"sampling",mode:"15-second sample per minute; not continuous"});
     try{
-      let discovery,feedError=null;
+      let discovery,feedError=null;try{
       const lastFailure=this.get("pumpportal_failure")??0;
       if(Date.now()-lastFailure>60*60000){
         try{const events=await sample();if(events.length)discovery={events,inspected:null,source:"PumpPortal sample"};else throw Error("Empty PumpPortal sample");}
@@ -138,16 +143,17 @@ export class Radar {
         }
         if(!discovery)discovery=await rpcDiscovery(this.env,this.read.bind(this));
       }
+      }catch(e){feedError=e?.message==="Daily research credit budget reached"?e.message:"Discovery provider temporarily unavailable";discovery={events:[],source:"Unavailable",inspected:0,partial:true,failed:true};}
       const events=discovery.events;let added=0;const candidates=[];
       for(const e of events){
         if([...this.sql.exec("SELECT 1 FROM events WHERE signature=? AND kind=?",e.signature,e.kind)].length)continue;
         this.sql.exec("INSERT INTO events VALUES(?,?,?,?)",e.signature,e.kind,e.observedAt,JSON.stringify(e));added++;candidates.push(e);
         this.sql.exec("INSERT INTO research_queue(mint,signature,kind,created,next,tries) VALUES(?,?,?,?,?,0) ON CONFLICT(mint) DO UPDATE SET signature=CASE WHEN excluded.kind='migration' THEN excluded.signature ELSE research_queue.signature END,kind=CASE WHEN excluded.kind='migration' THEN excluded.kind ELSE research_queue.kind END,next=CASE WHEN excluded.kind='migration' THEN excluded.next ELSE research_queue.next END",e.mint,e.signature,e.kind,e.observedAt,e.observedAt);
       }
-      let enriched=0,sent=0;
+      let enriched=0,sent=0;const qualified=[];const quote=await this.solPrice();
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
-      const preferRepeat=Math.floor(Date.now()/60000)%3===0;
-      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN kind='migration' THEN 0 ELSE 1 END, CASE WHEN tries>0 THEN next END ASC,next DESC LIMIT 1",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),preferRepeat?1:0)];
+      const preferRepeat=Math.floor(Date.now()/60000)%3===0;const deep=preferRepeat;const watched=JSON.stringify(this.get("watchlist")??[]);
+      const due=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN mint IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, CASE WHEN (tries>0)=? THEN 0 ELSE 1 END, CASE WHEN tries>0 THEN next END ASC,next DESC LIMIT ?",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),watched,preferRepeat?1:0,deep?1:2)];
       for(const q of due){
         const row=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",q.signature,q.kind)][0];
         if(!row)continue;
@@ -185,11 +191,12 @@ export class Radar {
               e.curveMovement=old&&old.ratio>0?{observedChangePct:100*(price/old.ratio-1),previousAt:old.at,observedAt:at}:null;
             }
           }
-          if(e.onChainCurve){e.curveValue=curveValuation(e.onChainCurve,supply,await this.solPrice());}
+          if(e.onChainCurve){e.curveValue=curveValuation(e.onChainCurve,supply,quote);}
           // Expensive DAS checks reserved for fresh candidates with a usable price, on every third minute.
-          if(e.transactionConfirmed&&(e.curveValue?.priceUsd>0||e.market?.priceUsd>0)&&Math.floor(Date.now()/60000)%3===0){
+          if(e.transactionConfirmed&&(e.curveValue?.priceUsd>0||e.market?.priceUsd>0)&&deep){
             try{
-              const result=await this.read("getTokenAccounts",{mint:e.mint,page:1,limit:1000,options:{showZeroBalance:false}});
+              const result=await this.read("getTokenAccounts",{mint:e.mint,page:1,limit:1000,displayOptions:{showZeroBalance:false}});
+              if(Array.isArray(result?.token_accounts)&&result.token_accounts.length===1000){const second=await this.read("getTokenAccounts",{mint:e.mint,page:2,limit:1000,displayOptions:{showZeroBalance:false}});if(Array.isArray(second?.token_accounts))result.token_accounts.push(...second.token_accounts);}
               e.holders=holderEvidence(result,supply,e.mint,e.curveAddress,e.onChainCurve?.creator??e.creator);
               if(e.holders?.complete&&e.holders.creatorHoldingPct!==null)e.creatorHoldingPct=e.holders.creatorHoldingPct;
             }catch{}
@@ -200,7 +207,7 @@ export class Radar {
           }
           // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
           e.independentReview=null;e.activity=null;e.creatorHistory=null;e.thirdPartyRisk=null;
-          if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&Math.floor(Date.now()/60000)%3===0){
+          if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&deep){
             try{e.activity=await this.activity(e);}catch{}
             const creator=e.onChainCurve?.creator??e.creator;
             if(isMint(creator)){try{e.creatorHistory=creatorHistory(await this.read("getSignaturesForAddress",[creator,{limit:20,commitment:"confirmed"}]));}catch{}}
@@ -215,22 +222,23 @@ export class Radar {
           e.enrichmentError=false;e.checkedAt=new Date().toISOString();e.assessment=assess(e);if(e.thirdPartyRisk?.materialFlag)e.assessment.flags.push("Third-party material risk flag; review RugCheck");
           e.signal=signal(e)??earlySignal(e);
           if(!e.curveAddress||!e.holders?.complete||!Number.isFinite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct>20||!Number.isFinite(e.creatorHoldingPct)||e.creatorHoldingPct>5||e.assessment.flags.length)e.signal=null;
-          e.utilityGate=utilityGate(e);
+          e.utilityGate=utilityGate(e);e.candidate=candidate(e);e.signal=e.candidate?.kind??null;
           this.recordObservation(e);
           this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);
           const settings=this.settings();
-          if(settings.alerts&&e.utilityGate.eligible){if(await this.notify({...e,signal:"verified-utility"}))sent++;}
-          else if(settings.alerts&&settings.alertMode==="preliminary-opt-in"&&e.signal){if(await this.notify(e))sent++;}
+          if(settings.alerts&&e.candidate&&(e.utilityGate.eligible||settings.alertMode==="qualified-research"||settings.alertMode==="preliminary-opt-in"))qualified.push(e);
         }catch{e.enrichmentError=true;e.signal=null;this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);}
         const age=Date.now()-Date.parse(q.created);
-        const delay=age<15*60000?300000:age<3600000?900000:3600000;
+        const delay=age<30*60000?180000:age<3600000?600000:3600000;
         this.sql.exec("UPDATE research_queue SET tries=tries+1,next=? WHERE mint=?",new Date(Date.now()+delay).toISOString(),q.mint);
       }
+      for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
       try{this.evaluate();}catch{}
-      this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,estimatedCreditBudget:this.get("credit_budget"),feedError,mode:"bounded minute sampling; launches can be missed"});
+      if(!discovery.failed)this.put("last_successful_scan",new Date().toISOString());
+      this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:discovery.failed?"degraded":"ok",lastSuccessfulScan:this.get("last_successful_scan"),reason:discovery.failed?feedError:null,received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,estimatedCreditBudget:this.get("credit_budget"),feedError,mode:"bounded minute sampling; launches can be missed"});
     }catch(e){this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"error",reason:e?.message==="Daily research credit budget reached"?e.message:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;const t=this.get("status");console.log(JSON.stringify({event:"radar_scan",release:this.env.RADAR_RELEASE??"unknown",state:t?.state,received:t?.received??null,added:t?.added??null,enriched:t?.enriched??null,source:t?.source??null}));}
   }
@@ -244,7 +252,7 @@ export class Radar {
     this.sql.exec("INSERT INTO alerts VALUES(?,?,?,?)",e.mint,e.signal,new Date().toISOString(),"attempted");
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:e.signal==="verified-utility"?utilityAlert(e):e.signal==="preliminary-curve-momentum"?earlyAlert(e):alertText(e),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:researchAlert(e,tokenBrief).slice(0,3900),reply_markup:tokenKeyboard(e),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
@@ -290,14 +298,14 @@ export class Radar {
           reply="⭐ Owner watchlist ("+watch.length+"/25)\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):"Open a token and tap Watch to add it. Watchlist records observations; it does not guarantee coverage.");
           keyboard=listKeyboard(chosen);
         }
-        else if(cmd==="/detail"&&isMint(args[0])){
-          const e=lookup(args[0])??{mint:args[0]};reply=tokenBrief(e)+"\nRisk: "+(e.riskLabel??"Unknown")+"\nObserved low/high are samples, not lifetime extrema.";keyboard=tokenKeyboard(e);
+        else if((cmd==="/detail"||cmd==="/refresh")&&isMint(args[0])){
+          const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply="Refresh queued for the next research cycle.\n\n"+tokenBrief(e);}else reply="No active research record for this mint.\n\n"+tokenBrief(e);}else reply=tokenBrief(e);keyboard=tokenKeyboard(e);
         }
-        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+(status.finished??status.started??"none")+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
+        else if(cmd==="/status")reply="GemRadar AI status: "+status.state+"\nLast scan: "+ist(status.finished??status.started)+"\nStored events: "+count+"\nCoverage: sampled, not continuous.\nAlert mode: "+this.settings().alertMode+"\nLast reply latency: "+(this.get("telegram_status")?.lastReplyDelaySeconds??"unknown")+" seconds\nBot polling target: 15 seconds (not guaranteed)";
         else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
           const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
           const chosen=(cmd==="/migration"?rows.filter(e=>e.kind==="migration").slice(0,5):selectCommand(rows,cmd)).map(e=>this.enrichDisplay(e));keyboard=listKeyboard(chosen);
-          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":cmd==="/migration"?"Migration observations":"Latest sampled discoveries")+"\nLast scan: "+(status.finished??status.started??"none")+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>tokenBrief(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
+          reply="GemRadar AI | "+(cmd==="/gems"?"Corroborated utility":cmd==="/trending"?"Preliminary momentum (high risk)":cmd==="/migration"?"Migration observations":"Latest sampled discoveries")+"\nLast scan: "+ist(status.finished??status.started)+" ("+status.state+")\n\n"+(chosen.length?chosen.map(e=>listLine(e)).join("\n\n"):cmd==="/gems"?"No candidate meets the strict independent evidence gate. Use /scan for raw observations; /trending for preliminary research.":"No matching fresh stored observations. Coverage is sampled.")+"\n\nhttps://gemradar-ai.vercel.app";
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
           reply="Recent alert attempts:\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):"No alert attempts recorded.");
@@ -322,13 +330,13 @@ export class Radar {
           else if(action==="resume")settings.paused=false;
           else if(action==="alerts_off")settings.alerts=false;
           else if(action==="alerts_on")settings.alerts=true;
-          else if(action==="verified_only")settings.alertMode="verified-only";
-          else if(action==="preliminary_opt_in")settings.alertMode="preliminary-opt-in";
+          else if(action==="verified_only"){settings.alertMode="verified-only";settings.policyRevision=2;}
+          else if(action==="preliminary_opt_in"){settings.alertMode="qualified-research";settings.policyRevision=2;}
           this.put("settings",settings);
           reply="Scanner: "+(settings.paused?"paused":"enabled")+"\nAutomatic alerts: "+(settings.alerts?"enabled":"disabled")+"\nAlert mode: "+settings.alertMode+"\n/settings pause | resume | alerts_off | alerts_on | verified_only | preliminary_opt_in";
         }
         else continue;
-        await api("sendMessage",{chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}});replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
+        const payload={chat_id:chat,text:reply.slice(0,3900),reply_markup:keyboard,link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
       this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});

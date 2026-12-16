@@ -1,0 +1,18 @@
+// Evidence-based research notifications, not investment recommendations.
+const finite=x=>typeof x==="number"&&Number.isFinite(x);
+const recent=(x,now,ms)=>{const a=now-Date.parse(x??"");return Number.isFinite(a)&&a>=0&&a<=ms;};
+export function decimalPrice(n){return finite(n)&&n>0?"$"+n.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:20}):"Unavailable";}
+export function ist(x){const t=Date.parse(x??"");return Number.isFinite(t)?new Date(t).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"Unavailable";}
+export function quoteFallback(data,now=Date.now()){const n=Number(data?.price);if(!finite(n)||n<=0||!recent(data?.time,now,180000))return null;return {usd:n,checkedAt:new Date(now).toISOString(),observedAt:data.time,source:"Coinbase SOL-USD last trade"};}
+export function candidate(e,now=Date.now()){
+ if(!recent(e.checkedAt,now,180000)||e.transactionConfirmed!==true||e.authorities?.mintRevoked!==true||e.authorities?.freezeRevoked!==true)return null;
+ if(e.utilityGate?.eligible===true)return {kind:"verified-utility",rank:100,reason:"Independent utility evidence gate passed"};
+ if(!recent(e.chainBlockTime,now,3600000)||!e.holders?.complete||!finite(e.holders.top10OwnerPct)||e.holders.top10OwnerPct<0||e.holders.top10OwnerPct>20||!finite(e.creatorHoldingPct)||e.creatorHoldingPct<0||e.creatorHoldingPct>5||!Array.isArray(e.assessment?.flags)||e.assessment.flags.length||e.thirdPartyRisk?.materialFlag)return null;
+ const c=e.onChainCurve,v=e.curveValue,p=e.curveMovement,m=e.market;
+ if(e.kind==="create"&&c?.complete===false&&finite(c.estimatedProgressPct)&&c.estimatedProgressPct>=10&&c.estimatedProgressPct<=85&&recent(v?.checkedAt,now,180000)&&finite(v?.priceUsd)&&v.priceUsd>0&&finite(v.impliedSupplyValueUsd)&&v.impliedSupplyValueUsd>=3000&&v.impliedSupplyValueUsd<=20000&&finite(v.realQuoteReservesUsd)&&v.realQuoteReservesUsd>=500&&recent(p?.observedAt,now,120000)&&recent(p?.previousAt,now,900000)&&Date.parse(p.previousAt)<Date.parse(p.observedAt)&&finite(p.observedChangePct)&&p.observedChangePct>=10)return {kind:"preliminary-curve-momentum",rank:50+Math.min(39,p.observedChangePct/5),reason:"Confirmed curve growth, reconciled holder sample and observed creator limits; identity and insider risk remain unknown"};
+ if(recent(m?.checkedAt,now,120000)&&finite(m.priceUsd)&&m.priceUsd>0&&finite(m.marketCap)&&m.marketCap>=5000&&m.marketCap<=150000&&finite(m.liquidityUsd)&&m.liquidityUsd>=5000&&finite(m.volume5m)&&m.volume5m>=2000&&finite(m.buys5m)&&m.buys5m>=20&&finite(m.sells5m)&&m.sells5m>=0&&m.buys5m>=1.5*Math.max(1,m.sells5m)&&finite(m.change5m)&&m.change5m>=5)return {kind:"preliminary-dex-momentum",rank:50+Math.min(39,m.change5m/5),reason:"Observed DEX liquidity, trading activity and reconciled holder sample; identity and insider risk remain unknown"};
+ return null;
+}
+export function alertMode(settings){return settings?.policyRevision===2?settings.alertMode:"qualified-research";}
+export function listLine(e){const v=e.market?.marketCap??e.curveValue?.impliedSupplyValueUsd,p=e.market?.priceUsd??e.curveValue?.priceUsd;return String(e.name||e.symbol||"Unnamed token").slice(0,55)+" | "+decimalPrice(p)+" | "+(finite(v)?"Value $"+v.toLocaleString("en-US",{maximumFractionDigits:0}):"Value pending")+" | "+(e.riskLabel??"Not assessed");}
+export function researchAlert(e,brief){return ["GemRadar AI | "+(e.signal==="verified-utility"?"Corroborated utility":"Qualified momentum research — HIGH RISK"),brief(e),"Why flagged: "+(e.candidate?.reason??"Independent verification gate"),"Insider / sniper / bundler and official identity may be unknown. Not a buy recommendation; no return guarantee.","Open exact mint research using the buttons below."].join("\n");}
