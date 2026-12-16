@@ -43,7 +43,7 @@ async function sample() {
 // Exact instruction filter on Helius; never query unbounded history.
 async function parsedDiscovery(env){
   const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/scan?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({address:PUMP,match:{programs:[{programId:PUMP,instructions:["create","create_v2","migrate","migrate_v2"]}]},time:{gte:Math.floor(Date.now()/1000)-180},budget:{maxScannedTransactions:1000},returnShape:"signatures"}),signal:AbortSignal.timeout(9000)});
-  if(!response.ok)throw Error("Parsed scan unavailable");
+  if(!response.ok)throw Error("Parsed scan HTTP "+response.status);
   const data=await response.json();if(!Array.isArray(data.data)||!data.scan)throw Error("Parsed scan invalid result");
   const selected=data.data.filter(x=>typeof x.signature==="string").slice(0,4);
   const events=[];let inspected=0;
@@ -76,7 +76,7 @@ export class Radar {
   }
   async alarm(){
     try{await this.scan();await this.pollCommands();}
-    finally{await this.ensureAlarm();}
+    finally{await this.ctx.storage.setAlarm(Date.now()+60000);}
   }
   async tick(){
     await this.ensureAlarm();
@@ -90,11 +90,11 @@ export class Radar {
     const last=this.get("status");
     if(last?.started&&Date.now()-Date.parse(last.started)<45000)return;
     this.running=true;
-    const started=new Date().toISOString();this.put("status",{started,state:"sampling",mode:"15-second sample per minute; not continuous"});
+    const started=new Date().toISOString();this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,state:"sampling",mode:"15-second sample per minute; not continuous"});
     try{
       let discovery,feedError=null;
       const lastFailure=this.get("pumpportal_failure")??0;
-      if(Date.now()-lastFailure>15*60000){
+      if(Date.now()-lastFailure>60*60000){
         try{const events=await sample();if(events.length)discovery={events,inspected:null,source:"PumpPortal sample"};else throw Error("Empty PumpPortal sample");}
         catch{feedError="PumpPortal unavailable; using RPC";this.put("pumpportal_failure",Date.now());}
       }
@@ -103,7 +103,7 @@ export class Radar {
         if(Date.now()-lastParsed>=110000){
           this.put("last_parsed_attempt",Date.now());
           try{discovery=await parsedDiscovery(this.env);}
-          catch{feedError="Filtered scan unavailable; using standard RPC";}
+          catch(e){feedError="Filtered scan unavailable; using standard RPC ("+(e?.message?.startsWith("Parsed scan HTTP ")?e.message:"request failed")+")";}
         }
         if(!discovery)discovery=await rpcDiscovery(this.env);
       }
@@ -162,8 +162,8 @@ export class Radar {
       this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
       this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
       this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());
-      this.put("status",{started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,feedError,mode:"bounded minute sampling; launches can be missed"});
-    }catch(e){this.put("status",{started,finished:new Date().toISOString(),state:"error",reason:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
+      this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"ok",received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,feedError,mode:"bounded minute sampling; launches can be missed"});
+    }catch(e){this.put("status",{release:this.env.RADAR_RELEASE??"unknown",started,finished:new Date().toISOString(),state:"error",reason:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;}
   }
   async notify(e){
@@ -262,13 +262,6 @@ export class Radar {
 
 export default {
   async fetch(req,env){const p=new URL(req.url).pathname;
-    if(p==="/admin/bootstrap"&&req.method==="POST"){
-      const actual=req.headers.get("Authorization")??"", expected="Bearer "+(env.RADAR_BOOTSTRAP_KEY??"");
-      if(!env.RADAR_BOOTSTRAP_KEY||actual.length!==expected.length)return new Response("Unauthorized",{status:401});
-      let diff=0;for(let i=0;i<expected.length;i++)diff|=actual.charCodeAt(i)^expected.charCodeAt(i);
-      if(diff)return new Response("Unauthorized",{status:401});
-      return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});
-    }
     if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/events"||p==="/health")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state");return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");}
 };

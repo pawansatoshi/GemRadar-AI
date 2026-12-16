@@ -16,7 +16,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,28 +40,39 @@ jobs:
           umask 077
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
-          python -c 'import json,os,sys,secrets; json.dump({**{k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},"RADAR_BOOTSTRAP_KEY":secrets.token_hex(32)},open(sys.argv[1],"w"))' "$file"
-          npx --yes wrangler@4 deploy --secrets-file "$file"
-          python - "$file" <<'PY'
-          import json, sys, urllib.request, urllib.error, time
-          key=json.load(open(sys.argv[1]))["RADAR_BOOTSTRAP_KEY"]
-          url="https://gemradar-ai.pawansatoshi.workers.dev/admin/bootstrap"
-          for attempt in range(3):
-              request=urllib.request.Request(url,data=b"{}",headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
-              try:
-                  with urllib.request.urlopen(request,timeout=55) as response:
-                      result=json.load(response)
-                  print(json.dumps({"scanner":result.get("status"),"telegram":result.get("telegram"),"runtimeError":result.get("runtimeError")}))
-                  if (result.get("status") or {}).get("state")=="ok" and (result.get("telegram") or {}).get("state")=="ok":
-                      break
-              except urllib.error.HTTPError as exc:
-                  print("Bootstrap HTTP status "+str(exc.code)+" on attempt "+str(attempt+1))
-              except Exception as exc:
-                  print("Bootstrap "+type(exc).__name__+" on attempt "+str(attempt+1))
-              if attempt==2:
-                  raise SystemExit("Runtime bootstrap verification failed.")
-              time.sleep(46)
-          PY
-      - name: Check live dashboard API
+          python -c 'import json,os,sys; json.dump({k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},open(sys.argv[1],"w"))' "$file"
+          npx --yes wrangler@4 deploy --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
+      - name: Verify native scheduler using read-only health API
+        shell: bash
         run: |
-          curl --fail --silent --show-error --retry 3 --retry-delay 5 https://gemradar-ai.pawansatoshi.workers.dev/api/events | python -c 'import json,sys; j=json.load(sys.stdin); assert isinstance(j["events"],list); assert isinstance(j["status"],dict); assert isinstance(j["alerts"],list); assert j["status"].get("state")=="ok", "Scanner not operational"; print(json.dumps({"status":j["status"],"stored_events":len(j["events"]),"alert_attempts":len(j["alerts"])}))'
+          python - <<'PY'
+          import json, os, time, urllib.request, urllib.error, datetime
+          release=os.environ["GITHUB_SHA"]
+          url="https://gemradar-ai.pawansatoshi.workers.dev/api/events"
+          for i in range(8):
+              try:
+                  with urllib.request.urlopen(url,timeout=15) as response:
+                      j=json.load(response)
+                  status=j.get("status") or {}; telegram=j.get("telegram") or {}
+                  events=j.get("events") or []
+                  fresh=False
+                  try:
+                      stamp=datetime.datetime.fromisoformat(status["finished"].replace("Z","+00:00"))
+                      fresh=0<=(datetime.datetime.now(datetime.timezone.utc)-stamp).total_seconds()<180
+                  except (KeyError,ValueError,TypeError):
+                      pass
+                  print(json.dumps({"status":status,"telegram":telegram,"stored_events":len(events),"fresh":fresh,"release_matches":status.get("release")==release}),flush=True)
+                  if status.get("release")==release and status.get("state")=="ok" and fresh and telegram.get("state")=="ok":
+                      if events:
+                          print("Native scheduler, Telegram polling and persisted event observed.",flush=True)
+                          break
+                      print("Scheduler healthy; actual launch ingestion not yet demonstrated.",flush=True)
+              except urllib.error.HTTPError as exc:
+                  print("Read-only health HTTP "+str(exc.code),flush=True)
+                  if exc.code in (401,403):
+                      raise SystemExit("Health endpoint access denied; inspect configured access policy.")
+              except Exception as exc:
+                  print("Health request "+type(exc).__name__,flush=True)
+              if i==7: raise SystemExit("Runtime acceptance not established.")
+              time.sleep(55)
+          PY
