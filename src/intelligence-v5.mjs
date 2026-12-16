@@ -37,3 +37,20 @@ export function researchPlan({now=Date.now(),solDue=false,evmDue=false,profileDu
  for(let i=0;i<ring.length;i++){const k=ring[(start+i)%ring.length];if(due.includes(k))return k;}
  return null;
 }
+
+ // Compare claimed links across the bounded registry. A collision is a research lead, not proof of impersonation.
+import {socialProfile} from "./social.mjs";
+function claimKey(url){
+ try{const u=new URL(url);let h=u.hostname.toLowerCase().replace(/^www\./,"");if(h==="twitter.com")h="x.com";if(h==="telegram.me")h="t.me";return h+u.pathname.replace(/\/$/,"").toLowerCase();}catch{return null;}
+}
+export function socialCohort(rows,now=Date.now()){
+ const claims=new Map(),profiles=new Map();
+ for(const e of rows??[]){const chain=e.network??"solana",key=chain+":"+(chain==="solana"?e.mint:String(e.mint).toLowerCase());if(profiles.has(key))continue;
+  const p=socialProfile(e);profiles.set(key,p);
+  for(const platform of ["website","x","telegram","discord","github"]){const c=claimKey(p[platform]);if(!c)continue;const k=platform+"|"+c;if(!claims.has(k))claims.set(k,new Set());claims.get(k).add(key);}
+ }
+ return Object.fromEntries([...profiles].map(([key,p])=>{
+  const shared=[];for(const platform of ["website","x","telegram","discord","github"]){const c=claimKey(p[platform]),count=claims.get(platform+"|"+c)?.size??0;if(count>1)shared.push({platform,count});}
+  return [key,{at:new Date(now).toISOString(),claimedPlatforms:p.availableCount,conflicts:p.conflicts,shared,organicGrowth:null,communitySize:null,narrative:null,scope:"Observed project claims across retained registry; shared links may be legitimate multi-chain projects; identity and growth unverified"}];
+ }));
+}
