@@ -30,12 +30,12 @@ test("round-robin due planner prevents EVM or profile jobs starving Solana",()=>
 });
 
 test("social claim collisions are observations rather than identity or growth assertions",()=>{
- const a={network:"solana",mint:"A",social:{website:"https://example.com"}},b={network:"bsc",mint:"0xabc",social:{website:"https://example.com"}};
+ const a={network:"solana",mint:"A",socialEvidence:{website:"https://example.com"}},b={network:"bsc",mint:"0xabc",socialEvidence:{website:"https://example.com"}};
  const r=socialCohort([a,b],0);
- assert.equal(r["solana:A"].organicGrowth,null);assert.equal(r["bsc:0xabc"].communitySize,null);
+ assert.equal(r["solana:A"].shared[0].count,2);assert.equal(r["solana:A"].organicGrowth,null);assert.equal(r["bsc:0xabc"].communitySize,null);
  assert.match(r["solana:A"].scope,/unverified/);
 });
 test("pool latency uses retained first observation where available",()=>{
- const s=discoveryStats([{observedAt:"2026-12-16T00:05:00Z",firstPoolObserved:"2026-12-16T00:00:05Z",poolCreatedAt:"2026-12-16T00:00:00Z"}],"pool");
+ const s=discoveryStats([{observedAt:"2026-12-16T00:05:00Z",firstPoolObserved:"2026-12-16T00:00:05Z",poolCreatedAt:"2026-12-16T00:00:00Z"}],"pool",Date.parse("2026-12-16T00:10:00Z"));
  assert.equal(s.p95Ms,5000);
 });
