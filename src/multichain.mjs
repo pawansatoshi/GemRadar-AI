@@ -40,7 +40,7 @@ export function honeypotEvidence(raw,chain,mint,now=Date.now(),pair=null){
 export function tokenAudit(raw,mint,now=Date.now()){
  const row=Array.isArray(raw)?raw.find(x=>x?.id===mint):null;if(!row)return null;
  const score=number(row.organicScore);
- return {source:"Jupiter Tokens API",checkedAt:stamp(now),verified:typeof row.isVerified==="boolean"?row.isVerified:null,organicScore:score!==null&&score>=0&&score<=100?score:null,organicLabel:typeof row.organicScoreLabel==="string"?row.organicScoreLabel.slice(0,30):null,suspicious:row.audit&&typeof row.audit==="object"?row.audit.isSus===true:null,decimals:Number.isInteger(row.decimals)&&row.decimals>=0&&row.decimals<=18?row.decimals:null,priceUsd:pos(row.usdPrice),links:[row.website,row.twitter,row.telegram,row.discord].filter(x=>typeof x==="string")};
+ return {source:"Jupiter Tokens API",checkedAt:stamp(now),verified:typeof row.isVerified==="boolean"?row.isVerified:null,organicScore:score!==null&&score>=0&&score<=100?score:null,organicLabel:typeof row.organicScoreLabel==="string"?row.organicScoreLabel.slice(0,30):null,suspicious:typeof row.audit?.isSus==="boolean"?row.audit.isSus:null,decimals:Number.isInteger(row.decimals)&&row.decimals>=0&&row.decimals<=18?row.decimals:null,priceUsd:pos(row.usdPrice),links:[row.website,row.twitter,row.telegram,row.discord].filter(x=>typeof x==="string")};
 }
 export function sellAmount(price,decimals){
  if(!(price>0)||!Number.isInteger(decimals)||decimals<0||decimals>18)return null;
