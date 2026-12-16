@@ -33,12 +33,12 @@ export function mergeCandidate(old,incoming,now=Date.now()){
    if(old?.evmContractAudit?.ownerControlsClear===false&&!(n.evmContractAudit?.complete&&n.evmContractAudit.ownerControlsClear===true))out.evmContractAudit=old.evmContractAudit;
    if(old?.holders?.top10OwnerPct>20&&!(n.holders?.complete&&finite(n.holders.top10OwnerPct)))out.holders=old.holders;
    if(old?.creatorHoldingPct>5&&!finite(n.creatorHoldingPct))out.creatorHoldingPct=old.creatorHoldingPct;
-   if(old?.assessment?.flags?.length&&!n.assessment?.flags?.length)out.assessment=old.assessment; // conservative manual resolution of generic flags
+   if(old?.assessment?.flags?.length){const freshFull=n.transactionConfirmed===true&&n.authorities?.mintRevoked===true&&n.authorities?.freezeRevoked===true&&n.holders?.complete===true&&finite(n.creatorHoldingPct)&&Array.isArray(n.assessment?.flags)&&!n.enrichmentError;if(!freshFull)out.assessment={...out.assessment,flags:[...new Set([...(old.assessment.flags??[]),...(out.assessment?.flags??[])])]};}
  }
  for(const k of ["market","liveMarket","curveValue","onChainCurve","curveMovement"]){const v=n[k];if(v&&(!out[k]||newer(v.checkedAt,out[k]?.checkedAt)||(k==="onChainCurve"||k==="curveMovement")&&!profile(n)&&newer(n.checkedAt,old?.checkedAt)))out[k]=v;}
  for(const k of ["publicSocial","providerSocial","metadataClaims","metadataJsonClaims"]){if(n[k]&&(!out[k]||newer(n[k].checkedAt,out[k]?.checkedAt)))out[k]=n[k];}
  if(n.socialEvidence&&!out.socialEvidence)out.socialEvidence=n.socialEvidence;
- if(n.sellability&&(badSell(n.sellability)||newer(n.sellability.checkedAt,out.sellability?.checkedAt))){out.sellability=retainAdverseSell(out.sellability,n.sellability);}
+ if(n.sellability&&(badSell(n.sellability)||newer(n.sellability.checkedAt,out.sellability?.checkedAt))){const prior=out.sellability,sameSource=prior?.source===n.sellability.source;out.sellability=badSell(prior)&&!badSell(n.sellability)&&(!sameSource||!newer(n.sellability.checkedAt,prior.checkedAt))?prior:retainAdverseSell(prior,n.sellability);}
  if(n.jupiterAudit&&(n.jupiterAudit.suspicious===true||newer(n.jupiterAudit.checkedAt,out.jupiterAudit?.checkedAt))){if(out.jupiterAudit?.suspicious!==true||n.jupiterAudit.suspicious===false||n.jupiterAudit.suspicious===true)out.jupiterAudit=n.jupiterAudit;}
  if(n.thirdPartyRisk&&(n.thirdPartyRisk.materialFlag===true||newer(n.thirdPartyRisk.fetchedAt,out.thirdPartyRisk?.fetchedAt)))if(out.thirdPartyRisk?.materialFlag!==true||typeof n.thirdPartyRisk.materialFlag==="boolean")out.thirdPartyRisk=n.thirdPartyRisk;
  out.links={...out.links,...n.links};out.poolCreatedAt=out.poolCreatedAt??n.poolCreatedAt??null;
@@ -119,7 +119,7 @@ export function decisionEvents(before,after,at){
  for(const view of views){const old=p?.ranks?.[view]?.rank??null,next=n.ranks?.[view]?.rank??null,delta=n.rankScore-(p?.rankScore??n.rankScore);
  if(p&&old===next&&p.lifecycle===n.lifecycle&&Math.abs(delta)<3&&JSON.stringify(p.critical)===JSON.stringify(n.critical))continue;
  const comparable=p?.market?.venue&&p.market.venue===n.market?.venue&&p.market.source===n.market?.source;
- let code=n.lifecycle==="QUARANTINED"?"CRITICAL_RISK":n.lifecycle==="REFRESH_PENDING"?"DATA_STALE":old!=null&&next==null?["WATCHLIST_ELIGIBLE","ELITE_ELIGIBLE"].includes(n.lifecycle)?"OUTRANKED_BY_STRONGER_CANDIDATE":"BELOW_THRESHOLD":next!=null&&old==null?p?"RESEARCH_RECOVERED":"NEW_ELIGIBLE":delta>0?"SCORE_IMPROVEMENT":delta<0?"SCORE_DETERIORATION":"UNKNOWN";
+ let code=n.lifecycle==="QUARANTINED"?(n.critical?.some(x=>x.includes("liquidity declined"))?"LIQUIDITY_COLLAPSE":"CRITICAL_RISK"):p?.lifecycle==="QUARANTINED"?"RISK_RESOLVED":n.lifecycle==="REFRESH_PENDING"?"DATA_STALE":old!=null&&next==null?["WATCHLIST_ELIGIBLE","ELITE_ELIGIBLE"].includes(n.lifecycle)?"OUTRANKED_BY_STRONGER_CANDIDATE":"BELOW_THRESHOLD":next!=null&&old==null?p?"RESEARCH_RECOVERED":"NEW_ELIGIBLE":delta>0?"SCORE_IMPROVEMENT":delta<0?"SCORE_DETERIORATION":"UNKNOWN";
  const challenger=code==="OUTRANKED_BY_STRONGER_CANDIDATE"?Object.entries(after).filter(([id,x])=>id!==k&&x.ranks?.[view]&&!before[id]?.ranks?.[view]&&x.rankScore>n.rankScore).sort((a,b)=>b[1].rankScore-a[1].rankScore)[0]:null;
  if(code==="OUTRANKED_BY_STRONGER_CANDIDATE"&&!challenger)code="UNKNOWN";
  out.push({policy:V4,at,key:k,view,code,reason:n.reason,oldRank:old,newRank:next,oldScores:p?.scores??null,newScores:n.scores,oldComposite:p?.rankScore??null,newComposite:n.rankScore,oldMarket:comparable?p.market:null,newMarket:n.market??null,challenger:challenger?{key:challenger[0],score:challenger[1].rankScore}:null});
