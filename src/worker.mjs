@@ -2,7 +2,7 @@ import {accountConcentration,marketEvidence,signal,alertText} from "./research.m
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
 import {page} from "./dashboard.mjs";
 import {publicJSON,errorCode} from "./public-provider.mjs";
-import {jupiterRecent} from "./jupiter-discovery.mjs";
+import {jupiterRecent,jupiterRefresh} from "./jupiter-discovery.mjs";
 import {profilePoolRows,mergeProfileRows} from "./profile-discovery.mjs";
 import {publicProfiles,profileKey,readMetadata} from "./public-social.mjs";
 import {attachMarket} from "./live-market.mjs";
@@ -134,7 +134,7 @@ export class Radar {
     }finally{this.providerLocks.delete(host);}
   }
   providerHealth(){
-    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
+    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
@@ -263,9 +263,14 @@ export class Radar {
     const protectedKeys=this.protectedCandidates(),batch=priorityBatch(rows,now,protectedKeys,cfg.batch);if(!batch.length)return;
     const mints=batch.map(r=>JSON.parse(r.payload).mint).filter(m=>validCandidate({network:chain,mint:m}));
     if(!mints.length)return;
-    const result=await this.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray);
+    let result=await this.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray),source="DEX Screener";
+    // Independent, documented Solana source; do not retry a denied DEX endpoint or fabricate freshness.
+    if(!result.ok&&chain==="solana"){
+      const fallback=await this.providerJSON("jupiter-competitive","https://api.jup.ag/tokens/v2/search?query="+mints.join(","),Array.isArray);
+      if(fallback.ok){result=fallback;source="Jupiter aggregate";}else if(fallback.retryAt&&(!result.retryAt||fallback.retryAt<result.retryAt))result={...result,retryAt:fallback.retryAt};
+    }
     let refreshed=0,absent=0;
-    for(const r of batch){const e=JSON.parse(r.payload),observed=result.ok?refreshFromPairs(e,result.data,Date.parse(result.at)):null;
+    for(const r of batch){const e=JSON.parse(r.payload),observed=result.ok?(source==="Jupiter aggregate"?jupiterRefresh(e,result.data,Date.parse(result.at)):refreshFromPairs(e,result.data,Date.parse(result.at))):null;
       // Reload after I/O: discovery may have advanced during the request.
       const current=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0];if(!current||current.state==="ARCHIVED")continue;
       const prior=JSON.parse(current.payload),next=observed?mergeCandidate(prior,observed,Date.now()):prior;
@@ -274,7 +279,7 @@ export class Radar {
       const due=new Date(result.state==="deferred"?Math.max(now+60000,result.retryAt??0):Math.max(now+delay,result.retryAt??0)).toISOString();
       this.sql.exec("UPDATE competitive_candidates SET due=?,lastAttempt=?,retries=?,payload=? WHERE k=?",due,new Date(now).toISOString(),retries,JSON.stringify(next),r.k);
     }
-    this.put("competitive_refresh_status",{at:new Date().toISOString(),chain,state:result.ok?"ok":result.state??"degraded",reason:result.reason??null,requested:batch.length,refreshed,absentFromRecentDiscovery:absent,retryAt:result.retryAt??null});
+    this.put("competitive_refresh_status",{at:new Date().toISOString(),chain,source,state:result.ok?"ok":result.state??"degraded",reason:result.reason??null,requested:batch.length,refreshed,absentFromRecentDiscovery:absent,retryAt:result.retryAt??null});
     // One independently scheduled read-only exit/audit refresh per chain cycle.
     const selected=batch.map(r=>[...this.sql.exec("SELECT * FROM competitive_candidates WHERE k=?",r.k)][0]).filter(r=>r&&riskDue(JSON.parse(r.payload),now,{protectedCandidate:protectedKeys.has(r.k),adverse:r.state==="QUARANTINED"})).sort((a,b)=>Number(protectedKeys.has(b.k))-Number(protectedKeys.has(a.k))||(Date.parse(JSON.parse(a.payload).lastRiskAttempt??"1970-01-01")||0)-(Date.parse(JSON.parse(b.payload).lastRiskAttempt??"1970-01-01")||0))[0];
     if(selected){
