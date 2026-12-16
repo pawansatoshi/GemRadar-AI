@@ -22,7 +22,7 @@ export function creatorCohort(current,rows,now=Date.now()){
  return {at:new Date(now).toISOString(),priorObservedLaunches:matches.size,scope:"Confirmed creations in retained local sample; not full developer history or identity"};
 }
 export function discoveryStats(rows,kind,now=Date.now()){
- const valid=(rows??[]).map(r=>({seen:stamp(r.observedAt),born:stamp(kind==="token"?r.chainBlockTime:r.poolCreatedAt),confirmed:r.transactionConfirmed===true})).filter(r=>Number.isFinite(r.seen)&&Number.isFinite(r.born)&&r.seen<=now&&r.seen>=r.born&&(kind!=="token"||r.confirmed));
+ const valid=(rows??[]).map(r=>({seen:stamp(kind==="pool"?r.firstPoolObserved??r.observedAt:r.observedAt),born:stamp(kind==="token"?r.chainBlockTime:r.poolCreatedAt),confirmed:r.transactionConfirmed===true})).filter(r=>Number.isFinite(r.seen)&&Number.isFinite(r.born)&&r.seen<=now&&r.seen>=r.born&&(kind!=="token"||r.confirmed));
  const times=valid.map(r=>r.seen-r.born).sort((a,b)=>a-b),q=p=>times.length?times[Math.ceil(times.length*p)-1]:null;
  return {kind,sampled:rows?.length??0,measured:times.length,p50Ms:q(.5),p95Ms:q(.95),scope:kind==="token"?"Confirmed token creation to first recorded observation":"Pool creation to observation; not token birth"};
 }
