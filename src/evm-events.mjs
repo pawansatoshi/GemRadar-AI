@@ -1,0 +1,51 @@
+// Bounded read-only confirmed pair-event discovery. No transaction methods, no archive scraping.
+// Sources: https://ethereum.publicnode.com/ and https://bsc.publicnode.com/
+// https://developers.uniswap.org/docs/protocols/v2/deployments
+// https://docs.pancakeswap.finance/trade/trading-faq/swap-faq
+import {retryDelay} from "./public-provider.mjs";
+export const EVM_EVENT_CONFIG=Object.freeze({
+ ethereum:{url:"https://ethereum-rpc.publicnode.com",factory:"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",wrapped:"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",maxBlocks:32,label:"Uniswap V2"},
+ bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,label:"PancakeSwap V2"}
+});
+export const PAIR_TOPIC="0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9";
+const addr=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)?x.toLowerCase():null;
+const hash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
+const int=x=>typeof x==="string"&&/^0x[0-9a-f]{1,13}$/i.test(x)?Number.parseInt(x,16):null;
+const hex=x=>"0x"+x.toString(16);
+const wordAddress=x=>typeof x==="string"&&/^0x0{24}[0-9a-f]{40}$/i.test(x)?addr("0x"+x.slice(-40)):null;
+export function scanRange(head,cursor,maxBlocks){
+ if(!Number.isSafeInteger(head)||head<0||!Number.isSafeInteger(maxBlocks)||maxBlocks<1)return null;
+ if(Number.isSafeInteger(cursor)&&cursor>=head)return null;
+ const min=Math.max(0,head-maxBlocks+1),start=Number.isSafeInteger(cursor)?Math.max(min,cursor+1):min;
+ return {from:start,to:head,skipped:Number.isSafeInteger(cursor)?Math.max(0,start-cursor-1):null};
+}
+export function decodePairLogs(chain,logs,range,now=Date.now()){
+ const cfg=EVM_EVENT_CONFIG[chain],rows=new Map();if(!cfg||!Array.isArray(logs)||!range)return [];
+ for(const l of logs){
+  if(addr(l.address)!==cfg.factory||l.removed!==false||l.topics?.length!==3||l.topics[0]?.toLowerCase()!==PAIR_TOPIC||!hash(l.transactionHash)||!hash(l.blockHash)||int(l.blockNumber)===null||int(l.logIndex)===null)continue;
+  const block=int(l.blockNumber);if(block<range.from||block>range.to||typeof l.data!=="string"||!/^0x[0-9a-f]{128}$/i.test(l.data))continue;
+  const a=wordAddress(l.topics[1]),b=wordAddress(l.topics[2]),pair=wordAddress(l.data.slice(0,66));
+  if(!a||!b||!pair||a===b||pair==="0x"+"0".repeat(40))continue;
+  const mint=a===cfg.wrapped?b:b===cfg.wrapped?a:null;if(!mint)continue;
+  const id=l.transactionHash.toLowerCase()+":"+int(l.logIndex);rows.set(id,{network:chain,mint,kind:"provider-pool",source:cfg.label+" finalized PairCreated log",observedAt:new Date(now).toISOString(),firstPoolObserved:new Date(now).toISOString(),poolCreatedAt:null,chainBlockNumber:block,poolEvent:{id,blockHash:l.blockHash.toLowerCase(),pairAddress:pair,finality:"provider finalized block"},market:{pairAddress:pair,checkedAt:null,source:"On-chain pair event; price unknown"},sellability:{state:"unknown",source:"Not checked"},links:{explorer:(chain==="bsc"?"https://bscscan.com/token/":"https://etherscan.io/token/")+mint,dex:"https://dexscreener.com/"+chain+"/"+pair}});
+ }
+ return [...rows.values()].slice(0,30);
+}
+export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now()}={}){
+ const cfg=EVM_EVENT_CONFIG[chain];if(!cfg)return {ok:false,reason:"unsupported-chain"};
+ async function read(method,params){
+  const r=await fetcher(cfg.url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(6000)});
+  if(!r.ok){const e=new Error("HTTP "+r.status);e.retryAt=now+Math.max(60000,retryDelay(r.status,r.headers.get("Retry-After"),now));throw e;}
+  const j=await r.json();if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error("RPC unavailable");return j.result;
+ }
+ try{
+  const head=await read("eth_getBlockByNumber",["finalized",false]),n=int(head?.number);
+  if(n===null||!hash(head?.hash))throw Error("Finalized block unavailable");
+  if(Number.isSafeInteger(cursor)&&n<cursor)return {ok:false,reason:"Finalized cursor regression",retryAt:now+300000};
+  const range=scanRange(n,cursor,cfg.maxBlocks);if(!range)return {ok:true,cursor,rows:[],scannedBlocks:0,skipped:0};
+  const logs=await read("eth_getLogs",[{address:cfg.factory,fromBlock:hex(range.from),toBlock:hex(range.to),topics:[PAIR_TOPIC]}]);
+  if(!Array.isArray(logs)||logs.length>300)throw Error("Unexpected log batch size");
+  const rows=decodePairLogs(chain,logs,range,Date.now());
+  return {ok:true,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,matchedLogs:logs.length,partial:logs.length>30};
+ }catch(e){return {ok:false,reason:/^HTTP \d{3}$/.test(e.message)?e.message:"Finalized event source unavailable",retryAt:e.retryAt??now+180000};}
+}
