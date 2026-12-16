@@ -31,7 +31,9 @@ export function criticalFindings(e,s,previous,now=Date.now(),cfg=DEFAULT_ALPHA){
  add(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>cfg.maxTop10,"Top ten owner concentration above threshold");
  for(const [k,max] of [["insiderPct",5],["sniperPct",5],["bundlerPct",10]])add(finite(e[k])&&e[k]>max,k+" above threshold");
  if(Array.isArray(e.assessment?.flags))for(const flag of e.assessment.flags)if(typeof flag==="string")out.push(flag.slice(0,160));
- add(s?.venue&&s.venue===previous?.market?.venue&&s.source&&s.source===previous?.market?.source&&fresh(previous.market.at,now,3600000)&&positive(previous.market.liquidity)&&finite(s.liquidity)&&s.liquidity<=previous.market.liquidity*.3&&Date.parse(s.at)>Date.parse(previous.market.at),"Observed liquidity declined at least 70% on comparable venue");
+ const ref=previous?.liquidityReference??previous?.market;
+ add(s?.venue&&s.venue===ref?.venue&&s.source&&s.source===ref?.source&&fresh(ref.at,now,3600000)&&positive(ref.liquidity)&&finite(s.liquidity)&&s.liquidity<=ref.liquidity*.3&&Date.parse(s.at)>Date.parse(ref.at),"Observed liquidity declined at least 70% on comparable venue");
+ if(previous?.critical?.includes("Observed liquidity declined at least 70% on comparable venue")&&previous.liquidityReference&&(!s||s.venue!==ref.venue||s.source!==ref.source||!finite(s.liquidity)||s.liquidity<ref.liquidity*.7))out.push("Observed liquidity declined at least 70% on comparable venue");
  return [...new Set(out)];
 }
 export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
@@ -40,7 +42,7 @@ export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
  const reviewed=!!base.review,flags=criticalFindings(e,s,previous,now,cfg);
  const verifiedAge=chain==="solana"&&e.transactionConfirmed===true?age(e.chainBlockTime,now):chain!=="solana"&&e.evmContractAudit?.complete===true?age(e.tokenCreatedAt,now):null;
  const poolAge=age(e.poolCreatedAt,now),valuation=s?.valuation??null,liq=s?.liquidity??null,minimum=s?.venue?.startsWith("curve:")?500:5000;
- const range=e.priceRange,history=!!s?.venue&&range?.venue===s.venue&&range.samples>=2&&fresh(range.lastAt,now,cfg.marketFreshMs);
+ const range=e.priceRange,history=!!s?.venue&&(range?.venue===s.venue||(s.venue.startsWith("curve:")&&range?.venue==="curve:"+e.curveValue?.quoteAsset&&e.transactionConfirmed===true))&&range.samples>=2&&fresh(range.lastAt,now,cfg.marketFreshMs);
  const prior=previous?.market,comparable=!!s?.venue&&s.venue===prior?.venue&&s.source&&s.source===prior?.source&&Date.parse(s.at)>Date.parse(prior.at)&&fresh(prior.at,now,3600000);
  const growth=(a,b)=>positive(b)&&finite(a)?clamp((a/b-1)/.5):null;
  const activity=fresh(e.activity?.checkedAt,now,300000)?e.activity:null;
@@ -87,9 +89,9 @@ export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
  const scores={security,growth:growthScore,entry,confidence};
  const rankScore=Math.round(.45*growthScore.score+.35*entry.score+.10*security.score+.10*confidence.score);
  const effectiveRankScore=finite(previous?.effectiveRankScore)&&Math.abs(rankScore-previous.effectiveRankScore)<2?previous.effectiveRankScore:rankScore;
- return {policy:ALPHA_POLICY,scores,rankScore,effectiveRankScore,critical:flags,market:s,activity:activity?{checkedAt:activity.checkedAt,distinctBuyers:activity.distinctBuyers,requestedTransactions:activity.requestedTransactions,sampledTransactions:activity.sampledTransactions}:null,tokenAgeMinutes:verifiedAge===null?null:Math.floor(verifiedAge/60000),poolAgeMinutes:poolAge===null?null:Math.floor(poolAge/60000),priceHistory:history?range.points?.slice(-48)??[]:[],previousRank:previous?.rank??null,previousScores:previous?.scores?Object.fromEntries(Object.entries(previous.scores).map(([k,v])=>[k,typeof v==="number"?v:v.score])):null,entryReason:flags.length?"Quarantined: "+flags.join("; "):base.qualified?"All existing strict gates passed":base.liveLead?"Fresh market evidence and social claim; strict checks incomplete":"Research incomplete"};
+ return {policy:ALPHA_POLICY,scores,rankScore,effectiveRankScore,critical:flags,liquidityReference:flags.includes("Observed liquidity declined at least 70% on comparable venue")?(previous?.liquidityReference??previous?.market??null):null,market:s,activity:activity?{checkedAt:activity.checkedAt,distinctBuyers:activity.distinctBuyers,requestedTransactions:activity.requestedTransactions,sampledTransactions:activity.sampledTransactions}:null,tokenAgeMinutes:verifiedAge===null?null:Math.floor(verifiedAge/60000),poolAgeMinutes:poolAge===null?null:Math.floor(poolAge/60000),priceHistory:history?range.points?.slice(-48)??[]:[],previousRank:previous?.rank??null,previousScores:previous?.scores?Object.fromEntries(Object.entries(previous.scores).map(([k,v])=>[k,typeof v==="number"?v:v.score])):null,entryReason:flags.length?"Quarantined: "+flags.join("; "):base.qualified?"All existing strict gates passed":base.liveLead?"Fresh market evidence and social claim; strict checks incomplete":"Research incomplete"};
 }
-export function alphaSnapshot(e){const a=e.alpha;return a?{key:e.key,rank:e.rank??null,market:a.market,activity:a.activity,effectiveRankScore:a.effectiveRankScore,scores:Object.fromEntries(Object.entries(a.scores).map(([k,v])=>[k,v.score])),critical:a.critical,qualified:e.qualified,liveLead:e.liveLead}:null;}
+export function alphaSnapshot(e){const a=e.alpha;return a?{key:e.key,rank:e.rank??null,market:a.market,activity:a.activity,effectiveRankScore:a.effectiveRankScore,scores:Object.fromEntries(Object.entries(a.scores).map(([k,v])=>[k,v.score])),critical:a.critical,liquidityReference:a.liquidityReference,qualified:e.qualified,liveLead:e.liveLead}:null;}
 export function upsideScenario(valuation,position,multiple,{feePct=0,slippagePct=0}={}){
  if(!positive(valuation)||!finite(position)||position<0||![2,5,10,25,50,100,201].includes(multiple)||!between(feePct,0,100)||!between(slippagePct,0,100))return null;
  const futureValuation=valuation*multiple,gross=position*multiple,net=gross*(1-feePct/100)*(1-slippagePct/100);
@@ -102,6 +104,6 @@ export function horizonOutcome(base,current,minutes,now=Date.now()){
  if(now<due)return null;
  const s=current?.market,b=base.market,at=Date.parse(s?.at??"");
  if(s&&b?.venue&&b.venue===s.venue&&b.source&&b.source===s.source&&positive(b.price)&&positive(s.price)&&at>=due&&at<=due+tolerance&&at<=now)return {status:"observed",at:s.at,returnPct:100*(s.price/b.price-1),liquidityChangePct:positive(b.liquidity)&&finite(s.liquidity)?100*(s.liquidity/b.liquidity-1):null,critical:current.critical??[],venue:s.venue};
- if(now>due+tolerance)return {status:"missing",at:new Date(now).toISOString(),reason:"No comparable source/venue observation in window",returnPct:null,liquidityChangePct:null,critical:current?.critical??[]};
+ if(now>due+tolerance)return {status:"missing",at:new Date(now).toISOString(),reason:"No comparable source/venue observation in window",returnPct:null,liquidityChangePct:null,critical:current?.critical??[],venueChanged:!!(s?.venue&&b?.venue&&s.venue!==b.venue)};
  return null;
 }
