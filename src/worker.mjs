@@ -313,6 +313,7 @@ export class Radar {
         this.sql.exec("UPDATE competitive_candidates SET state=? WHERE k=? AND state!='ARCHIVED' AND state!=?",s.lifecycle,k,s.lifecycle);
         if(s.liquidityReference||before[k]?.liquidityReference){const memory={critical:s.critical,liquidityReference:s.liquidityReference,market:s.market,lastRank:s.lastRank};const old=[...this.sql.exec("SELECT payload FROM competitive_candidates WHERE k=?",k)][0];if(old){const e=JSON.parse(old.payload);if(JSON.stringify(e.competitiveRiskMemory)!==JSON.stringify(memory)){e.competitiveRiskMemory=memory;this.sql.exec("UPDATE competitive_candidates SET payload=? WHERE k=?",JSON.stringify(e),k);}}}
       }
+      for(const [k,s] of Object.entries(next.alphaObservations))if(Object.keys(s.ranks??{}).length){const due=new Date(Date.now()+120000).toISOString();this.sql.exec("UPDATE competitive_candidates SET due=? WHERE k=? AND due>? AND state!='ARCHIVED'",due,k,due);if(k.startsWith("solana:"))this.sql.exec("UPDATE research_queue SET next=? WHERE mint=? AND next>?",due,k.slice(7),due);}
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
@@ -426,7 +427,7 @@ export class Radar {
             try{const asset=await this.read("getAsset",{id:e.mint});if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};e.metadataClaims={checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,links.github,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(uri){const ls=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(ls.length)e.metadataJsonClaims={links:ls,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}}catch{}
           }
           priority=researchPriority(e,Date.now(),opts);
-          if(!priority.deepAllowed){metadataOnly++;e.researchPriority=priority.priority;e.socialEvidence=socialProfile(e);this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);this.ingestCompetitive([e]);this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.now()+priority.deepMs).toISOString(),q.mint);continue;}
+          if(!priority.deepAllowed){metadataOnly++;e.researchPriority=priority.priority;e.socialEvidence=socialProfile(e);this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(e),e.signature,e.kind);this.ingestCompetitive([e]);this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.now()+(e.metadataProbeAt?priority.deepMs:300000)).toISOString(),q.mint);continue;}
         }
         if(!protectedCandidate&&!ownerWatched&&q.tries>0&&e.checkedAt&&Date.now()-Date.parse(e.checkedAt)<priority.deepMs){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(Date.parse(e.checkedAt)+priority.deepMs).toISOString(),q.mint);continue;}
         deepStarted++;e.researchPriority=priority.priority;if(!quote)quote=await this.solPrice();
@@ -473,7 +474,7 @@ export class Radar {
               if(e.holders?.complete&&e.holders.creatorHoldingPct!==null)e.creatorHoldingPct=e.holders.creatorHoldingPct;
             }catch{}
             try{
-              const asset=await this.read("getAsset",{id:e.mint});
+              const asset=(!e.metadataClaims?.checkedAt||Date.now()-Date.parse(e.metadataClaims.checkedAt)>=3600000)?await this.read("getAsset",{id:e.mint}):null;
               if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,links.github,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(uri&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}
             }catch{}
           }
