@@ -103,3 +103,15 @@ export function shadowCalibration(rows,minutes=60,{minTrain=100,minTest=30,thres
  const brier=p=>comparable.length?comparable.reduce((sum,r)=>sum+(p(r)-label(r))**2,0)/comparable.length:null;
  return {version:"shadow-calibration-v1",minutes,thresholdPct,train:train.length,holdout:test.length,observed:observed.length,comparable:comparable.length,groups,ready:ready&&comparable.length>=minTest,brier:brier(r=>groups.find(g=>g.balanced===r.baseline.decision.balanced).p),baselineBrier:brier(()=>p0),activated:false,scope:"observed mark outcomes only; no execution or investment recommendation"};
 }
+
+// Immutable decisions only. No retrospective policy assignment for legacy rows.
+export function frozenDisagreementReport(rows,minutes=60,{costPct=2}={}){
+ const selected=rows.filter(r=>r.minutes===minutes&&r.baseline?.decision?.version===DECISION_VERSION&&Number.isFinite(Date.parse(r.baselineAt)));
+ const groups={both:[],existingOnly:[],challengerOnly:[],neither:[],veto:[]};
+ for(const r of selected){const d=r.baseline.decision;const group=d.veto?"veto":d.existing?(d.balanced?"both":"existingOnly"):(d.balanced?"challengerOnly":"neither");groups[group].push(r);}
+ const report=Object.fromEntries(Object.entries(groups).map(([k,rs])=>{
+  const net=rs.filter(r=>r.outcome?.status==="observed"&&num(r.outcome.returnPct)!==null&&Date.parse(r.outcome.at)>=Date.parse(r.baselineAt)+minutes*60000).map(r=>((1+r.outcome.returnPct/100)*(1-costPct/100)-1)*100);
+  return [k,{total:rs.length,observed:net.length,missing:rs.length-net.length,positive:net.filter(x=>x>0).length,negative:net.filter(x=>x<0).length,mean:net.length?net.reduce((s,x)=>s+x,0)/net.length:null}];
+ }));
+ return {version:DECISION_VERSION,minutes,cohort:selected.length,report,scope:"immutable decisions; hypothetical cost-adjusted marks, not executable trades; veto never overridden"};
+}
