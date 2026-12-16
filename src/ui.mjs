@@ -15,6 +15,7 @@ export function priceRange(rows){
 export function riskLabel(e,now=Date.now()){
  const age=now-Date.parse(e.checkedAt??"");
  if(!Number.isFinite(age)||age<0||age>180000||e.enrichmentError)return "Unknown / stale";
+ if(["no-route-returned","high-impact"].includes(e.sellability?.state)||e.jupiterAudit?.suspicious===true)return "High observed risk";
  if(e.authorities?.mintRevoked===false||e.authorities?.freezeRevoked===false||e.thirdPartyRisk?.materialFlag)return "High observed risk";
  if(e.assessment?.flags?.length)return "Review required";
  if(e.utilityGate?.eligible===true)return "Checks passed; high-risk asset";

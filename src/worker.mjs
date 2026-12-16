@@ -8,7 +8,7 @@ import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
 import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBotAlert} from "./service.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
-import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist} from "./upgrade.mjs";
+import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
 import {tokenLinks,priceRange,riskLabel,homeKeyboard,tokenKeyboard,listKeyboard,settingsKeyboard,ownerUpdate} from "./ui.mjs";
 import {selectCommand,tokenBrief,scanFallback} from "./bot-format.mjs";
 import {riskSummary,runtimeEvidence} from "./providers.mjs";
@@ -94,12 +94,12 @@ export class Radar {
     try{for(const chain of Object.keys(CHAINS)){
       const key="evm_status_"+chain;try{
         const network=chain==="ethereum"?"eth":"bsc";const r=await fetch("https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",{signal:AbortSignal.timeout(5000),redirect:"error"});if(!r.ok)throw Error("HTTP "+r.status);const rows=poolObservations(await r.json(),chain);
-        for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);e.sellability=prev.sellability??e.sellability;e.socialEvidence=prev.socialEvidence??null;}}
+        for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);e.sellability=prev.sellability??e.sellability;e.socialEvidence=prev.socialEvidence??null;e.priceHistory=Array.isArray(prev.priceHistory)?prev.priceHistory.slice(-47):[];}}
         const selected=rows.filter(e=>e.market.liquidityUsd>0).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
-        if(selected){try{const p=await fetch("https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok)selected.sellability=honeypotEvidence(await p.json(),chain,selected.mint);}catch{}
+        if(selected){try{const p=await fetch("https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id+"&pair="+selected.market.pairAddress,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok)selected.sellability=honeypotEvidence(await p.json(),chain,selected.mint,Date.now(),selected.market.pairAddress);}catch{}
           try{const p=await fetch("https://api.dexscreener.com/token-pairs/v1/"+chain+"/"+selected.mint,{signal:AbortSignal.timeout(5000),redirect:"error"});if(p.ok){const pairs=await p.json(),match=Array.isArray(pairs)?pairs.filter(x=>x.chainId===chain&&x.baseToken?.address?.toLowerCase()===selected.mint).sort((a,b)=>(b.liquidity?.usd??0)-(a.liquidity?.usd??0))[0]:null;if(match){selected.socialEvidence=socialProfile({market:{socialClaims:{websites:(match.info?.websites??[]).map(x=>x.url),socials:match.info?.socials??[]}}});}}}catch{}
         }
-        for(const e of rows)this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));
+        for(const e of rows){if(e.market.priceUsd>0){e.priceHistory=[...(e.priceHistory??[]),{at:e.market.checkedAt,price:e.market.priceUsd,venue:"dex:"+e.market.pairAddress}].slice(-48);}e.priceRange=priceRange(e.priceHistory??[]);this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));}
         this.put(key,{state:"ok",at:new Date().toISOString(),received:rows.length});
       }catch(e){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:/^HTTP \d{3}$/.test(e?.message??"")?e.message:"Provider unavailable"});}
     }this.sql.exec("DELETE FROM evm_pools WHERE observed<?",new Date(Date.now()-86400000).toISOString());}finally{this.evmRunning=false;}

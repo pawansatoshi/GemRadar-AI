@@ -28,9 +28,10 @@ export function evmLinks(chain,mint,pair){
  if(!Object.hasOwn(CHAINS,chain)||!evm(mint))return {};
  return {detail:"https://gemradar-ai.vercel.app/?network="+chain+"&mint="+mint,dex:"https://dexscreener.com/"+chain+"/"+(evm(pair)?pair:mint),explorer:CHAINS[chain].explorer+mint,honeypot:"https://honeypot.is/"+(chain==="bsc"?"bnb":"ethereum")+"?address="+mint};
 }
-export function honeypotEvidence(raw,chain,mint,now=Date.now()){
+export function honeypotEvidence(raw,chain,mint,now=Date.now(),pair=null){
  const unknown={state:"unknown",source:"Honeypot.is",checkedAt:stamp(now)};
  if(!Object.hasOwn(CHAINS,chain)||!evm(mint)||raw?.token?.address?.toLowerCase()!==mint.toLowerCase()||Number(raw?.chain?.id)!==CHAINS[chain].id)return unknown;
+ if(pair&&(!evm(raw.pairAddress)||raw.pairAddress.toLowerCase()!==pair.toLowerCase()))return unknown;
  const risk=number(raw.summary?.riskLevel),tax=number(raw.simulationResult?.sellTax);
  if(raw.honeypotResult?.isHoneypot===true||risk>=60||tax>=20)return {...unknown,state:"blocked",riskLevel:risk,sellTax:tax};
  if(raw.simulationSuccess!==true||raw.honeypotResult?.isHoneypot!==false||tax===null||tax<0||risk===null)return unknown;
@@ -39,7 +40,7 @@ export function honeypotEvidence(raw,chain,mint,now=Date.now()){
 export function tokenAudit(raw,mint,now=Date.now()){
  const row=Array.isArray(raw)?raw.find(x=>x?.id===mint):null;if(!row)return null;
  const score=number(row.organicScore);
- return {source:"Jupiter Tokens API",checkedAt:stamp(now),verified:typeof row.isVerified==="boolean"?row.isVerified:null,organicScore:score!==null&&score>=0&&score<=100?score:null,organicLabel:typeof row.organicScoreLabel==="string"?row.organicScoreLabel.slice(0,30):null,suspicious:row.audit?.isSus===true,decimals:Number.isInteger(row.decimals)&&row.decimals>=0&&row.decimals<=18?row.decimals:null,priceUsd:pos(row.usdPrice),links:[row.website,row.twitter,row.telegram,row.discord].filter(x=>typeof x==="string")};
+ return {source:"Jupiter Tokens API",checkedAt:stamp(now),verified:typeof row.isVerified==="boolean"?row.isVerified:null,organicScore:score!==null&&score>=0&&score<=100?score:null,organicLabel:typeof row.organicScoreLabel==="string"?row.organicScoreLabel.slice(0,30):null,suspicious:row.audit&&typeof row.audit==="object"?row.audit.isSus===true:null,decimals:Number.isInteger(row.decimals)&&row.decimals>=0&&row.decimals<=18?row.decimals:null,priceUsd:pos(row.usdPrice),links:[row.website,row.twitter,row.telegram,row.discord].filter(x=>typeof x==="string")};
 }
 export function sellAmount(price,decimals){
  if(!(price>0)||!Number.isInteger(decimals)||decimals<0||decimals>18)return null;
@@ -59,7 +60,7 @@ export function solAlertGate(e,now=Date.now()){
  return q?.state==="route-quoted"&&age(q.checkedAt)>=0&&age(q.checkedAt)<=180000&&Number.isFinite(q.priceImpactPct)&&q.priceImpactPct<=10&&a&&age(a.checkedAt)>=0&&age(a.checkedAt)<=180000&&a.suspicious===false&&Number.isFinite(a.organicScore)&&a.organicScore>=50;
 }
 export function evmDisplay(e){
- const p=socialProfile(e);return {...e,socialProfile:p,displayPrice:e.market?.priceUsd?{usd:e.market.priceUsd,at:e.market.checkedAt,source:e.market.source,cached:false}:null,riskLabel:e.sellability?.state==="blocked"?"High observed risk":"Incomplete evidence",researchState:"DEX pool research only"};
+ const p=socialProfile(e);return {...e,socialProfile:p,displayPrice:e.market?.priceUsd?{usd:e.market.priceUsd,at:e.market.checkedAt,source:e.market.source,cached:false}:null,riskLabel:e.sellability?.state==="blocked"?"High observed risk":Date.now()-Date.parse(e.checkedAt)>600000?"Unknown / stale":"Incomplete evidence",researchState:"DEX pool research only"};
 }
-export function evmBrief(e){const m=e.market??{},q=e.sellability??{};return [CHAINS[e.network]?.label+" | "+(e.name??e.mint),e.mint,"Price: "+decimalPrice(m.priceUsd),"Market cap: "+(m.marketCap==null?"Unknown":"$"+m.marketCap.toFixed(2))+" | FDV: "+(m.fdv==null?"Unknown":"$"+m.fdv.toFixed(2)),"Liquidity: "+(m.liquidityUsd==null?"Unknown":"$"+m.liquidityUsd.toFixed(2)),"Pool created: "+ist(e.poolCreatedAt),"Sell check: "+(q.state??"unknown")+" | Sell tax: "+(q.sellTax==null?"Unknown":q.sellTax+"%"),"Price time: "+ist(m.checkedAt),"Social links: "+(socialProfile(e).availableCount??0)+" claimed; unverified","New pool does not prove a new token. Contract controls and holder evidence incomplete. No automatic qualified alert for this network yet."].join("\n");}
+export function evmBrief(e){const m=e.market??{},q=e.sellability??{};return [CHAINS[e.network]?.label+" | "+(e.name??e.mint),e.mint,"Price: "+decimalPrice(m.priceUsd),"Market cap: "+(m.marketCap==null?"Unknown":"$"+m.marketCap.toFixed(2))+" | FDV: "+(m.fdv==null?"Unknown":"$"+m.fdv.toFixed(2)),"Liquidity: "+(m.liquidityUsd==null?"Unknown":"$"+m.liquidityUsd.toFixed(2)),"Pool created: "+ist(e.poolCreatedAt),"Sell check: "+(q.state??"unknown")+" | Sell tax: "+(q.sellTax==null?"Unknown":q.sellTax+"%"),"Price time: "+ist(m.checkedAt),"Observed low/high: "+(e.priceRange?.samples>=2?decimalPrice(e.priceRange.low)+" / "+decimalPrice(e.priceRange.high):"Insufficient history"),"Social links: "+(socialProfile(e).availableCount??0)+" claimed; unverified","New pool does not prove a new token. Contract controls and holder evidence incomplete. No automatic qualified alert for this network yet."].join("\n");}
 export function evmKeyboard(e){const l=e.links??evmLinks(e.network,e.mint);return {inline_keyboard:[[{text:"Full research",url:l.detail},{text:"Copy contract",copy_text:{text:e.mint}}],[{text:"DEX Screener",url:l.dex},{text:"Explorer",url:l.explorer}],...socialRows(e).map(b=>[b]),[{text:"Networks",callback_data:"/networks"},{text:"Home",callback_data:"/start"}]]};}
