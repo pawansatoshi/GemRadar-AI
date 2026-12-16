@@ -60,3 +60,10 @@ test("frozen disagreement outcome report excludes legacy and separates veto and 
  const rows=[{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at),at)},outcome},{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at,["blocked"]),at)},outcome},{minutes:60,baselineAt:at,baseline:{},outcome},{minutes:60,baselineAt:at,baseline:{decision:freezeDecision(baseline(at),at)},outcome:{status:"missing"}}];
  const r=frozenDisagreementReport(rows,60);assert.equal(r.cohort,3);assert.equal(r.report.both.positive,1);assert.equal(r.report.both.missing,1);assert.equal(r.report.veto.observed,1);
 });
+
+test("controlled replay: identical/subset batches reuse observations without changing data or acquisition time",()=>{
+ const cache=new MarketCache(),tokens=[a,b],full=url("bsc",...tokens),single=url("bsc",a),r={ok:true,at:new Date(now).toISOString(),data:[pair("bsc",a),pair("bsc",b)]};
+ const requests=[full,single,full,single,full,single];let dispatched=0;
+ for(let i=0;i<requests.length;i++){let x=cache.read(requests[i],now+i*1000);if(!x){dispatched++;cache.write(requests[i],r,now+i*1000);x=cache.read(requests[i],now+i*1000);}assert.equal(x.at,r.at);assert.equal(x.data.length,requests[i]===full?2:1);}
+ assert.equal(dispatched,1);assert.equal(requests.length-dispatched,5);
+});
