@@ -41,3 +41,28 @@ test("empty Worker API returns strict, serializable abstentions for all chains",
  const body=await response.json();
  for(const c of ["all","solana","bsc","ethereum"])assert.deepEqual(body.top10.views[c].live,[]);
 });
+test("aggregate fallback survives restart without advancing exact freshness or consuming a second turn",async()=>{
+ const radar=setup(),now=Date.now(),old=new Date(now-600000).toISOString(),mint="A".repeat(44);
+ const market={pairAddress:"B".repeat(44),checkedAt:old,source:"DEX Screener",priceUsd:1,liquidityUsd:5000};
+ radar.ingestCompetitive([{network:"solana",mint,observedAt:old,market}],now);
+ radar.put("provider_cooldown_api.dexscreener.com",{retryAt:now+90000});
+ radar.providerJSON=async()=>({ok:true,at:new Date(now).toISOString(),data:[{id:mint,updatedAt:new Date(now).toISOString(),usdPrice:2,liquidity:5000}]});
+ await radar.refreshCompetitive(now);
+ const restarted=new Radar(radar.ctx,radar.env);
+ const row=JSON.parse([...restarted.sql.exec("SELECT payload FROM competitive_candidates")][0].payload);
+ assert.equal(row.aggregateObservation.priceUsd,2);
+ assert.equal(row.market.checkedAt,old);
+ assert.equal(restarted.top10().views.all.live.length,0);
+ assert.equal(restarted.get("evidence_task").next,1);
+ restarted.providerJSON=async()=>assert.fail("duplicate dispatch");
+ await restarted.refreshCompetitive(now+1000);
+});
+test("one concurrent fetch per URL and no dispatch after exhausting the cycle",async t=>{
+ const radar=setup(),url="https://api.dexscreener.com/tokens/v1/solana/"+"A".repeat(44);
+ radar.cycle={remaining:1,deadline:Date.now()+5000};
+ const mock=t.mock.method(globalThis,"fetch",async()=>Response.json([]));
+ const [one,two]=await Promise.all([1,2].map(()=>radar.providerJSON("competitive-solana",url,Array.isArray)));
+ assert.equal(one.ok,true);assert.equal(two.at,one.at);
+ assert.equal((await radar.providerJSON("jupiter-competitive","https://api.jup.ag/tokens/v2/search?query=A",Array.isArray)).reason,"cycle limit");
+ assert.equal(mock.mock.callCount(),1);
+});

@@ -42,6 +42,7 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
   }
  }else{
   blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc("No token is being promoted without the required evidence."));
+  if(rank.intelligence?.reviewCount===0)blocks.push(esc("Independent project reviews are unavailable. Strict ranking requires one. No verified KOL evidence."));
   const lines=[field("Fresh market missing",num(s.marketMissing)+" / "+num(s.tracked)),...Object.entries(s.thresholds??{}).map(([k,v])=>field(k[0].toUpperCase()+k.slice(1)+" below "+v.minimum,num(v.below))),field("Risk excluded",num(s.quarantined))];
   blocks.push(bold("WHY THIS VIEW IS EMPTY")+"\n"+lines.join("\n")+"\n"+esc("Reasons overlap; counts are not additive."));
   if(s.recent?.length){blocks.push(bold("RECENT RESEARCH · NOT PICKS")+"\n"+s.recent.map(e=>bold(clip(e.name,55))+" · "+esc(LABELS[e.chain]??e.chain)+"\n"+esc(STATES[e.state]??"Unverified")+" · "+field("Price",usd(e.priceUsd))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")).join("\n\n"));}

@@ -44,6 +44,7 @@ test("veto and expiry override rank, momentum and project claims",()=>{
  const market={at:t,venue:"dex:A",price:1,liquidity:9000,source:"DEX Screener",change5m:5};
  const args={base,market,now,critical:[],eligible:true,token:{holders:{complete:true}}};
  const decision=assess(args);
+ assert.equal(assess({...args,token:{...args.token,aggregateObservation:{priceUsd:10,source:"Jupiter",checkedAt:t}}}).reason,"PRICE_CONFLICT");
  assert.equal(decision.state,"eligible");
  for(const bad of [{source:"Jupiter aggregate"},{at:at(now+1)},{at:at(now-180000)},{price:Infinity},{venue:null}])assert.equal(assess({...args,market:{...market,...bad}}).state,"watch");
  assert.equal(assess({...args,critical:["Liquidity collapse"]}).state,"rejected");
@@ -55,4 +56,13 @@ test("veto and expiry override rank, momentum and project claims",()=>{
 test("provider caps streamed JSON even without Content-Length",async()=>{
  const r=await publicJSON("https://api.dexscreener.com/tokens/v1/solana/A",{fetcher:async()=>Response.json("a".repeat(2100000))});
  assert.equal(r.reason,"response-too-large");
+});
+test("prospective strata censor missing or premature labels and exclude vetoes",()=>{
+ const baseline={tokenAgeMinutes:12,market:{venue:"dex:A"},gate:{policy:"7.1.0",state:"eligible"},decision:{balanced:true}};
+ const r={key:"bsc:token",minutes:5,baselineAt:at(now),baseline,outcome:{status:"observed",at:at(now+300000),returnPct:4}};
+ const report=skills.evaluate.run([r,{...r,outcome:{...r.outcome,at:at(now)}},{...r,baseline:{...baseline,decision:{veto:true}}}],5);
+ const strict=report.strata[0];
+ assert.equal(strict.wins,1);assert.equal(strict.total,2);assert.equal(strict.missing,1);
+ assert.ok(strict.interval95[0]<0.3);
+ assert.equal(report.reason,"SHADOW_ONLY");
 });
