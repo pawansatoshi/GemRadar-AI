@@ -1,6 +1,6 @@
 // Read-only presentation: HTML is escaped, no ranking gate is changed.
 const LABELS={solana:"Solana",bsc:"BNB Chain",ethereum:"Ethereum",all:"All chains"};
-const STATES={DISCOVERED:"Discovered",RESEARCH_PENDING:"Research pending",REFRESH_PENDING:"Refresh pending",QUARANTINED:"Risk excluded",WATCHLIST_ELIGIBLE:"Live research",ELITE_ELIGIBLE:"Strict verified"};
+const STATES={DISCOVERED:"Discovered",RESEARCH_PENDING:"Research pending",REFRESH_PENDING:"Refresh pending",QUARANTINED:"Risk excluded",WATCHLIST_ELIGIBLE:"Watchlist only",ELITE_ELIGIBLE:"Strict verified"};
 const esc=v=>String(v??"Unknown").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const clip=(v,n=140)=>Array.from(String(v??"Unknown")).slice(0,n).join("");
 const bold=v=>"<b>"+esc(v)+"</b>",code=v=>"<code>"+esc(v)+"</code>";
@@ -20,7 +20,7 @@ export function cohortSummary(rank,view="all"){
  const rows=(rank?.allCandidates??[]).filter(e=>view==="all"||e.network===view),watch=rank?.config?.watch??{growth:30,entry:30,confidence:40};
  const reasons=Object.fromEntries(Object.entries(watch).map(([k,v])=>[k,{below:rows.filter(e=>Number.isFinite(e.alpha?.scores?.[k]?.score)&&e.alpha.scores[k].score<v).length,minimum:v}]));
  const candidates=rows.filter(e=>!e.qualified&&!e.liveLead&&e.lifecycle!=="QUARANTINED").sort((a,b)=>Date.parse(b.lastSeen??b.firstObserved??"")-Date.parse(a.lastSeen??a.firstObserved??""));
- return {tracked:rows.length,freshMarket:rows.filter(e=>!!e.alpha?.market).length,marketMissing:rows.filter(e=>!e.alpha?.market).length,live:rows.filter(e=>e.liveLead).length,verified:rows.filter(e=>e.qualified).length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
+ return {tracked:rows.length,freshMarket:rows.filter(e=>!!e.alpha?.market).length,marketMissing:rows.filter(e=>!e.alpha?.market).length,live:rows.filter(e=>rank.views?e.qualified:e.liveLead).length,verified:rows.filter(e=>e.qualified).length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
 }
 // Match the dashboard's combined Top 10 without modifying persistent rankings.
 export function combinedTop10(rank,view="all"){
@@ -31,7 +31,7 @@ export function combinedTop10(rank,view="all"){
  let pos=0;return sorted.map((e,i)=>{if(!i||score(e)!==score(sorted[i-1]))pos=i+1;return {...e,rank:pos,sourceRank:e.rank,tied:!!(i&&score(e)===score(sorted[i-1])||i+1<sorted.length&&score(e)===score(sorted[i+1]))};});
 }
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
- const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
+ const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
  const blocks=[title(modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
  if(rows.length){
   const shown=rows.slice(0,10);blocks.push(bold("RESULTS · Up to "+shown.length+" shown"));
@@ -47,12 +47,12 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
   if(s.recent?.length){blocks.push(bold("RECENT RESEARCH · NOT PICKS")+"\n"+s.recent.map(e=>bold(clip(e.name,55))+" · "+esc(LABELS[e.chain]??e.chain)+"\n"+esc(STATES[e.state]??"Unverified")+" · "+field("Price",usd(e.priceUsd))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")).join("\n\n"));}
  }
  const feeds=Object.entries(health).filter(([k])=>view==="all"||k===view).map(([k,v])=>field((LABELS[k]??k)+(k==="solana"?" discovery":""),clip(v?.reason??v?.state??"Pending",80)));
- if(feeds.length||infra)blocks.push(bold("DATA & SYSTEM STATUS")+"\n"+[...feeds,...(infra?[field("Quota mode",infra.mode??"Unknown")]:[])].join("\n"));
+ if(feeds.length||infra)blocks.push(bold("DATA & SYSTEM STATUS")+"\n"+[...feeds,...(infra?[field("Quota mode",infra.mode??"Unknown"),field("UTC budget reset",infra.resetAt??"Unknown")]:[])].join("\n"));
  return bounded(blocks,esc("Research only · No guaranteed safety or returns. Use the buttons for details and evidence checks."));
 }
 export function rankDetailReport(e){
  const scores=Object.entries(e.alpha?.scores??{}).map(([k,v])=>field(k[0].toUpperCase()+k.slice(1),num(v.score)+"/100"));const positives=(e.positives??[]).slice(0,4).map(x=>"• "+esc(clip(x,120)));const missing=(e.reasons??[]).slice(0,6).map(x=>"• "+esc(clip(x,120)));
- return bounded([title("Token research"),bold(clip(e.name??e.symbol??"Unnamed token",70))+" · "+esc(LABELS[e.network]??e.network)+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")+"\n"+field("Status",STATES[e.lifecycle]??"Research only"),bold("MARKET OBSERVATION")+"\n"+field("Fresh price",usd(e.priceUsd))+"\n"+field("Liquidity",usd(e.liquidityUsd))+"\n"+field("Price time",date(e.priceAt)),bold("EVIDENCE SCORE")+"\n"+field("Composite",num(e.alpha?.rankScore)+"/100")+"\n"+scores.join("\n"),bold("RISK & MISSING EVIDENCE")+"\n"+field("Risk",clip(e.riskState,150))+"\n"+missing.join("\n"),bold("POSITIVE OBSERVATIONS")+"\n"+(positives.join("\n")||"None recorded")],esc("Observation only · Not a buy signal."));
+ return bounded([title("Token research"),field("AI research reasoning",e.decision?[e.decision.reason,e.decision.source,e.decision.next,e.decision.kol].join(" · "):"Evidence unavailable"),bold(clip(e.name??e.symbol??"Unnamed token",70))+" · "+esc(LABELS[e.network]??e.network)+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")+"\n"+field("Status",STATES[e.lifecycle]??"Research only"),bold("MARKET OBSERVATION")+"\n"+field("Fresh price",usd(e.priceUsd))+"\n"+field("Liquidity",usd(e.liquidityUsd))+"\n"+field("Price time",date(e.priceAt)),bold("EVIDENCE SCORE")+"\n"+field("Composite",num(e.alpha?.rankScore)+"/100")+"\n"+scores.join("\n"),bold("RISK & MISSING EVIDENCE")+"\n"+field("Risk",clip(e.riskState,150))+"\n"+missing.join("\n"),bold("POSITIVE OBSERVATIONS")+"\n"+(positives.join("\n")||"None recorded")],esc("Observation only · Not a buy signal."));
 }
 // The remaining localized messages keep their original meaning; never treat a token name as markup.
 export function plainReport(raw){
