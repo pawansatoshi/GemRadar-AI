@@ -19,7 +19,9 @@ import {currentPrice,researchState,candidateReasons,canNotify,riskFresh,renderBo
 import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision,shadowCalibration,frozenDisagreementReport} from "./adaptive-intelligence.mjs";
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
-import {scanFinalizedPairs} from "./evm-events.mjs";
+import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
+import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
+import {InfraBudget, BudgetExhausted} from "./infra-budget.mjs";
 import {BUILD_RELEASE} from "./build-release.mjs";
 import {scanStarting,metadataName} from "./health.mjs";
 import {candidate,alertMode,listLine,researchAlert,quoteFallback,ist,decimalPrice} from "./upgrade.mjs";
@@ -96,12 +98,13 @@ async function rpcDiscovery(env,read){
   return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS evm_pools(network TEXT NOT NULL,mint TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(network,mint))");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_baselines(k TEXT PRIMARY KEY,at TEXT NOT NULL,due TEXT NOT NULL,step INTEGER NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_due ON alpha_baselines(due)");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_outcomes(k TEXT NOT NULL,minutes INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(k,minutes))");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_candidates(k TEXT PRIMARY KEY,chain TEXT NOT NULL,state TEXT NOT NULL,firstSeen TEXT NOT NULL,lastSeen TEXT NOT NULL,due TEXT NOT NULL,lastAttempt TEXT,retries INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_due ON competitive_candidates(chain,state,due)");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_decisions(id TEXT PRIMARY KEY,at TEXT NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_decisions_at ON competitive_decisions(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS wallet_observed_buy(wallet TEXT NOT NULL,mint TEXT NOT NULL,firstAt TEXT NOT NULL,PRIMARY KEY(wallet,mint))");this.sql.exec("CREATE INDEX IF NOT EXISTS wallet_observed_buy_at ON wallet_observed_buy(firstAt)");}
-  get(k){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];return r?JSON.parse(r.v):null;}
-  put(k,v){this.sql.exec("INSERT OR REPLACE INTO state(k,v) VALUES(?,?)",k,JSON.stringify(v));}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS evm_pools(network TEXT NOT NULL,mint TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(network,mint))");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_baselines(k TEXT PRIMARY KEY,at TEXT NOT NULL,due TEXT NOT NULL,step INTEGER NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_due ON alpha_baselines(due)");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_outcomes(k TEXT NOT NULL,minutes INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(k,minutes))");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_candidates(k TEXT PRIMARY KEY,chain TEXT NOT NULL,state TEXT NOT NULL,firstSeen TEXT NOT NULL,lastSeen TEXT NOT NULL,due TEXT NOT NULL,lastAttempt TEXT,retries INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_due ON competitive_candidates(chain,state,due)");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_decisions(id TEXT PRIMARY KEY,at TEXT NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_decisions_at ON competitive_decisions(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS wallet_observed_buy(wallet TEXT NOT NULL,mint TEXT NOT NULL,firstAt TEXT NOT NULL,PRIMARY KEY(wallet,mint))");this.sql.exec("CREATE INDEX IF NOT EXISTS wallet_observed_buy_at ON wallet_observed_buy(firstAt)");this.infra=new InfraBudget(this.sql);this.sql=this.infra;this.stateCache=new Map();}
+  get(k){if(!this.stateCache.has(k)){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];this.stateCache.set(k,r?.v??null);}const v=this.stateCache.get(k);return v===null?null:JSON.parse(v);}
+  put(k,v){const encoded=JSON.stringify(v);this.get(k);if(this.stateCache.get(k)===encoded)return;this.sql.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE state.v<>excluded.v",k,encoded);this.stateCache.set(k,encoded);}
   async ensureAlarm(){
-    if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+15000);
+    if(this.alarmRunning||this.alarmScheduling)return;this.alarmScheduling=true;try{if(await this.ctx.storage.getAlarm()===null)await this.scheduleAlarm(this.infra.canResearch()?5000:this.infra.delay());}finally{this.alarmScheduling=false;}
   }
+  async scheduleAlarm(delay){this.infra.alarm();await this.ctx.storage.setAlarm(Date.now()+delay);}
   async providerJSON(key,url,validate){
     const host=new URL(url).hostname;
     // Shared coordinator for all callers, including the scanner. One in-flight request per host.
@@ -109,7 +112,7 @@ export class Radar {
     const prior=this.get("provider_cooldown_"+host),now=Date.now();
     this.marketCache??=new MarketCache();
     let dispatched=false;
-    const record=result=>{const {data,...status}=result;this.put("provider_health_"+key,status);this.put("adaptive_request_metrics",requestMetrics(this.get("adaptive_request_metrics"),key,result,dispatched));return result;};
+    const record=result=>{const {data,...status}=result,previous=this.get("provider_health_"+key);if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||dispatched||now-Date.parse(previous.at??"")>=300000)this.put("provider_health_"+key,status);this.metricsBuffer=requestMetrics(this.metricsBuffer??this.get("adaptive_request_metrics"),key,result,dispatched);if(!this.lastMetricsFlush||now-this.lastMetricsFlush>=300000){this.put("adaptive_request_metrics",this.metricsBuffer);this.lastMetricsFlush=now;}return result;};
     const cached=this.marketCache.read(url,now);if(cached&&validate(cached.data))return record(cached);
     if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at,http:prior.http});
     if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
@@ -134,7 +137,7 @@ export class Radar {
     }finally{this.providerLocks.delete(host);}
   }
   providerHealth(){
-    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum"].map(k=>[k,this.get("provider_health_"+k)]));
+    return Object.fromEntries(["dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum","alpha-history-jupiter"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
@@ -163,16 +166,23 @@ export class Radar {
       this.put("profile_discovery_rows",[...merged.values()].slice(0,90));status.pools=rows.length;this.put("profile_discovery_status",status);
     }catch(e){this.put("profile_discovery_status",{...status,state:"degraded",reason:errorCode(e)});}finally{this.profileRunning=false;}
   }
+  eventSources(chain){
+    const saved=this.get("evm_event_sources_"+chain);if(saved)return saved;
+    const old=this.get("evm_event_status_"+chain),primary=chain==="bsc"?"https://bsc-rpc.publicnode.com":"https://ethereum-rpc.publicnode.com";
+    return old?{[old.provider??primary]:{lastAttempt:Date.parse(old.at??"")||0,retryAt:old.retryAt??0,state:old.state,reason:old.reason}}:{};
+  }
   eventDue(now=Date.now()){
-    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);
+    return ["bsc","ethereum"].some(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.eventSources(c),now));
   }
   async eventScan(){
     if(this.eventRunning||this.settings().paused)return;
     const now=Date.now(),preferred=this.get("evm_event_next")??"bsc",order=[preferred,preferred==="bsc"?"ethereum":"bsc"];
-    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&(this.get("evm_event_status_"+c)?.retryAt??0)<=now);if(!chain)return;
+    const chain=order.find(c=>now-(this.get("evm_event_attempt_"+c)??0)>=180000&&!!selectEventProvider(c,this.eventSources(c),now));if(!chain)return;
     this.eventRunning=true;this.put("evm_event_attempt_"+chain,now);this.put("evm_event_next",chain==="bsc"?"ethereum":"bsc");
     try{
-      const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain));
+      const sources=this.eventSources(chain),provider=selectEventProvider(chain,sources,now);if(!provider)return;
+      const result=await scanFinalizedPairs(chain,this.get("evm_event_cursor_"+chain),{provider});
+      sources[provider]={lastAttempt:now,retryAt:result.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};this.put("evm_event_sources_"+chain,sources);
       const {rows=[],...status}=result;
       if(result.ok){
         for(const e of rows){
@@ -183,7 +193,7 @@ export class Radar {
         this.ingestCompetitive(rows);
         this.put("evm_event_cursor_"+chain,result.cursor);
       }
-      this.put("evm_event_status_"+chain,{...status,received:rows.length,state:result.ok?"ok":"degraded",at:new Date().toISOString()});
+      this.put("evm_event_status_"+chain,{...status,provider,sources,received:rows.length,state:result.ok?"ok":"degraded",at:new Date().toISOString()});
     }catch{this.put("evm_event_status_"+chain,{state:"degraded",reason:"Finalized event persistence unavailable",at:new Date().toISOString(),retryAt:now+180000});}
     finally{this.eventRunning=false;}
   }
@@ -260,7 +270,7 @@ export class Radar {
     const cfg=this.competitiveConfig(),chains=["solana","bsc","ethereum"],index=(this.get("competitive_chain_cursor")??0)%chains.length,chain=chains[index];
     this.put("competitive_chain_cursor",(index+1)%chains.length);
     const rows=[...this.sql.exec("SELECT * FROM competitive_candidates WHERE chain=? AND state!='ARCHIVED' AND due<=? ORDER BY due LIMIT 240",chain,new Date(now).toISOString())];
-    const protectedKeys=this.protectedCandidates(),batch=priorityBatch(rows,now,protectedKeys,cfg.batch);if(!batch.length)return;
+    const protectedKeys=this.protectedCandidates(),batch=priorityBatch(rows,now,protectedKeys,Math.min(cfg.batch,this.infra.status().mode==="normal"?12:6));if(!batch.length)return;
     const mints=batch.map(r=>JSON.parse(r.payload).mint).filter(m=>validCandidate({network:chain,mint:m}));
     if(!mints.length)return;
     let result=await this.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+mints.join(","),Array.isArray),source="DEX Screener";
@@ -299,6 +309,22 @@ export class Radar {
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
     return result;
   }
+  async recordAggregate(next){
+    const now=Date.now(),samples={...(next.alphaObservations??{})},prior=this.get("aggregate_outcome_v51");
+    const due=aggregateDue(prior,now,30,samples);
+    if(due.length&&now-(this.get("aggregate_attempt_v51")??0)>=120000&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now){
+      this.put("aggregate_attempt_v51",now);
+      const mints=due.map(k=>k.slice(7)).filter(isMint);
+      if(mints.length){const r=await this.providerJSON("alpha-history-jupiter","https://api.jup.ag/tokens/v2/search?query="+mints.join(","),Array.isArray);
+        if(r.ok)for(const k of due){const m=aggregateMark(r.data,k.slice(7),Date.parse(r.at));if(m)samples[k]={...samples[k],market:m};}
+      }
+    }
+    const state=advanceAggregate(prior,samples,Date.now());
+    if(JSON.stringify(state)!==JSON.stringify(prior))this.put("aggregate_outcome_v51",state);
+  }
+  recoveryState(){
+    return recoveryReport({providers:this.providerHealth(),network:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},events:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},metrics:this.get("adaptive_request_metrics"),outcomes:this.alphaOutcomeSummary().horizons,aggregate:aggregateSummary(this.get("aggregate_outcome_v51")),previous:this.get("recovery_status_v51")});
+  }
   async recordAlpha(next){
     const now=Date.parse(next.at),samples={...(next.alphaObservations??{})};
     // Bound work by the existing shortlist input and a durable due queue; never fabricate old prices.
@@ -311,8 +337,8 @@ export class Radar {
       this.put("alpha_history_attempt",Date.now());
       for(const chain of ["solana","bsc","ethereum"]){
         const eligible=due.filter(r=>{
-          const b=JSON.parse(r.payload),m=b.market,current=samples[r.k]?.market;
-          return r.k.startsWith(chain+":")&&m?.venue?.startsWith("dex:")&&["DEX Screener","DEX Screener batched market observation"].includes(m.source)&&!(current?.venue===m.venue&&current?.source===m.source&&Date.parse(current.at)>=Date.parse(b.at)+HORIZONS[r.step]*60000);
+          const b=JSON.parse(r.payload),m=b.market,current=samples[r.k]?.market,minutes=HORIZONS[r.step],deadline=Date.parse(b.at)+minutes*60000+Math.max(5,Math.min(60,Math.ceil(minutes*.1)))*60000;
+          return Date.now()<=deadline&&r.k.startsWith(chain+":")&&m?.venue?.startsWith("dex:")&&["DEX Screener","DEX Screener batched market observation"].includes(m.source)&&!(current?.venue===m.venue&&current?.source===m.source&&Date.parse(current.at)>=Date.parse(b.at)+HORIZONS[r.step]*60000);
         }).slice(0,30);
         if(!eligible.length)continue;
         const mints=eligible.map(r=>r.k.slice(chain.length+1)).filter(m=>chain==="solana"?isMint(m):/^0x[0-9a-fA-F]{40}$/.test(m));
@@ -339,16 +365,16 @@ export class Radar {
   }
   alphaOutcomeSummary(){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
-    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper:this.get("adaptive_paper_summary"),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
+    return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",aggregate:aggregateSummary(this.get("aggregate_outcome_v51")),aggregateStatus:this.get("aggregate_status_v51"),holdout:this.get("alpha_holdout")??[],disagreementAudit:this.get("adaptive_disagreement_audit")??[],calibration:this.get("adaptive_shadow_calibration")??[],frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper:this.get("adaptive_paper_summary"),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
   async updateTop10(){
     if(this.rankingRunning||this.settings().paused)return;
-    const last=this.get("top10_snapshot");if(last&&Date.now()-Date.parse(last.at)<60000)return;
+    const last=this.get("top10_snapshot");if(last&&Date.now()-Date.parse(last.at)<this.infra.status().rankingMs)return;
     this.rankingRunning=true;
     try{
       const now=Date.now(),before=this.competitivePrevious();this.ingestCompetitive(this.discoveryRows(),now);this.trimCompetitive(now);
       try{await this.refreshCompetitive(now);}catch{this.put("competitive_refresh_status",{state:"degraded",at:new Date().toISOString(),reason:"Refresh failed; prior observations retained"});}
-      const next=this.top10(),changes=rankingChanges(last,next);
+      const next=this.top10(),changes=rankingChanges(last,next);this.lastComputedRank=next;
       const decisions=decisionEvents(before,next.alphaObservations,next.at);for(const d of decisions)this.recordCompetitiveDecision(d);
       const riskAlerts=[...new Map(decisions.filter(d=>["CRITICAL_RISK","LIQUIDITY_COLLAPSE"].includes(d.code)&&before[d.key]&&before[d.key].lifecycle!=="QUARANTINED"&&Object.keys(before[d.key].ranks??{}).length>0).map(d=>[d.key,d])).values()];
       for(const [k,s] of Object.entries(next.alphaObservations)){
@@ -359,6 +385,8 @@ export class Radar {
       this.put("competitive_snapshot",next.alphaObservations);this.put("competitive_cycle",{at:next.at,previousAt:last?.at??null,policy:V4});
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
+       try{await this.recordAggregate(next);this.put("aggregate_status_v51",{state:"ok",at:new Date().toISOString()});}catch{this.put("aggregate_status_v51",{state:"degraded",at:new Date().toISOString()});}
+       try{this.put("recovery_status_v51",this.recoveryState());}catch{}
        this.put("alpha_snapshot",next.alphaObservations??{});
       this.put("top10_snapshot",{at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))});
       if(liveChanges.entered.length||liveChanges.removed.length||liveChanges.moved.length){const compact=xs=>xs.map(e=>({key:e.key,name:e.name,network:e.network,rank:e.rank,score:e.score,reason:e.reason??null,alpha:e.alpha?Object.fromEntries(Object.entries(e.alpha.scores).map(([k,v])=>[k,v.score])):null}));this.put("top10_live_history",[{at:next.at,entered:compact(liveChanges.entered),removed:compact(liveChanges.removed),moved:liveChanges.moved},...(this.get("top10_live_history")??[])].slice(0,30));}
@@ -374,18 +402,29 @@ export class Radar {
     }finally{this.rankingRunning=false;}
   }
   async alarm(){
+    if(this.alarmRunning)return;
+    this.alarmRunning=true;
     try{
-      const now=Date.now(),paused=this.settings().paused,solDue=!paused&&!this.running&&scanFallback(this.get("status")),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
+      const infra=this.infra.status();
+      if(!this.infra.canResearch())return;
+      const now=Date.now(),paused=this.settings().paused,solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=infra.profile&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
       const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
-      await Promise.allSettled([this.pollCommands(),...(task?[task==="solana"?this.scan():task==="evm"?this.evmScan():task==="event"?this.eventScan():this.profileScan()]:[])]);
-      try{await this.updateTop10();}catch{}
-    }finally{await this.ctx.storage.setAlarm(Date.now()+15000);}
+      // Commands first; scanner and ranking use the same serial write budget.
+      try{await this.pollCommands();}catch(e){if(e instanceof BudgetExhausted)return;}
+      if(task&&this.infra.canResearch())try{await (task==="solana"?this.scan():task==="evm"?this.evmScan():task==="event"?this.eventScan():this.profileScan());}catch(e){if(e instanceof BudgetExhausted)return;}
+      if(this.infra.canResearch())try{await this.updateTop10();}catch{}
+    }catch(e){console.log(JSON.stringify({event:"infra_recovery",type:e?.name??"Error"}));}
+    finally{
+      this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
+      try{await this.scheduleAlarm(this.infra.delay());}
+      catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
+      finally{this.alarmRunning=false;}
+    }
   }
   async tick(){
+    // Cron is only a watchdog; it must not start a second scan or Telegram poll.
     await this.ensureAlarm();
-    await Promise.allSettled([this.pollCommands(),this.scan()]);
-    try{await this.updateTop10();}catch{}
   }
   settings(){const saved=this.get("settings")??{};return {paused:false,alerts:true,...saved,alertMode:alertMode(saved)};}
   async activity(e){
@@ -692,16 +731,17 @@ export class Radar {
         const payload={chat_id:chat,text:((!localized&&language!=="en"?t("englishFallback")+"\n\n":"")+reply).slice(0,3900),reply_markup:localKeyboard(keyboard,language),link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId&&cmd!=="/testalert"){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
         if(replies>=5)break;
       }
-      this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});
+      if(replies||this.get("telegram_status")?.state!=="ok"||Date.now()-Date.parse(this.get("telegram_status")?.finished??"")>=120000)this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",replies,maxReplyDelaySeconds,lastReplyAt:replies?new Date().toISOString():this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:maxReplyDelaySeconds??this.get("telegram_status")?.lastReplyDelaySeconds??null});
     }catch(e){this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration"});}
     finally{this.polling=false;const t=this.get("telegram_status");console.log(JSON.stringify({event:"radar_telegram",release:BUILD_RELEASE,state:t?.state??"unknown",replies:t?.replies??0}));}
   }
   async fetch(request){
     const path=new URL(request.url).pathname;
     if(path==="/tick"&&request.method==="POST"){
-      try{await this.tick();const stored=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;const rank=this.top10();return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),stored,ranking:{policy:rank.policy,evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,registry:rank.registry,countsByChain:rank.countsByChain,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}});}
-      catch(e){this.put("runtime_error",{at:new Date().toISOString(),type:e?.name??"Error"});return json({status:this.get("status")??{state:"error",reason:"Internal tick failed"},telegram:this.get("telegram_status"),runtimeError:this.get("runtime_error")});}
+      try{await this.tick();const cached=this.readSnapshot?.payload,rank=this.lastComputedRank??cached?.top10;return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),infrastructure:this.infra.status(),stored:null,ranking:rank?{policy:rank.policy,evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,registry:rank.registry,countsByChain:rank.countsByChain,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}:null});}
+      catch(e){return json({objectRelease:BUILD_RELEASE,status:this.get("status")??{state:"error",reason:"Watchdog failed"},telegram:this.get("telegram_status"),runtimeError:{type:e?.name??"Error"}});}
     }
+    if(this.readSnapshot&&Date.now()-this.readSnapshot.at<15000)return json(this.readSnapshot.payload);
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
@@ -709,12 +749,12 @@ export class Radar {
     const evmEvents=Object.keys(CHAINS).flatMap(chain=>[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 30",chain)].map(r=>evmDisplay(this.withPublicSocial(JSON.parse(r.payload)))));
     const networkStatus={solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")};
     const stats={solana:discoveryStats(events.filter(e=>e.kind==="create"),"token"),bsc:discoveryStats(evmEvents.filter(e=>e.network==="bsc"),"pool"),ethereum:discoveryStats(evmEvents.filter(e=>e.network==="ethereum"),"pool")};
-    return json({release:BUILD_RELEASE,status,events,evmEvents,discoveryIntelligence:chainCoverage(networkStatus,stats),eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."});
+    const payload={release:BUILD_RELEASE,status,events,evmEvents,infrastructure:this.infra.status(),recovery:this.recoveryState(),discoveryIntelligence:chainCoverage(networkStatus,stats),eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:this.top10(),alphaOutcomes:this.alphaOutcomeSummary(),top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus:{solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth:this.providerHealth(),alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:this.get("telegram_status"),coverage:"PumpPortal or bounded Helius RPC sample; missed launches and unknown risk data are possible. Independent utility research is fail-closed."};this.readSnapshot={at:Date.now(),payload};return json(payload);
   }
 }
 
 export default {
   async fetch(req,env){const p=new URL(req.url).pathname;
     if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/events"||p==="/health")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state");return new Response("Not found",{status:404});},
-  async scheduled(event,env,ctx){const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify(runtimeEvidence(tick,BUILD_RELEASE)));}
+  async scheduled(event,env,ctx){const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };
