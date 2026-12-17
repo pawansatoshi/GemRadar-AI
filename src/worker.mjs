@@ -1,3 +1,4 @@
+import {preferences,allowed,material,digest} from "./notifications.mjs";
 import {plan,policy} from "./core.mjs";
 import {accountConcentration,marketEvidence,signal,alertText} from "./research.mjs";
 import {isMint,curveEvidence,socialEvidence,summary,outcome,creatorShare,nonCurveAccountShare,earlySignal,earlyAlert} from "./intelligence.mjs";
@@ -403,15 +404,18 @@ export class Radar {
        try{await this.recordAggregate(next);this.put("aggregate_status_v51",{state:"ok",at:new Date().toISOString()});}catch{this.put("aggregate_status_v51",{state:"degraded",at:new Date().toISOString()});}
        try{this.put("recovery_status_v51",this.recoveryState());}catch{}
       }
-      if(!changes.entered.length&&!changes.removed.length&&!changes.moved.length&&!riskAlerts.length)return;
-      const history=[changes,...(this.get("top10_history")??[])].slice(0,30);this.put("top10_history",history);
-      if(!this.settings().alerts||this.settings().paused||(!changes.entered.length&&!changes.removed.length&&!riskAlerts.length))return;
-      const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;if(!token||!/^\d+$/.test(chat??""))return;
-      const cutoff=new Date(Date.now()-3600000).toISOString(),kind="top10-change";
-      if([...this.sql.exec("SELECT COUNT(*) AS n FROM alerts WHERE at>=?",cutoff)][0].n>=3)return;
-      const id="ranking:"+next.at;if(!this.sql.exec("INSERT OR IGNORE INTO alerts VALUES(?,?,?,?)",id,kind,next.at,"attempted").rowsWritten)return;
-      let state="unknown";try{const text=["GemRadar AI | Top 10 research update",...changes.entered.map(e=>"+ "+e.name+" ("+e.network+") "+e.score+"/100 | "+decimalPrice(e.priceUsd)+"\n"+e.mint),...changes.removed.map(e=>"− "+e.name+" ("+e.network+"): "+e.reason),...riskAlerts.map(d=>"Critical risk: "+d.key+" — "+d.reason),"Evidence ranking, not a buy signal."].join("\n").slice(0,3900);const res=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:plainReport(text),parse_mode:"HTML",reply_markup:rankingKeyboard("all","verified",next.overall),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});const j=await res.json();state=res.ok&&j.ok===true?"sent":"rejected";}catch{}
-      this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,id,kind);
+      const settings=this.settings(),at=Date.now();
+      const history=this.get("top10_history")??[];
+      if(changes.entered.length||changes.removed.length||changes.moved.length){
+        history.unshift(changes);history.length=Math.min(history.length,30);this.put("top10_history",history);
+      }
+      const lines=material(settings,changes,riskAlerts,at);
+      if(lines.length)await this.sendReport("ranking:"+next.at,"top10-change",["GemRadar AI | Top 10 research update",...lines,"Evidence ranking only"].join("\n"));
+      else if(settings.digest&&allowed(settings,null,"digest",at)&&new Date(at).getUTCHours()>=12){
+        const id="digest:"+next.at.slice(0,10);
+        if(![...this.sql.exec("SELECT 1 FROM alerts WHERE mint=? AND kind=?",id,"digest")].length)
+          await this.sendReport(id,"digest",digest(settings,next,history,this.alphaOutcomeSummary(),this.recoveryState(),at));
+      }
     }finally{this.rankingRunning=false;}
   }
   async alarm(){
@@ -627,8 +631,30 @@ export class Radar {
     }catch(e){this.put("status",{release:BUILD_RELEASE,started,finished:new Date().toISOString(),state:"error",lastSuccessfulScan:this.get("last_successful_scan")??last?.lastSuccessfulScan??(last?.state==="ok"?last.finished:null),source:last?.source??null,reason:e?.message==="Daily research credit budget reached"?e.message:typeof e?.message==="string"&&/^RPC HTTP \d{3}$/.test(e.message)?e.message:"Discovery unavailable; inspect provider status and quotas",mode:"bounded discovery"});}
     finally{this.running=false;const t=this.get("status");console.log(JSON.stringify({event:"radar_scan",release:BUILD_RELEASE,state:t?.state,received:t?.received??null,added:t?.added??null,enriched:t?.enriched??null,source:t?.source??null}));}
   }
+  telegramReady(){return !(this.get("telegram_retry_at")>Date.now());}
+  telegramResult(response,json){
+    if(response.status===429||json?.error_code===429){
+      const seconds=Number(json?.parameters?.retry_after??response.headers?.get("retry-after"));
+      this.put("telegram_retry_at",Date.now()+1000*(Number.isFinite(seconds)&&seconds>0?seconds:60));
+    }
+    return response.ok&&json?.ok===true?"sent":"rejected";
+  }
+  async sendReport(id,kind,text){
+    const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
+    if(!token||!/^\d+$/.test(chat??"")||!this.telegramReady())return;
+    const cutoff=new Date(Date.now()-3600000).toISOString();
+    if([...this.sql.exec("SELECT COUNT(*) AS n FROM alerts WHERE at>=?",cutoff)][0].n>=3)return;
+    if(!this.sql.exec("INSERT OR IGNORE INTO alerts VALUES(?,?,?,?)",id,kind,new Date().toISOString(),"attempted").rowsWritten)return;
+    let state="unknown";
+    try{
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:plainReport(text),parse_mode:"HTML",link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      state=this.telegramResult(r,await r.json());
+    }catch{}
+    this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,id,kind);
+    return state;
+  }
   async notify(e){
-    if(!solAlertGate(e))return false;
+    if(!this.telegramReady()||!allowed(this.settings(),"solana","discovery")||!solAlertGate(e))return false;
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
     if(!token||!/^\d+$/.test(chat??""))return false;
     if([...this.sql.exec("SELECT 1 FROM alerts WHERE mint=? AND kind=?",e.mint,e.signal)].length)return false;
@@ -639,13 +665,13 @@ export class Radar {
     let state="unknown";
     try{
       const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:plainReport(localAlert(e,langOf(this.get("bot_language")))),parse_mode:"HTML",reply_markup:localKeyboard(tokenKeyboard(e),langOf(this.get("bot_language"))),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
-      const j=await r.json();state=r.ok&&j.ok===true?"sent":"rejected";
+      const j=await r.json();state=this.telegramResult(r,j);
     }catch{}
     this.sql.exec("UPDATE alerts SET state=? WHERE mint=? AND kind=?",state,e.mint,e.signal);
     return state==="sent";
   }
   async pollCommands(limited=false){
-    if(this.polling)return;
+    if(this.polling||!this.telegramReady())return;
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
     if(!token||!/^\d+$/.test(chat??""))return;
     this.polling=true;
@@ -653,8 +679,9 @@ export class Radar {
     let replies=0,maxReplyDelaySeconds=null;
     try{
       const api=async(method,body)=>{
+        if(!this.telegramReady())throw Error("Cooldown");
         const r=await fetch("https://api.telegram.org/bot"+token+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(7000)});
-        const j=await r.json();if(!r.ok||j.ok!==true)throw Error("Telegram "+method+" rejected ("+r.status+")");return j.result;
+        const j=await r.json();if(this.telegramResult(r,j)!=="sent")throw Error("Telegram "+method+" rejected ("+r.status+")");return j.result;
       };
       const offset=this.get("telegram_offset")??0;
       const updates=await api("getUpdates",{offset,limit:50,timeout:0,allowed_updates:["message","callback_query"]});
@@ -673,7 +700,7 @@ export class Radar {
         let language=langOf(this.get("bot_language"));const t=k=>tr(language,k);let keyboard=homeKeyboard();let localized=false;
         let lookup=mint=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;};
         let reply,htmlReply=null;
-        if(limited&&["/check","/whales","/refresh","/watch","/unwatch","/settings","/lang"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
+        if(limited&&["/check","/whales","/refresh","/watch","/unwatch","/lang"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
         else if(cmd==="/lang"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma";keyboard=languageKeyboard();}localized=true;}
         else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();localized=true;}
         else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=localCalc(language,r);keyboard=helpKeyboard();localized=true;}
@@ -740,7 +767,7 @@ export class Radar {
         }else if(cmd==="/research"){
           const r=this.get("lab_evaluation");htmlReply=researchReport(r);
         }else if(cmd==="/settings"){
-          const settings=this.settings();const action=args[0];keyboard=settingsKeyboard();
+          const settings=preferences(this.settings(),args);const action=args[0];keyboard=settingsKeyboard();
           if(action==="pause")settings.paused=true;
           else if(action==="resume")settings.paused=false;
           else if(action==="alerts_off")settings.alerts=false;
@@ -748,7 +775,7 @@ export class Radar {
           else if(action==="verified_only"){settings.alertMode="verified-only";settings.policyRevision=2;}
           else if(action==="preliminary_opt_in"){settings.alertMode="qualified-research";settings.policyRevision=2;}
           this.put("settings",settings);
-          reply=t("scanner")+": "+t(settings.paused?"paused":"enabled")+"\n"+t("automatic")+": "+t(settings.alerts?"enabled":"disabled")+"\n"+t("mode")+": "+localMode(language,settings.alertMode);localized=true;
+          reply=t("scanner")+": "+t(settings.paused?"paused":"enabled")+"\n"+t("automatic")+": "+t(settings.alerts?"enabled":"disabled")+"\n"+t("mode")+": "+localMode(language,settings.alertMode)+"\n"+(settings.chains??["solana","bsc","ethereum"]).join(", ")+" · "+(settings.types??["all types"]).join(", ")+"\nUTC quiet "+(settings.quiet?.join("–")??"off")+" · digest "+(settings.digest?"on":"off")+"\n/settings chains solana bsc ethereum\n/settings types risk entry removal movement discovery\n/settings quiet 22 7 | quiet off\n/settings digest on | off";localized=true;
         }
         else continue;
         const payload={chat_id:chat,text:htmlReply?((!localized&&language!=="en"?plainReport(t("englishFallback"))+"\n\n":"")+htmlReply):plainReport((!localized&&language!=="en"?t("englishFallback")+"\n\n":"")+(reply??"No report available.")),parse_mode:"HTML",reply_markup:localKeyboard(keyboard,language),link_preview_options:{is_disabled:true}};if(m.callbackId&&m.messageId&&cmd!=="/testalert"){try{await api("editMessageText",{...payload,message_id:m.messageId});}catch{await api("sendMessage",payload);}}else await api("sendMessage",payload);replies++;if(m.date)maxReplyDelaySeconds=Math.max(maxReplyDelaySeconds??0,Math.max(0,Math.round(Date.now()/1000-m.date)));
