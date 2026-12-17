@@ -8,7 +8,7 @@ export const EVM_EVENT_CONFIG=Object.freeze({
  bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,label:"PancakeSwap V2"}
 });
 // Independent documented public providers. One attempt per chain interval, no immediate retry cascade.
-export const EVENT_PROVIDERS=Object.freeze({bsc:["https://bsc-rpc.publicnode.com","https://bsc.drpc.org"],ethereum:["https://ethereum-rpc.publicnode.com"]});
+export const EVENT_PROVIDERS=Object.freeze({bsc:["https://bsc-rpc.publicnode.com","https://bsc.drpc.org"],ethereum:["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"]});
 export function selectEventProvider(chain,health={},now=Date.now()){
  return (EVENT_PROVIDERS[chain]??[]).filter(url=>(health[url]?.retryAt??0)<=now).sort((a,b)=>(health[a]?.lastAttempt??0)-(health[b]?.lastAttempt??0))[0]??null;
 }
@@ -40,7 +40,7 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
  const cfg=EVM_EVENT_CONFIG[chain],url=provider??cfg?.url;if(!cfg||!EVENT_PROVIDERS[chain]?.includes(url))return {ok:false,reason:"unsupported-chain-or-provider"};
  async function read(method,params){
   const r=await fetcher(url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(6000)});
-  if(!r.ok){const e=new Error("HTTP "+r.status);e.retryAt=now+Math.max(60000,retryDelay(r.status,r.headers.get("Retry-After"),now));throw e;}
+  if(!r.ok){const e=new Error("HTTP "+r.status);e.retryAt=now+Math.max([400,403,404].includes(r.status)?1800000:60000,retryDelay(r.status,r.headers.get("Retry-After"),now));throw e;}
   const j=await r.json();if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error("RPC unavailable");return j.result;
  }
  try{

@@ -1,6 +1,6 @@
 // GemRadar infrastructure budget. A reservation is persisted BEFORE any metered mutation.
 // This guards one Radar object, not the entire Cloudflare account. The provider is authoritative.
-export const INFRA_POLICY = Object.freeze({ researchLimit:30000, totalLimit:40000, lease:256, rowCost:8, cleanupBatch:32, cleanupInterval:300000 });
+export const INFRA_POLICY = Object.freeze({ researchLimit:30000, totalLimit:40000, lease:128, rowCost:8, cleanupBatch:32, cleanupInterval:300000 });
 const KEY="infra_write_lease_v6", DAY=86400000;
 export const utcDay=now=>new Date(now).toISOString().slice(0,10);
 export const nextUtc=now=>Math.floor(now/DAY)*DAY+DAY;
@@ -30,7 +30,7 @@ export class InfraBudget {
    const amount=Math.min(Math.max(this.policy.lease,units-this.remaining+this.policy.rowCost),ceiling-this.reserved);
    if(amount+this.remaining<units+this.policy.rowCost)throw new BudgetExhausted();
    const reserved=this.reserved+amount;
-   // One row plus index headroom for each persistent reservation; never refund persisted leases.
+   // One row plus index headroom for each persistent reservation; only a confirmed idle-boundary checkpoint releases unused in-memory capacity.
    this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved}));
    this.reserved=reserved;this.remaining+=amount-this.policy.rowCost;this.estimatedUnits+=this.policy.rowCost;
   }
@@ -51,7 +51,8 @@ export class InfraBudget {
    rows=this.policy.cleanupBatch;statement="DELETE FROM "+del[1]+" WHERE rowid IN (SELECT rowid FROM "+del[1]+" WHERE ("+del[2]+") LIMIT "+rows+")";
   }else if(!/^\s*(?:INSERT|UPDATE)\b/i.test(query))throw Error("Unclassified mutation; infrastructure budget guard");
   const estimate=rows*this.policy.rowCost;
-  this.take(estimate);
+  const maintenance=this.commandBudget!=null;if(maintenance){if(this.commandBudget<estimate)throw new BudgetExhausted();this.commandBudget-=estimate;}
+  this.take(estimate,maintenance);
   // If SQL throws, reservation remains debited conservatively.
   const cursor=this.raw.exec(statement,...args);
   // These statements have no RETURNING clause; cursor counters are complete.
@@ -62,11 +63,20 @@ export class InfraBudget {
   if(del)this.cleanups.set(query,this.clock());
   return cursor;
  }
+ checkpoint(){
+  this.roll();if(this.overrun||this.remaining<2*this.policy.rowCost)return false;
+  // Only call when all asynchronous work is settled. Charge the checkpoint itself. A crash before the
+  // commit leaves the larger reservation intact; never recover unused capacity after a restart.
+  const reserved=this.reserved-this.remaining+this.policy.rowCost;
+  this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved}));
+  this.reserved=reserved;this.remaining=0;this.estimatedUnits+=this.policy.rowCost;return true;
+ }
+ canCommand(){const s=this.status();return !this.overrun&&s.spentUnits<this.policy.totalLimit-512;}
  alarm(){this.take(this.policy.rowCost,true);this.estimatedUnits+=this.policy.rowCost;}
  status(){
   this.roll();const used=this.reserved-this.remaining;
   return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
  }
  canResearch(){const s=this.status();return !this.overrun&&s.mode!=="recovery-only"&&s.mode!=="paced";}
- delay(){const s=this.status();return s.mode==="recovery-only"||this.overrun?Math.max(1000,nextUtc(this.clock())-this.clock()+1000):s.alarmMs;}
+ delay(){const s=this.status();return s.mode==="recovery-only"||this.overrun?Math.max(1000,Math.min(this.canCommand()?300000:Infinity,nextUtc(this.clock())-this.clock()+1000)):s.alarmMs;}
 }
