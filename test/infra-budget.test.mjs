@@ -63,3 +63,10 @@ test("paced commands can use maintenance headroom but remain separately bounded"
  a.exec("INSERT INTO samples VALUES(?,?)",1,1);assert.throws(()=>a.exec("INSERT INTO samples VALUES(?,?)",2,1),BudgetExhausted);
  a.commandBudget=null;assert.equal(f.sql.exec("SELECT COUNT(*) AS n FROM samples")[0].n,1);
 });
+test("malformed or future ledger never grants a fresh lease",()=>{
+ for(const day of ["bad","2026-12-18","2026-02-31"]){
+  const f=fixture();
+  f.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day,reserved:256}));
+  assert.throws(()=>new InfraBudget(f.sql,{clock:f.clock}).status(),/invalid/);
+ }
+});

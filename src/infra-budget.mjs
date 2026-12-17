@@ -19,6 +19,7 @@ export class InfraBudget {
   const day=utcDay(this.clock());if(day===this.day)return;
   const row=[...this.raw.exec("SELECT v FROM state WHERE k=?",KEY)][0];
   let old;try{old=row?JSON.parse(row.v):null;}catch{throw Error("Infrastructure ledger unreadable");}
+  if(row&&(!/^\d{4}-\d{2}-\d{2}$/.test(old?.day)||old.day>day||!Number.isFinite(Date.parse(old.day))||new Date(old.day).toISOString().slice(0,10)!==old.day))throw Error("Infrastructure ledger invalid");
   if(old?.day===day&&(!Number.isSafeInteger(old.reserved)||old.reserved<0))throw Error("Infrastructure ledger invalid");
   this.day=day;this.reserved=old?.day===day?old.reserved:0;this.remaining=0;this.rowsWritten=0;this.estimatedUnits=0;this.skipped=0;this.cleanups.clear();this.overrun=false;
  }

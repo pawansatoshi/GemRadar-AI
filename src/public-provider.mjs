@@ -15,7 +15,21 @@ export async function publicJSON(url,{fetcher=(input,init)=>globalThis.fetch(inp
  if(res.status>=300&&res.status<400){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"redirect-not-followed",http:res.status,retryAt:now+180000,latencyMs:Date.now()-started};}
  if(!res.ok){const delay=retryDelay(res.status,res.headers.get("retry-after"),now);try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"HTTP "+res.status,http:res.status,retryAt:delay?now+delay:null,latencyMs:Date.now()-started};}
  const type=res.headers.get("content-type")??"";if(!/^(application\/json|application\/[^;]+\+json)(?:;|$)/i.test(type)){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"non-json-response",latencyMs:Date.now()-started};}
- const data=await res.json();if(!validate(data))return {...base,ok:false,state:"degraded",reason:"invalid-schema",latencyMs:Date.now()-started};
+ const reader=res.body?.getReader?.();
+ let data;
+ if(reader){
+  const decoder=new TextDecoder(),chunks=[];
+  let bytes=0;
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   bytes+=value.byteLength;
+   if(bytes>2097152){await reader.cancel();return {...base,ok:false,state:"degraded",reason:"response-too-large",retryAt:now+60000};}
+   chunks.push(decoder.decode(value,{stream:true}));
+  }
+  data=JSON.parse(chunks.join("")+decoder.decode());
+ }else data=await res.json();
+ if(!validate(data))return {...base,ok:false,state:"degraded",reason:"invalid-schema",latencyMs:Date.now()-started};
  return {...base,ok:true,state:"ok",data,latencyMs:Date.now()-started};
  }catch(e){return {...base,ok:false,state:"degraded",reason:errorCode(e),latencyMs:Date.now()-started};}
 }
