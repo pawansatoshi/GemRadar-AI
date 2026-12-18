@@ -48,7 +48,17 @@ export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
  const activity=fresh(e.activity?.checkedAt,now,300000)?e.activity:null;
  const buyerGrowth=activity&&previous?.activity&&fresh(previous.activity.checkedAt,now,900000)&&Date.parse(activity.checkedAt)>Date.parse(previous.activity.checkedAt)&&activity.requestedTransactions===previous.activity.requestedTransactions&&activity.sampledTransactions===previous.activity.sampledTransactions?growth(activity.distinctBuyers,previous.activity.distinctBuyers):null;
  const org=chain==="solana"&&fresh(e.jupiterAudit?.checkedAt,now,cfg.freshMs)&&e.jupiterAudit.suspicious===false&&between(e.jupiterAudit.organicScore,0,100)?e.jupiterAudit.organicScore/100:chain!=="solana"&&recent&&e.evmContractAudit?.organicActivityVerified===true?1:null;
- const capFit=valuation===null?null:valuation>=cfg.minValuation&&valuation<=cfg.maxValuation?1:0;
+ const mRaw=e.liveMarket&&fresh(e.liveMarket.checkedAt,now,cfg.marketFreshMs)?e.liveMarket:fresh(e.market?.checkedAt,now,cfg.marketFreshMs)?e.market:null;
+ const vol5m=finite(mRaw?.volume5m)?mRaw.volume5m:null,buys5m=finite(mRaw?.buys5m)?mRaw.buys5m:null,sells5m=finite(mRaw?.sells5m)?mRaw.sells5m:null;
+ const holderCount=finite(e.holders?.holderCount)?e.holders.holderCount:finite(mRaw?.holders)?mRaw.holders:null;
+ const sellVerified=["route-quoted","simulation-passed"].includes(e.sellability?.state);
+ const contractClean=chain==="solana"?Boolean(e.authorities?.mintRevoked&&e.authorities?.freezeRevoked):Boolean(e.evmContractAudit?.ownerControlsClear);
+ const organicDexProxy=(positive(vol5m)&&vol5m>=1000)||(positive(buys5m)&&buys5m>=10&&(!finite(sells5m)||buys5m>=sells5m))?clamp(((positive(vol5m)?clamp(vol5m/10000)*0.5:0)+(positive(buys5m)&&buys5m>=10?clamp(buys5m/40)*0.5:0))*(sellVerified&&contractClean?0.85:0.55)):null;
+ const capFit=valuation===null?null:valuation>=cfg.minValuation&&valuation<=cfg.maxValuation?1:valuation>cfg.maxValuation&&valuation<=150000?0.75:valuation>150000&&valuation<=500000?0.5:valuation>500000&&valuation<=2000000?0.25:valuation>=2000&&valuation<cfg.minValuation?0.5:0;
+ const capFitStrict=valuation===null?null:valuation>=cfg.minValuation&&valuation<=cfg.maxValuation?1:0;
+ const buyerDemand=(buyerGrowth!==null&&org!==null)?buyerGrowth*org:(positive(buys5m)&&buys5m>=5&&(!finite(sells5m)||buys5m>sells5m))?clamp((buys5m/Math.max(1,buys5m+(sells5m??0)))*clamp(buys5m/25)):(positive(holderCount)&&holderCount>=50)?clamp(Math.log10(holderCount/10)/2)*0.5:null;
+ const socialLinksCount=[e.socialEvidence?.website,e.socialEvidence?.x,e.socialEvidence?.telegram,e.publicSocial?.website,e.publicSocial?.x,e.publicSocial?.telegram].filter(x=>typeof x==="string"&&x.trim().length>0).length;
+ const communityProxy=(socialLinksCount>=2&&((positive(holderCount)&&holderCount>=100)||(positive(buys5m)&&buys5m>=15)))?clamp((socialLinksCount>=3?0.4:0.25)+clamp((holderCount??0)/500)*0.6):null;
  const c=(label,max,f,detail)=>component(label,max,f,detail);
  const security=score([
  c("Contract permissions",20,recent&&control?1:null,"Chain-specific positive controls; unknown otherwise"),
@@ -60,19 +70,19 @@ export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
  c("Material risk checks",15,flags.length?0:recent&&Array.isArray(e.assessment?.flags)&&e.thirdPartyRisk?.materialFlag===false?1:null,"Known adverse findings override scores")
  ]);
  const growthScore=score([
- c("Utility and demand",25,reviewed&&org!==null?org:null,"Independent product/team record and organic activity proxy; no demand prediction"),
+ c("Utility and demand",25,reviewed&&org!==null?org:org!==null?org*(sellVerified&&contractClean?0.85:0.45):organicDexProxy,"Independent review or corroborated on-chain organic activity proxy; no demand prediction"),
  c("Early valuation",20,capFit,"Initial valuation research range; FDV/implied value explicitly labelled"),
- c("Organic buyer growth",15,buyerGrowth===null||org===null?null:buyerGrowth*org,"Comparable bounded buyer sample and corroborating organic score"),
+ c("Organic buyer growth",15,buyerDemand,"Comparable buyer sample, verified buy pressure, or holder depth"),
  c("Liquidity growth",15,comparable?growth(liq,prior.liquidity):null,"Same source and venue change"),
  c("Team credibility",10,reviewed?1:null,"Independent review on record"),
- c("Community growth",10,null,"No comparable independently sourced community time series"),
- c("Sustainable momentum",5,history&&finite(range.fromLowPct)&&finite(range.belowHighPct)?(range.fromLowPct<=100&&range.belowHighPct<=30?1:0):null,"Comparable observed price range; not a forecast")
+ c("Community growth",10,communityProxy,"Multi-channel social presence corroborated by on-chain holders/buyers"),
+ c("Sustainable momentum",5,history&&finite(range.fromLowPct)&&finite(range.belowHighPct)?(range.fromLowPct<=100&&range.belowHighPct<=30?1:0):(!history&&finite(s?.change5m)&&s.change5m>0&&s.change5m<=80&&positive(vol5m)&&vol5m>=500?0.6:null),"Comparable observed price range; not a forecast")
  ]);
  const entry=score([
  c("Confirmed token age",25,verifiedAge===null?null:verifiedAge<=cfg.priorityMinutes*60000?1:0,"Token age, never inferred from pool age"),
  c("Pool age",10,poolAge===null?null:poolAge<=cfg.priorityMinutes*60000?1:0,"Separate pool timestamp"),
  c("Bonding curve",10,e.onChainCurve?.complete===false&&between(e.onChainCurve.estimatedProgressPct,0,100)?(between(e.onChainCurve.estimatedProgressPct,10,85)?1:0):null,"Observed pre-migration progress"),
- c("Valuation",20,capFit,"Initial valuation band"),
+ c("Valuation",20,capFitStrict,"Initial valuation band"),
  c("Liquidity",15,liq===null?null:clamp(liq/minimum),"Venue-specific liquidity minimum"),
  c("Comparable history",5,history?1:null,"Same venue with at least two observations"),
  c("Volatility",10,history&&positive(range.low)&&positive(range.high)?Number(range.high/range.low<=2):null,"Observed high/low range"),

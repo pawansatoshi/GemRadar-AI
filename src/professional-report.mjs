@@ -19,10 +19,11 @@ function bounded(blocks,footer=""){
 export function cohortSummary(rank,view="all"){
  const rows=(rank?.allCandidates??[]).filter(e=>view==="all"||e.network===view),watch=rank?.config?.watch??{growth:30,entry:30,confidence:40};
  const reasons=Object.fromEntries(Object.entries(watch).map(([k,v])=>[k,{below:rows.filter(e=>Number.isFinite(e.alpha?.scores?.[k]?.score)&&e.alpha.scores[k].score<v).length,minimum:v}]));
- const candidates=rows.filter(e=>!e.qualified&&!e.liveLead&&e.lifecycle!=="QUARANTINED").sort((a,b)=>Date.parse(b.lastSeen??b.firstObserved??"")-Date.parse(a.lastSeen??a.firstObserved??""));
+ const hasId=e=>Boolean((e.name&&!/^Unnamed/i.test(e.name))||(e.symbol&&e.symbol.trim()))&&!e.isPoolContract;
+ const candidates=rows.filter(e=>!e.qualified&&!e.liveLead&&e.lifecycle!=="QUARANTINED"&&!e.isPoolContract).sort((a,b)=>Number(hasId(b))-Number(hasId(a))||Date.parse(b.lastSeen??b.firstObserved??"")-Date.parse(a.lastSeen??a.firstObserved??""));
  const groups=rank.intelligence?.coverage;
  const freshMarket=groups?(view==="all"?Object.values(groups).reduce((n,c)=>n+c.fresh,0):groups[view]?.fresh??0):rows.filter(e=>!!e.alpha?.market).length;
- return {tracked:rows.length,freshMarket,marketMissing:rows.length-freshMarket,live:rows.filter(e=>rank.views?e.qualified:e.liveLead).length,verified:rows.filter(e=>e.qualified).length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
+ return {tracked:rows.length,freshMarket,marketMissing:rows.length-freshMarket,live:rows.filter(e=>rank.views?e.qualified:e.liveLead).length,verified:rows.filter(e=>e.qualified).length,watchlistEligible:rows.filter(e=>e.lifecycle==="WATCHLIST_ELIGIBLE").length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
 }
 // Match the dashboard's combined Top 10 without modifying persistent rankings.
 export function combinedTop10(rank,view="all"){
@@ -34,7 +35,8 @@ export function combinedTop10(rank,view="all"){
 }
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
  const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
- const blocks=[title("V9 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
+ const idStat=rank.registry?.identityResolution;
+ const blocks=[title("V9 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))+(s.watchlistEligible?" · "+field("Watchlist",num(s.watchlistEligible)):"")+(idStat?"\n"+field("Identities",num(idStat.resolved)+"/"+num(idStat.total)+" ("+idStat.pct+"%"+(idStat.poolMismatch?", "+idStat.poolMismatch+" pool-mismatch":"")+")"):"")];
  const coverage=Object.entries(rank.intelligence?.coverage??{}).filter(([c])=>view==="all"||view===c);
  if(coverage.length)blocks.push(bold("VENUE COVERAGE")+"\n"+coverage.map(([c,x])=>field(LABELS[c],x.fresh+"/"+x.tracked+" fresh"+(x.provisional?" · "+x.provisional+" provisional":""))).join("\n"));
  if(rows.length){
@@ -46,7 +48,10 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
   }
  }else{
   blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc("No token is being promoted without the required evidence."));
-  if(rank.intelligence?.reviewCount===0)blocks.push(esc("Independent project reviews are unavailable. Strict ranking requires one. No verified KOL evidence."));
+  if(rank.intelligence?.reviewCount===0){
+   if((rank.intelligence?.automatedReviewCount??0)>0)blocks.push(field("Project reviews","Manual X-badge: 0 · Automated multi-provider audits active ("+num(rank.intelligence.automatedReviewCount)+") · Strict ranking requires manual review; no verified KOL evidence."));
+   else blocks.push(esc("Independent project reviews are unavailable. Strict ranking requires one. No verified KOL evidence."));
+  }
   const lines=[field("Fresh market missing",num(s.marketMissing)+" / "+num(s.tracked)),...Object.entries(s.thresholds??{}).map(([k,v])=>field(k[0].toUpperCase()+k.slice(1)+" below "+v.minimum,num(v.below))),field("Risk excluded",num(s.quarantined))];
   blocks.push(bold("WHY THIS VIEW IS EMPTY")+"\n"+lines.join("\n")+"\n"+esc("Reasons overlap; counts are not additive."));
   if(s.recent?.length){blocks.push(bold("RECENT RESEARCH · NOT PICKS")+"\n"+s.recent.map(e=>bold(clip(e.name,55))+" · "+esc(LABELS[e.chain]??e.chain)+"\n"+esc(STATES[e.state]??"Unverified")+" · "+field("Price",usd(e.priceUsd))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")).join("\n\n"));}

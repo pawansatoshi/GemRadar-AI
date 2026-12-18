@@ -477,10 +477,11 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
       <div class="toolbar" id="filter-toolbar">
         <label for="filter">Show</label>
         <select id="filter">
-          <option value="all">All observations</option>
+          <option value="all">Resolved identities</option>
           <option value="priced">Price available</option>
           <option value="fresh">Fresh research</option>
           <option value="qualified">Qualified momentum</option>
+          <option value="diagnostic">Diagnostic queue (unresolved/pool)</option>
         </select>
         <label for="sort">Sort</label>
         <select id="sort">
@@ -1244,13 +1245,14 @@ function top10Screen(list){
   head.append(node("small","Last evaluated: "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
   list.append(head);
   if(rankView==="live"&&r&&(r.summary||r.registry&&r.registry.stageTelemetry)){
-    const st=r.registry&&r.registry.stageTelemetry;
+    const st=r.registry&&r.registry.stageTelemetry,idRes=r.registry&&r.registry.identityResolution;
     const chItems=[];
     if(st){
       chItems.push({label:"Discovered",value:st.discovered||0,max:Math.max(1,st.discovered||1),display:String(st.discovered||0)});
+      chItems.push({label:"Identities",value:st.identitiesResolved||(idRes&&idRes.resolved)||0,max:Math.max(1,st.discovered||1),display:String(st.identitiesResolved||(idRes&&idRes.resolved)||0),color:"var(--accent)"});
       chItems.push({label:"Market Fetched",value:st.marketFetched||0,max:Math.max(1,st.discovered||1),display:String(st.marketFetched||0),color:"var(--positive)"});
       chItems.push({label:"Security Checked",value:st.securityChecked||0,max:Math.max(1,st.discovered||1),display:String(st.securityChecked||0),color:"var(--info)"});
-      chItems.push({label:"Deep Started",value:st.deepStarted||0,max:Math.max(1,st.discovered||1),display:String(st.deepStarted||0),color:"var(--warning)"});
+      chItems.push({label:"Auto Audited",value:st.automatedAudited||0,max:Math.max(1,st.discovered||1),display:String(st.automatedAudited||0),color:"var(--warning)"});
     }else if(r.summary){
       for(const ch of ["solana","bsc","ethereum"]){
         const x=r.summary[ch];if(!x)continue;
@@ -1364,9 +1366,10 @@ function top10Screen(list){
     title.append(node("h2",rankView==="lab"?"Research Lab":"System Health"),node("small",rankView==="lab"?"Prospective outcomes, calibrated predictions and delayed paper research.":"Current chain coverage, provider adapters and coordinated telemetry."));
     list.append(title);
     if(rankView==="health"){
-      const af=data&&data.activeFreshness,tgLat=data&&data.telegram&&data.telegram.latency,bd=data&&data.infrastructure&&data.infrastructure.budgetBreakdown;
+      const af=data&&data.activeFreshness,idRes=(data&&data.identityResolution)||(data&&data.top10&&data.top10.registry&&data.top10.registry.identityResolution),tgLat=data&&data.telegram&&data.telegram.latency,bd=data&&data.infrastructure&&data.infrastructure.budgetBreakdown;
       const hItems=[];
       if(af)hItems.push({label:"Active Freshness",value:af.pct||0,max:100,display:(af.fresh||0)+"/"+(af.total||0)+" ("+(af.pct||0)+"%)",color:"var(--positive)"});
+      if(idRes)hItems.push({label:"Identity Engine",value:idRes.pct||0,max:100,display:(idRes.resolved||0)+"/"+(idRes.total||0)+" ("+(idRes.pct||0)+"%)",color:"var(--accent)"});
       if(bd)hItems.push({label:"30k Budget Used",value:bd.researchSpent||0,max:bd.researchLimit||30000,display:(bd.researchSpent||0)+"/"+(bd.researchLimit||30000)});
       if(tgLat)hItems.push({label:"TG Reply p50",value:tgLat.p50Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p50Ms!=null?tgLat.p50Ms+"ms":"—"),color:"var(--info)"},{label:"TG Reply p95",value:tgLat.p95Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p95Ms!=null?tgLat.p95Ms+"ms":"—"),color:"var(--warning)"});
       if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · 2k strict reserve preserved"}));
@@ -1544,6 +1547,9 @@ function render(){
   if(tab==="Alerts"){const alerts=data.alerts||[];if(!alerts.length)list.append(note("No alert attempts recorded."));for(const x of alerts){const a=node("article");a.append(node("h3",x.state),node("p",x.kind),node("p",x.mint,"mint"),node("small",date(x.at)));list.append(a);}renderDossier();return;}
   let chosen=tab==="Gems"?gems:tab==="Momentum"?rows.filter(e=>fresh(e)&&e.signal):tab==="Migration"?rows.filter(e=>e.kind==="migration"):tab==="Utility"?rows.filter(e=>(e.socialEvidence&&e.socialEvidence.website)||(e.socialEvidence&&e.socialEvidence.x)):tab==="Watchlist"?watch.filter(m=>evm?m.startsWith(network+":"):(valid(m)&&!m.startsWith("0x"))||m.startsWith("solana:")).map(m=>{const rawMint=m.includes(":")?m.split(":")[1]:m;return rows.find(e=>e.mint===rawMint)||{mint:rawMint,network:evm?network:undefined,name:"Not in recent feed",riskLabel:"Unknown"};}):tab==="Security"?rows:rows.filter(e=>e.kind==="create"||e.kind==="new-pool");
   const filter=$("filter").value,sort=$("sort").value;
+  const isResolvedRow=e=>Boolean((e.name&&!/^(?:unknown|unnamed|null|undefined)$/i.test(String(e.name).trim()))||(e.symbol&&String(e.symbol).trim()))&&!e.isPoolContract;
+  if(filter==="diagnostic"){chosen=chosen.filter(e=>!isResolvedRow(e));}
+  else if(tab==="New"&&filter==="all"){const clean=chosen.filter(isResolvedRow);if(clean.length)chosen=clean;}
   if(filter==="priced")chosen=chosen.filter(e=>num(e.displayPrice&&e.displayPrice.usd)||num(e.market&&e.market.priceUsd)||num(e.curveValue&&e.curveValue.priceUsd));
   if(filter==="fresh")chosen=chosen.filter(fresh);
   if(filter==="qualified")chosen=chosen.filter(e=>fresh(e)&&e.candidate);

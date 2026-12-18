@@ -270,13 +270,14 @@ export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
   const priceUsd = posNum(m.price ?? raw.price ?? raw.priceUsd);
   const liquidityUsd = finNum(m.liquidity ?? raw.liquidity ?? raw.liquidityUsd ?? raw.tvl);
   if (priceUsd === null) return null;
-  const firstPair = Array.isArray(m.pairs) ? m.pairs[0] : null;
+  const firstPair = Array.isArray(m.pairs) ? m.pairs[0] : Array.isArray(raw.pairs) ? raw.pairs[0] : null;
+  const rawPair = firstPair?.pair_address ?? firstPair?.pairAddress ?? firstPair?.address ?? raw.pair_address ?? raw.pairAddress ?? m.pair_address ?? m.pairAddress ?? null;
   const socialLinks = [raw.website, raw.twitter, raw.telegram, raw.discord].filter((u) => typeof u === "string" && u.trim());
   return {
     network: chain,
     mint: chain === "solana" ? contract : contract.toLowerCase(),
-    name: typeof raw.name === "string" ? raw.name.slice(0, 80) : null,
-    symbol: typeof raw.symbol === "string" ? raw.symbol.slice(0, 24) : null,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
+    symbol: typeof raw.symbol === "string" && raw.symbol.trim() ? raw.symbol.trim().slice(0, 24) : null,
     top10HolderPct: finNum(raw.top10_holder_percent),
     insiderPct: finNum(raw.insider_holder_percent),
     sniperPct: finNum(raw.sniper_holder_percent),
@@ -286,12 +287,14 @@ export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
       liquidityUsd: liquidityUsd !== null && liquidityUsd >= 0 ? liquidityUsd : null,
       marketCap: posNum(m.market_cap ?? raw.marketCap ?? raw.market_cap),
       fdv: posNum(m.fdv ?? raw.fdv),
-      volume5m: finNum(m.volume_usd_5m ?? raw.volume5m),
+      volume5m: finNum(m.volume_usd_5m ?? m.volume_5m ?? raw.volume_5m ?? raw.volume5m),
       volume24h: finNum(m.volume_usd_24h ?? raw.volume24h ?? raw.turnover24h),
+      buys5m: finNum(m.txs_5m?.buys ?? raw.txs_5m?.buys ?? m.buys_5m ?? raw.buys5m),
+      sells5m: finNum(m.txs_5m?.sells ?? raw.txs_5m?.sells ?? m.sells_5m ?? raw.sells5m),
       change5m: finNum(m.change_5m ?? raw.change5m),
       change24h: finNum(m.change_24h ?? raw.change24h),
       holders: Number.isInteger(raw.holders) ? raw.holders : finNum(raw.holders),
-      pairAddress: typeof (firstPair?.pair_address ?? raw.pairAddress) === "string" ? (firstPair?.pair_address ?? raw.pairAddress) : `bitget:${chain}:${contract.toLowerCase()}`,
+      pairAddress: typeof rawPair === "string" && rawPair.trim() ? (chain === "solana" ? rawPair.trim() : rawPair.trim().toLowerCase()) : `bitget:${chain}:${contract.toLowerCase()}`,
       checkedAt: new Date(now).toISOString(),
       source: "Bitget Web3 authenticated market feed",
       ...(socialLinks.length ? { socialClaims: { websites: raw.website ? [{ url: raw.website }] : [], socials: [raw.twitter && { type: "twitter", url: raw.twitter }, raw.telegram && { type: "telegram", url: raw.telegram }, raw.discord && { type: "discord", url: raw.discord }].filter(Boolean) } } : {}),
@@ -312,6 +315,42 @@ export async function bitgetBatchBaseInfo(chain, contracts = [], env = {}, opts 
   const stamp = Date.parse(res.at) || opts.now || Date.now();
   const items = rawList.map((item) => normalizeBitgetMarketItem(item, chain, stamp)).filter(Boolean);
   return { ...res, items };
+}
+
+const BITGET_TO_RADAR_CHAIN = Object.freeze({ sol: "solana", bnb: "bsc", eth: "ethereum" });
+
+export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
+  const seen = new Set();
+  const list = [];
+  const requestedKeys = [];
+  for (const row of entries) {
+    const net = row?.chain ?? row?.network ?? "solana";
+    const bgwChain = BITGET_CHAINS[net];
+    const contract = typeof row?.mint === "string" ? (net === "solana" ? row.mint.trim() : row.mint.trim().toLowerCase()) : "";
+    if (!bgwChain || !contract) continue;
+    const key = `${bgwChain}:${contract}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ chain: bgwChain, contract });
+    requestedKeys.push(`${net}:${contract}`);
+    if (list.length >= 100) break;
+  }
+  if (!list.length) return { ok: false, state: "empty", reason: "No contracts provided", items: [], requestedKeys: [] };
+  const res = list.length === 1
+    ? await bitgetRequest("/bgw-pro/market/v3/coin/getBaseInfo", list[0], env, opts)
+    : await bitgetRequest("/bgw-pro/market/v3/coin/batchGetBaseInfo", { list }, env, opts);
+  if (!res.ok) return { ...res, items: [], requestedKeys };
+  const rawList = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.list) ? res.data.list : res.data && typeof res.data === "object" ? [res.data] : [];
+  const stamp = Date.parse(res.at) || opts.now || Date.now();
+  const items = [];
+  for (const item of rawList) {
+    const chainTag = String(item?.chain ?? "").toLowerCase();
+    const radarChain = BITGET_TO_RADAR_CHAIN[chainTag] ?? (list.length === 1 ? BITGET_TO_RADAR_CHAIN[list[0].chain] : null);
+    if (!radarChain) continue;
+    const normalized = normalizeBitgetMarketItem(item, radarChain, stamp);
+    if (normalized) items.push(normalized);
+  }
+  return { ...res, items, requestedKeys };
 }
 
 export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) {
