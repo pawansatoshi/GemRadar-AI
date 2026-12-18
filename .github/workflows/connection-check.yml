@@ -28,7 +28,7 @@ jobs:
         run: |
           node --input-type=module - <<'EOF'
           import assert from "node:assert/strict";
-          import { heliusRpc, alchemyRpc, alchemyTokenMetadata, bitgetBatchBaseInfo, bitgetTokenSecurity, goplusTokenSecurity } from "./src/provider-adapters.mjs";
+          import { heliusRpc, alchemyRpc, alchemyTokenMetadata, bitgetBatchBaseInfo, bitgetTokenSecurity, goplusAccessToken, goplusTokenSecurity } from "./src/provider-adapters.mjs";
 
           const required = [
             "HELIUS_API_KEY",
@@ -116,14 +116,38 @@ jobs:
 
           // 4. GoPlus SHA-1 OAuth2 + EVM (ETH/BSC) & Solana Token Security
           try {
-            const gpEth = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", env);
+            const gpToken = await goplusAccessToken(env);
+            console.log("GoPlus OAuth2 /api/v1/token diagnostics:", JSON.stringify({
+              ok: gpToken.ok,
+              state: gpToken.state,
+              reason: gpToken.reason ?? null,
+              authDiagnostics: gpToken.authDiagnostics ?? null,
+            }));
+            assert.equal(gpToken.ok, true, "Token endpoint: " + (gpToken.reason || gpToken.state));
+            const initialCache = { token: gpToken.token, expiresAt: gpToken.expiresAt };
+            const gpEth = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", env, {
+              tokenCache: initialCache,
+              probeAuthFormats: true,
+            });
+            console.log("GoPlus Ethereum diagnostics:", JSON.stringify({
+              ok: gpEth.ok,
+              state: gpEth.state,
+              reason: gpEth.reason ?? null,
+              authDiagnostics: gpEth.authDiagnostics ?? null,
+            }));
             assert.equal(gpEth.ok, true, "Ethereum: " + (gpEth.reason || gpEth.state));
-            const gpBsc = await goplusTokenSecurity("bsc", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", env, { tokenCache: gpEth.tokenCache });
+            const gpBsc = await goplusTokenSecurity("bsc", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", env, {
+              tokenCache: gpEth.tokenCache,
+              probeAuthFormats: true,
+            });
             assert.equal(gpBsc.ok, true, "BSC: " + (gpBsc.reason || gpBsc.state));
-            const gpSol = await goplusTokenSecurity("solana", "So11111111111111111111111111111111111111112", env, { tokenCache: gpBsc.tokenCache ?? gpEth.tokenCache });
+            const gpSol = await goplusTokenSecurity("solana", "So11111111111111111111111111111111111111112", env, {
+              tokenCache: gpBsc.tokenCache ?? gpEth.tokenCache,
+              probeAuthFormats: true,
+            });
             assert.equal(gpSol.ok, true, "Solana: " + (gpSol.reason || gpSol.state));
-            results.goplus = "PASS";
-            console.log("PASS GoPlus OAuth2 token + Ethereum/BSC/Solana security audit");
+            results.goplus = "PASS (" + (gpEth.authDiagnostics?.headerMode || "ok") + ")";
+            console.log("PASS GoPlus OAuth2 token + Ethereum/BSC/Solana security audit (mode=" + (gpEth.authDiagnostics?.headerMode || "ok") + ")");
           } catch (e) {
             results.goplus = "FAIL (" + (e?.message || "error") + ")";
             coreFailures.push("GoPlus: " + (e?.message || "failed"));

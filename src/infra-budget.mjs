@@ -25,7 +25,7 @@ export function coveragePace(remainingMs,units,discovery,venue){
  return {stride,delayMs:Math.min(remainingMs,Math.ceil(Math.max(125000,remainingMs*average/capacity)))};
 }
 export class InfraBudget {
- constructor(sql,{clock=Date.now,policy=INFRA_POLICY}={}){this.raw=sql;this.clock=clock;this.policy=policy;this.day=null;this.remaining=0;this.reserved=0;this.rowsWritten=0;this.estimatedUnits=0;this.skipped=0;this.cleanups=new Map();this.overrun=false;}
+ constructor(sql,{clock=Date.now,policy=INFRA_POLICY}={}){this.raw=sql;this.clock=clock;this.policy=policy;this.day=null;this.remaining=0;this.reserved=0;this.rowsWritten=0;this.dayRowsWritten=0;this.dayRowsRead=0;this.estimatedUnits=0;this.skipped=0;this.cleanups=new Map();this.overrun=false;}
  roll(){
   const day=utcDay(this.clock());if(day===this.day)return;
   const row=[...this.raw.exec("SELECT v FROM state WHERE k=?",KEY)][0];
@@ -35,7 +35,7 @@ export class InfraBudget {
   this.cost=old?.day===day&&Number.isFinite(old.cost)?Math.max(32,Math.min(old.cost,512)):112;
   this.lastCheckpoint=old?.day===day?old.lastCheckpoint??null:null;
   this.venueCost=old?.day===day&&Number.isFinite(old.venueCost)?Math.max(32,Math.min(old.venueCost,512)):34;
-  this.day=day;this.reserved=old?.day===day?old.reserved:0;this.remaining=0;this.rowsWritten=0;this.estimatedUnits=0;this.skipped=0;this.cleanups.clear();this.overrun=false;
+  this.day=day;this.reserved=old?.day===day?old.reserved:0;this.remaining=0;this.rowsWritten=0;this.dayRowsWritten=old?.day===day&&Number.isSafeInteger(old.dayRowsWritten)&&old.dayRowsWritten>=0?old.dayRowsWritten:0;this.dayRowsRead=old?.day===day&&Number.isSafeInteger(old.dayRowsRead)&&old.dayRowsRead>=0?old.dayRowsRead:0;this.estimatedUnits=0;this.skipped=0;this.cleanups.clear();this.overrun=false;
  }
  take(units,maintenance=false){
   this.roll();const ceiling=maintenance?this.policy.totalLimit:this.coverageLeft!=null?this.coverageCeiling():this.policy.researchLimit;
@@ -46,7 +46,7 @@ export class InfraBudget {
    if(amount+this.remaining<units+this.policy.rowCost)throw new BudgetExhausted();
    const reserved=this.reserved+amount;
    // One row plus index headroom for each persistent reservation; only a confirmed idle-boundary checkpoint releases unused in-memory capacity.
-   this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint}));
+   this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRowsRead:this.dayRowsRead}));
    this.reserved=reserved;this.remaining+=amount-this.policy.rowCost;this.estimatedUnits+=this.policy.rowCost;
   }
   this.remaining-=units;
@@ -61,7 +61,7 @@ export class InfraBudget {
    const cursor=this.raw.exec(query,...args);
    // Materialize once, so SQLite has finished counting reads.
    const rows=[...cursor];
-   if(Number.isSafeInteger(cursor.rowsRead))this.rowsRead=(this.rowsRead??0)+cursor.rowsRead;
+   if(Number.isSafeInteger(cursor.rowsRead)){this.rowsRead=(this.rowsRead??0)+cursor.rowsRead;this.dayRowsRead+=cursor.rowsRead;}
    return rows;
   }
   let statement=query,rows=1;
@@ -83,7 +83,7 @@ export class InfraBudget {
   // These statements have no RETURNING clause; cursor counters are complete.
   const written=cursor.rowsWritten;
   const actual=Number.isSafeInteger(written)&&written>=0?Math.min(Number.MAX_SAFE_INTEGER,2*written):estimate;
-  if(Number.isSafeInteger(written)&&written>=0)this.rowsWritten+=written;
+  if(Number.isSafeInteger(written)&&written>=0){this.rowsWritten+=written;this.dayRowsWritten+=written;}
   this.settle(estimate,actual);
   if(del)this.cleanups.set(query,this.clock());
   return cursor;
@@ -100,7 +100,7 @@ export class InfraBudget {
     sqlReads:this.rowsRead==null?null:this.rowsRead-(start.reportedSqlReadsThisInstance??0),
     sqlRowsWritten:this.rowsWritten-start.reportedSqlRowsThisInstance};
   }
-  this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint}));
+  this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRowsRead:this.dayRowsRead}));
   this.reserved=reserved;this.remaining=0;this.estimatedUnits+=this.policy.rowCost;return true;
  }
  // Optional research still stops at 30k. Minimum feed maintenance and
@@ -130,7 +130,7 @@ export class InfraBudget {
   const researchRemaining=Math.max(0,this.policy.researchLimit-used);
   const maintenanceReserve=Math.max(0,this.policy.totalLimit-this.policy.researchLimit);
   const commandAlertHeadroom=Math.max(0,this.policy.totalLimit-used);
-  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),budgetBreakdown:{researchLimit:this.policy.researchLimit,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
+  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),budgetBreakdown:{researchLimit:this.policy.researchLimit,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,daySqlReads:this.dayRowsRead,daySqlRowsWritten:this.dayRowsWritten,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
  }
  canResearch(){const s=this.status();return !this.overrun&&s.mode!=="recovery-only"&&s.mode!=="paced";}
  delay(){

@@ -520,7 +520,39 @@ export function normalizeGoPlusSecurity(raw, chain, address, now = Date.now()) {
   };
 }
 
-export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, tokenCache = null, timeout = 9000 } = {}) {
+function buildGoPlusAuthHeaders(token, preferredMode = null) {
+  const trimmed = String(token ?? "").trim();
+  const hasBearer = /^Bearer\s+/i.test(trimmed);
+  const raw = trimmed.replace(/^Bearer\s+/i, "").trim();
+  const bearer = "Bearer " + raw;
+  const order = preferredMode === "bearer"
+    ? [
+        { mode: "bearer", value: bearer },
+        { mode: "raw", value: raw },
+      ]
+    : preferredMode === "raw"
+      ? [
+          { mode: "raw", value: raw },
+          { mode: "bearer", value: bearer },
+        ]
+      : hasBearer
+        ? [
+            { mode: "raw", value: raw },
+            { mode: "bearer", value: bearer },
+          ]
+        : [
+            { mode: "raw", value: raw },
+            { mode: "bearer", value: bearer },
+          ];
+  const seen = new Set();
+  return order.filter((item) => {
+    if (!item.value || seen.has(item.value)) return false;
+    seen.add(item.value);
+    return true;
+  });
+}
+
+export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, tokenCache = null, timeout = 9000, probeAuthFormats = false } = {}) {
   if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), normalized: null, tokenCache };
   const evmId = GOPLUS_EVM_CHAINS[chain];
   if (!evmId && chain !== "solana") return { ok: false, state: "unsupported-chain", reason: "Unsupported GoPlus chain", at: new Date(now).toISOString(), normalized: null, tokenCache };
@@ -529,70 +561,133 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
   }
   let auth = await goplusAccessToken(env, { fetcher, now, cached: tokenCache, timeout });
   if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
-  let nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+  let nextCache = { token: auth.token, expiresAt: auth.expiresAt, headerMode: auth.headerMode ?? tokenCache?.headerMode ?? null };
   const target = chain === "solana" ? address : String(address).toLowerCase();
   const url = chain === "solana"
     ? `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${encodeURIComponent(target)}`
     : `https://api.gopluslabs.io/api/v1/token_security/${evmId}?contract_addresses=${encodeURIComponent(target)}`;
   const started = Date.now();
   const base = { at: new Date(now).toISOString(), source: "GoPlus Security API", tokenCache: nextCache };
-  // Official @goplus/sdk-node sends raw access_token in Authorization header (never "Bearer <token>").
-  const rawToken = (tok) => String(tok ?? "").replace(/^Bearer\s+/i, "").trim();
   const isGoPlusAuthCode = (code) => code === 401 || code === 4011 || code === 4012 || code === 4022;
-  try {
-    let res = await fetcher(url, {
+  const triedModes = [];
+  const callWithHeader = async (headerValue, mode) => {
+    triedModes.push(mode);
+    const res = await fetcher(url, {
       method: "GET",
       redirect: "manual",
-      headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
+      headers: { Authorization: headerValue, Accept: "application/json", "User-Agent": USER_AGENT },
       signal: AbortSignal.timeout(timeout),
     });
-    if ((res.status === 401 || res.status === 403) && auth.state === "cached") {
-      try { await res.body?.cancel(); } catch {}
-      auth = await goplusAccessToken(env, { fetcher, now, cached: null, timeout });
-      if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
-      nextCache = { token: auth.token, expiresAt: auth.expiresAt };
-      base.tokenCache = nextCache;
-      res = await fetcher(url, {
-        method: "GET",
-        redirect: "manual",
-        headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(timeout),
-      });
-    }
     if (!res.ok) {
-      try { await res.body?.cancel(); } catch {}
-      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
-      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
+      let errPayload = null;
+      try { errPayload = await boundedJSON(res); } catch { try { await res.body?.cancel(); } catch {} }
+      return { resOk: false, http: res.status, retryAfter: res.headers?.get?.("retry-after"), payload: errPayload, mode };
     }
-    let payload = await boundedJSON(res);
-    if (isGoPlusAuthCode(payload?.code) && auth.state === "cached") {
+    const payload = await boundedJSON(res);
+    return { resOk: true, http: res.status, payload, mode };
+  };
+
+  try {
+    const candidates = buildGoPlusAuthHeaders(auth.token, nextCache.headerMode);
+    let attempt = await callWithHeader(candidates[0].value, candidates[0].mode);
+
+    const needsAuthRetry = (att) =>
+      att.http === 401 || att.http === 403 || isGoPlusAuthCode(att.payload?.code);
+
+    if (probeAuthFormats && needsAuthRetry(attempt) && candidates.length > 1) {
+      for (const alt of candidates.slice(1)) {
+        attempt = await callWithHeader(alt.value, alt.mode);
+        if (!needsAuthRetry(attempt)) break;
+      }
+    }
+
+    if (needsAuthRetry(attempt) && auth.state === "cached") {
       auth = await goplusAccessToken(env, { fetcher, now, cached: null, timeout });
       if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
-      nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+      nextCache = { token: auth.token, expiresAt: auth.expiresAt, headerMode: null };
       base.tokenCache = nextCache;
-      res = await fetcher(url, {
-        method: "GET",
-        redirect: "manual",
-        headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(timeout),
-      });
-      if (!res.ok) {
-        try { await res.body?.cancel(); } catch {}
-        const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
-        return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
+      const freshCandidates = buildGoPlusAuthHeaders(auth.token, null);
+      const freshLimit = probeAuthFormats ? freshCandidates.length : 1;
+      for (let i = 0; i < freshLimit; i++) {
+        attempt = await callWithHeader(freshCandidates[i].value, freshCandidates[i].mode);
+        if (!needsAuthRetry(attempt)) break;
       }
-      payload = await boundedJSON(res);
     }
+
+    const diag = {
+      stage: "token-security",
+      chain,
+      http: attempt.http,
+      code: attempt.payload?.code ?? null,
+      headerMode: attempt.mode,
+      triedModes,
+      tokenHasBearerPrefix: /^Bearer\s+/i.test(String(auth.token ?? "")),
+      tokenLength: String(auth.token ?? "").length,
+    };
+
+    if (!attempt.resOk) {
+      const delay = retryDelay(attempt.http, attempt.retryAfter, now);
+      const msg = typeof attempt.payload?.message === "string" ? attempt.payload.message.slice(0, 80) : "HTTP " + attempt.http;
+      const authFailed = attempt.http === 401 || attempt.http === 403 || isGoPlusAuthCode(attempt.payload?.code);
+      return {
+        ...base,
+        tokenCache: authFailed ? null : base.tokenCache,
+        ok: false,
+        state: "degraded",
+        http: attempt.http,
+        code: attempt.payload?.code ?? null,
+        headerMode: attempt.mode,
+        reason: msg,
+        retryAt: delay ? now + delay : null,
+        latencyMs: Date.now() - started,
+        normalized: null,
+        authDiagnostics: diag,
+      };
+    }
+
+    const payload = attempt.payload;
     if (isGoPlusAuthCode(payload?.code)) {
-      return { ...base, tokenCache: null, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus bearer token expired", latencyMs: Date.now() - started, normalized: null };
+      return {
+        ...base,
+        tokenCache: null,
+        ok: false,
+        state: "degraded",
+        http: attempt.http,
+        code: payload.code,
+        reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus bearer token expired",
+        latencyMs: Date.now() - started,
+        normalized: null,
+        authDiagnostics: diag,
+      };
     }
     if (payload?.code !== 1 || !payload?.result) {
-      return { ...base, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus security lookup failed", latencyMs: Date.now() - started, normalized: null };
+      return {
+        ...base,
+        ok: false,
+        state: "degraded",
+        http: attempt.http,
+        code: payload?.code ?? null,
+        reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus security lookup failed",
+        latencyMs: Date.now() - started,
+        normalized: null,
+        authDiagnostics: diag,
+      };
     }
+    const confirmedCache = { token: auth.token, expiresAt: auth.expiresAt, headerMode: attempt.mode };
     const hasRecord = Boolean(payload.result[target] ?? payload.result[String(target).toLowerCase()]);
-    return { ...base, ok: true, state: "ok", unindexed: !hasRecord, latencyMs: Date.now() - started, normalized: normalizeGoPlusSecurity(payload, chain, target, now) };
+    return {
+      ...base,
+      tokenCache: confirmedCache,
+      ok: true,
+      state: "ok",
+      headerMode: attempt.mode,
+      unindexed: !hasRecord,
+      latencyMs: Date.now() - started,
+      normalized: normalizeGoPlusSecurity(payload, chain, target, now),
+      authDiagnostics: diag,
+    };
   } catch (e) {
-    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, normalized: null };
+    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, normalized: null, authDiagnostics: { stage: "token-security", chain, triedModes, error: errorCode(e) } };
   }
 }
 

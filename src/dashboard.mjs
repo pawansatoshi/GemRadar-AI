@@ -263,7 +263,9 @@ summary{cursor:pointer;color:var(--accent);padding:8px 0;font-weight:600;display
 .rank-contract{display:flex;gap:8px;align-items:center}
 .rank-contract .mint{flex:1;min-width:0}
 .rank-contract button{flex:none;font-size:12px;padding:7px 10px}
-.rank-history-row{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.rank-history-row{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere;background:var(--surface-2);border:1px solid var(--edge);border-radius:10px;padding:12px}
+.rank-history-row h3{font-size:14px;line-height:1.3}
+.rank-history-row p,.rank-history-row small{font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 .rank-toplabel{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .rank-summary{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .v5-coverage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0}
@@ -331,6 +333,12 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
   .rank-kpi{padding:8px}
   .rank-kpi strong{font-size:18px}
   .rank-kpi small{font-size:11px}
+  .rank-shell,.rank-card,article{padding:12px;gap:10px}
+  .rank-title{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+  .rank-num{width:34px;height:34px;font-size:13px}
+  .rank-score{font-size:20px}
+  .rank-contract{flex-wrap:wrap}
+  .rank-history-row{padding:10px}
   .v5-chain{padding:8px}
   .v5-chain small{font-size:10px}
 }
@@ -338,6 +346,7 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
   .topbar{padding:6px 8px}
   .topbar-actions button,.topbar-actions a.action,.topbar-actions select{padding:5px 8px;font-size:11px;min-width:0}
   .main-stage{padding:10px 8px 92px}
+  .rank-filters{grid-template-columns:1fr}
   .stats,.metrics,.rank-market,.v5-ledger,.v5-coverage{grid-template-columns:1fr}
 }
 @media(max-height:460px) and (orientation:landscape){
@@ -398,7 +407,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
           </svg>
         </div>
         <div>
-          <span class="brand-kicker">PAWANSATOSHI · V8 · READ-ONLY</span>
+          <span class="brand-kicker">PAWANSATOSHI · V9 · READ-ONLY</span>
           <strong>GemRadar AI</strong>
         </div>
       </div>
@@ -497,7 +506,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
 <script>
 const $=id=>document.getElementById(id),node=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x};
 const valid=m=>typeof m==="string"&&(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)||/^0x[0-9a-fA-F]{40}$/.test(m)),num=x=>typeof x==="number"&&Number.isFinite(x),money=x=>num(x)?"$"+x.toLocaleString("en-US",{maximumFractionDigits:2}):"Unknown";
-const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleString("en-US",{maximumFractionDigits:4});if(x>=0.0001)return "$"+x.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:10});return "$"+x.toPrecision(6).replace(/0+$/,"").replace(/\.$/,"");};
+const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleString("en-US",{maximumFractionDigits:4});if(x>=0.0001)return "$"+x.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:10});const dec=Math.min(20,Math.max(4,Math.ceil(-Math.log10(x))+4));const s=x.toFixed(dec).replace(/\.?0+$/,"");return s==="0"?"<$0.00000000000000000001":"$"+s;};
 const pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
 const LANG_CODES=["en","hi","es","pt","ar","tr","id"];
@@ -936,6 +945,12 @@ function renderDossier(){
     bBox.append(metric("Bayesian Win Posterior",(100*bScore.posteriorWinProb).toFixed(1)+"%"),metric("95% Credible Interval",(100*bScore.ciLow).toFixed(1)+"% – "+(100*bScore.ciHigh).toFixed(1)+"%"));
     pane.append(bBox);
   }
+  if(item.automatedReview){
+    const ar=item.automatedReview,ab=node("div",undefined,"rank-why");
+    ab.append(node("strong",t("Automated Multi-Provider Review","स्वचालित मल्टी-प्रोवाइडर समीक्षा")+" · "+ar.status.replaceAll("_"," ")+" ("+ar.checksPassed+"/"+ar.checksTotal+")"),node("small",ar.summary,"rank-meta"));
+    for(const ck of (ar.checks||[]))ab.append(node("small",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+ck.label+": "+ck.detail,"muted"));
+    pane.append(ab);
+  }
 
   const sp=item.socials||item.socialProfile||item.socialEvidence||{};
   const socBox=node("div");
@@ -1123,6 +1138,7 @@ function rankCard(e,verified){
   const p=node("div",undefined,"rank-price");p.append(node("div",price(e.priceUsd),"price"),node("small","Observed "+date(e.priceAt),"muted"));a.append(p);
   if(e.lifecycle)a.append(node("small",e.lifecycle.replaceAll("_"," ")+" · "+(e.decisionReason!=null?e.decisionReason:""),"rank-meta"));
   if(e.lifecycle==="REFRESH_PENDING")a.append(node("p","Last known (not live): "+price(e.lastKnownPrice)+" · "+date(e.lastKnownPriceAt),"missing"));
+  if(e.automatedReview){const ar=e.automatedReview,ab=node("div");ab.append(node("p",ar.status.replaceAll("_"," ")+" · "+ar.checksPassed+"/"+ar.checksTotal+" automated checks"),node("small",ar.summary,"rank-meta"));for(const ck of (ar.checks||[]))ab.append(node("p",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+ck.label+" — "+ck.detail));a.append(rankDetail(e.key+":autoreview","Automated multi-provider audit ("+ar.checksPassed+"/"+ar.checksTotal+")",ab));}
   if(e.socialIntelligence){const x=e.socialIntelligence,b=node("div");b.append(node("p","Claimed platforms: "+x.claimedPlatforms),node("p","Conflicting claims: "+((x.conflicts&&x.conflicts.join(", "))||"None observed")),node("p","Shared claims: "+((x.shared&&x.shared.map(y=>y.platform+" ("+y.count+" tokens)").join(", "))||"None observed")),node("small","Organic growth and identity not established. "+x.scope));a.append(rankDetail(e.key+":social-v5","Social provenance research",b));}
   if(e.walletIntelligence||e.creatorIntelligence){const evidence=node("div"),w=e.walletIntelligence,d=e.creatorIntelligence;if(w)evidence.append(node("p","Sampled buyers: "+w.sampledBuyers+" · Previously observed wallets: "+w.matchedWallets),node("p","Prior token outcomes: "+w.priorTokenObservations+" · Positive: "+w.positiveTokenObservations),node("small",w.scope+" · "+date(w.at)));if(d)evidence.append(node("p","Prior confirmed launches in retained sample: "+d.priorObservedLaunches),node("small",d.scope+" · "+date(d.at)));a.append(rankDetail(e.key+":wallet","Wallet & developer evidence",evidence));}
   if(e.alpha){
@@ -1220,6 +1236,7 @@ function top10Screen(list){
   if(cohort){const f=node("div",undefined,"rank-market");f.append(metric("Fresh market evidence",cohort.freshMarket+" / "+cohort.tracked),metric("Awaiting refresh / missing",cohort.marketMissing));head.append(f);}
   if(data&&data.nextAlarm&&data.infrastructure&&data.infrastructure.mode!=="normal")head.append(node("small","Next scheduled check · "+date(data.nextAlarm),"rank-meta"));
   if(r&&r.intelligence&&r.intelligence.reviewCount===0)head.append(node("p","No independent project reviews on file. Every live rank requires one.","missing"));
+  if(r&&r.intelligence&&r.intelligence.automatedReviewCount>0)head.append(node("small","Automated multi-provider audits evaluated: "+r.intelligence.automatedReviewCount+" candidates (Zero-LLM deterministic verification; manual X-badge reviews remain separate).","rank-meta"));
   head.append(node("small","No verified KOL evidence","rank-meta"));
   const budget=data&&data.infrastructure;if(budget&&budget.mode!=="normal")head.append(node("small","Infrastructure: "+budget.mode+" · research cadence reduced to preserve free usage.","missing"));
   const health=rankChain==="all"?Object.entries((data&&data.networkStatus)||{}).filter(([,v])=>v&&v.state==="degraded").map(([k])=>chainLabel(k)):((data&&data.networkStatus&&data.networkStatus[rankChain]&&data.networkStatus[rankChain].state==="degraded")?[chainLabel(rankChain)]:[]);
@@ -1309,7 +1326,7 @@ function top10Screen(list){
   const infra=data&&data.infrastructure;
   if(infra){
     const box=node("div"),metrics=node("div",undefined,"metrics");
-    metrics.append(metric("Mode",infra.mode||"Unknown"),metric("Conservative budget used",(infra.spentUnits!=null?infra.spentUnits:"—")+" / "+(infra.researchLimit!=null?infra.researchLimit:"—")),metric("Reserved units",infra.reservedUnits!=null?infra.reservedUnits:"—"),metric("SQL rows this instance",infra.reportedSqlRowsThisInstance!=null?infra.reportedSqlRowsThisInstance:"—"));
+    metrics.append(metric("Mode",infra.mode||"Unknown"),metric("Conservative budget used",(infra.spentUnits!=null?infra.spentUnits:"—")+" / "+(infra.researchLimit!=null?infra.researchLimit:"—")),metric("Reserved units",infra.reservedUnits!=null?infra.reservedUnits:"—"),metric("Daily SQL rows written",infra.daySqlRowsWritten!=null?infra.daySqlRowsWritten:"—"),metric("Daily SQL reads",infra.daySqlReads!=null?infra.daySqlReads:"—"),metric("SQL rows this instance",infra.reportedSqlRowsThisInstance!=null?infra.reportedSqlRowsThisInstance:"—"));
     box.append(metrics,node("p","Daily reset: "+date(infra.resetAt)),node("p","Minimum interval: "+((infra.alarmMs||0)/1000)+" sec · ranking interval: "+((infra.rankingMs||0)/1000)+" sec"),node("small","Local conservative budget, not the Cloudflare account meter. Confirmed idle checkpoints release unused reservation; a crashed reservation is not reclaimed."));
     if(infra.mode==="paced")box.append(note("Optional research deferred. Limited checks run as capacity permits."));
     if(infra.mode==="recovery-only"||infra.overrun)box.append(note("Only maintenance and commands can use the remaining reserve. Full research resumes after UTC reset if capacity permits."));
@@ -1369,22 +1386,24 @@ function top10Screen(list){
   if(!r){list.append(note("Ranking data unavailable."));addAdvanced();return;}
   if(apiStale){list.append(note("Live API unavailable or stale. Cached ranking hidden; refresh to recover.","warn"));if(!["history","refresh"].includes(rankView)){addAdvanced();return;}}
   if(["refresh","pending","history"].includes(rankView))addAdvanced();
-  if(rankView==="history"&&!(r.decisions&&r.decisions.length)){list.append(note("No ranking decisions recorded yet."));return;}
-  if(rankView==="history"&&r.decisions&&r.decisions.length){
-    const ds=r.decisions.filter(x=>rankChain==="all"||x.key.startsWith(rankChain+":"));
-    const pts=ds.filter(x=>x.at&&num(x.newComposite)).map(x=>({at:x.at,price:x.newComposite}));
-    if(pts.length>=2){const hc=interactiveChart(pts,{title:"Decision Composite Timeline",immediate:true});hc.style.gridColumn="1/-1";list.append(hc);}
-    if(!ds.length)list.append(note("No ranking decisions recorded for this chain yet."));
-    for(const d of ds){const a=node("article",undefined,"rank-history-row");a.append(node("h3",d.code.replaceAll("_"," ")),node("p",d.key,"mint"),node("small",date(d.at)+" · "+(d.view||"cohort")),node("p","Rank "+(d.oldRank!=null?d.oldRank:"—")+" → "+(d.newRank!=null?d.newRank:"—")+" · Composite "+(d.oldComposite!=null?d.oldComposite:"—")+" → "+(d.newComposite!=null?d.newComposite:"—")),node("p",d.reason||"Evidence gap"),node("small",d.challenger?"Challenger: "+d.challenger.key+" · "+d.challenger.score:""));list.append(a);}
-    return;
-  }
   if(rankView==="history"){
-    const toggleBox=node("div",undefined,"actions");toggleBox.style.gridColumn="1/-1";
-    for(const [k,label] of [["live","Live shortlist changes"],["verified","Strict verified changes"]])toggleBox.append(button(label,()=>{historyView=k;render()},historyView===k));
-    list.append(toggleBox);
-    const h=historyView==="live"?(data.top10LiveHistory||[]):(data.top10History||[]);
-    if(!h.length)list.append(note("No ranking changes recorded for this view."));
-    for(const x of h){const a=node("article",undefined,"rank-history-row");a.append(node("h3",date(x.at)),node("p","Entered: "+(x.entered.map(e=>e.name).join(", ")||"None")),node("p","Removed: "+(x.removed.map(e=>e.name).join(", ")||"None")),node("p","Rank changes: "+(x.moved.map(e=>e.name+" "+e.from+" → "+e.to).join(", ")||"None")));list.append(a);}
+    const ds=(r.decisions&&r.decisions.length)?r.decisions.filter(x=>rankChain==="all"||x.key.startsWith(rankChain+":")):[];
+    const hasHist=(data.top10LiveHistory&&data.top10LiveHistory.length)||(data.top10History&&data.top10History.length);
+    if(!ds.length&&!hasHist){list.append(note("No ranking decisions recorded yet."));return;}
+    if(r.decisions&&r.decisions.length){
+      const pts=ds.filter(x=>x.at&&num(x.newComposite)).map(x=>({at:x.at,price:x.newComposite}));
+      if(pts.length>=2){const hc=interactiveChart(pts,{title:"Decision Composite Timeline",immediate:true});hc.style.gridColumn="1/-1";list.append(hc);}
+      if(!ds.length)list.append(note("No ranking decisions recorded for this chain yet."));
+      for(const d of ds){const a=node("article",undefined,"rank-history-row");a.append(node("h3",d.code.replaceAll("_"," ")),node("p",d.key,"mint"),node("small",date(d.at)+" · "+(d.view||"cohort")),node("p","Rank "+(d.oldRank!=null?d.oldRank:"—")+" → "+(d.newRank!=null?d.newRank:"—")+" · Composite "+(d.oldComposite!=null?d.oldComposite:"—")+" → "+(d.newComposite!=null?d.newComposite:"—")),node("p",d.reason||"Evidence gap"),node("small",d.challenger?"Challenger: "+d.challenger.key+" · "+d.challenger.score:""));list.append(a);}
+    }
+    if(hasHist){
+      const toggleBox=node("div",undefined,"actions");toggleBox.style.gridColumn="1/-1";
+      for(const [k,label] of [["live","Live shortlist changes"],["verified","Strict verified changes"]])toggleBox.append(button(label,()=>{historyView=k;render()},historyView===k));
+      list.append(toggleBox);
+      const h=historyView==="live"?(data.top10LiveHistory||[]):(data.top10History||[]);
+      if(!h.length)list.append(note("No ranking changes recorded for this view."));
+      for(const x of h){const a=node("article",undefined,"rank-history-row");a.append(node("h3",date(x.at)),node("p","Entered: "+((x.entered||[]).map(e=>e.name).join(", ")||"None")),node("p","Removed: "+((x.removed||[]).map(e=>e.name).join(", ")||"None")),node("p","Rank changes: "+((x.moved||[]).map(e=>e.name+" "+e.from+" → "+e.to).join(", ")||"None")));list.append(a);}
+    }
     return;
   }
   const snapshot=r.views&&r.views[rankChain];

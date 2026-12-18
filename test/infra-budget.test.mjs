@@ -120,6 +120,23 @@ test("last reconciled alarm usage survives a restart, excludes lease SQL and exp
  const b=new InfraBudget(f.sql,{clock:f.clock});
  assert.deepEqual(b.status().lastCheckpoint,{at:new Date(base).toISOString(),units:26,sqlReads:null,sqlRowsWritten:1});
  assert.equal(b.status().reportedSqlRowsThisInstance,0);
+ assert.equal(b.status().daySqlRowsWritten,1);
  f.setTime(nextUtc(base));
  assert.equal(b.status().lastCheckpoint,null);
+ assert.equal(b.status().daySqlRowsWritten,0);
 });
+test("daySqlRowsWritten and daySqlReads accumulate across multiple instances within same UTC day",()=>{
+ const f=fixture();
+ const first=new InfraBudget(f.sql,{clock:f.clock});
+ first.exec("INSERT INTO samples VALUES(?,?)",10,1);
+ first.exec("INSERT INTO samples VALUES(?,?)",11,1);
+ first.exec("SELECT * FROM samples");
+ assert.equal(first.status().daySqlRowsWritten,2);
+ first.checkpoint();
+ const second=new InfraBudget(f.sql,{clock:f.clock});
+ assert.equal(second.status().reportedSqlRowsThisInstance,0);
+ assert.equal(second.status().daySqlRowsWritten,2);
+ second.exec("INSERT INTO samples VALUES(?,?)",12,1);
+ assert.equal(second.status().daySqlRowsWritten,3);
+});
+

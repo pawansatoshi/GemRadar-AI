@@ -700,3 +700,72 @@ test("Radar sends rich HTML private owner alert on newly ELITE_ELIGIBLE candidat
     globalThis.fetch = origFetch;
   }
 });
+
+test("GoPlus probeAuthFormats recovers when raw header fails 4012 and caches winning headerMode without exposing secrets", async () => {
+  const seenAuth = [];
+  const gpEnv = { GOPLUS_APP_KEY: "gp_secret_key_xyz", GOPLUS_APP_SECRET: "gp_secret_val_999" };
+  const fetcher = async (url, init) => {
+    if (String(url).endsWith("/api/v1/token")) {
+      return new Response(JSON.stringify({ code: 1, result: { access_token: "gp_super_secret_token_abc", expires_in: 3600 } }), { status: 200 });
+    }
+    seenAuth.push(init.headers.Authorization);
+    if (!String(init.headers.Authorization).startsWith("Bearer ")) {
+      return new Response(JSON.stringify({ code: 4012, message: "signature verification failure" }), { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({
+        code: 1,
+        result: {
+          "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": {
+            is_honeypot: "0",
+            cannot_sell_all: "0",
+            is_open_source: "1",
+            is_mintable: "0",
+            owner_change_balance: "0",
+            sell_tax: "0",
+          },
+        },
+      }),
+      { status: 200 }
+    );
+  };
+
+  const res = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", gpEnv, {
+    fetcher,
+    now,
+    probeAuthFormats: true,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.headerMode, "bearer");
+  assert.equal(res.tokenCache.headerMode, "bearer");
+  assert.deepEqual(seenAuth, ["gp_super_secret_token_abc", "Bearer gp_super_secret_token_abc"]);
+
+  // Second call reuses cached bearer headerMode directly without sending raw first
+  const res2 = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", gpEnv, {
+    fetcher,
+    now: now + 10000,
+    tokenCache: res.tokenCache,
+  });
+  assert.equal(res2.ok, true);
+  assert.equal(seenAuth.length, 3);
+  assert.equal(seenAuth[2], "Bearer gp_super_secret_token_abc");
+
+  // Hard failure emits zero-secret authDiagnostics
+  const failRes = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", gpEnv, {
+    now,
+    probeAuthFormats: true,
+    fetcher: async (url) => {
+      if (String(url).endsWith("/api/v1/token")) {
+        return new Response(JSON.stringify({ code: 1, result: { access_token: "gp_super_secret_token_abc", expires_in: 3600 } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: 4012, message: "signature verification failure" }), { status: 401 });
+    },
+  });
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.authDiagnostics.code, 4012);
+  assert.equal(failRes.authDiagnostics.tokenLength, "gp_super_secret_token_abc".length);
+  const serializedDiag = JSON.stringify(failRes);
+  assert.equal(serializedDiag.includes("gp_super_secret_token_abc"), false);
+  assert.equal(serializedDiag.includes(gpEnv.GOPLUS_APP_SECRET), false);
+});
+

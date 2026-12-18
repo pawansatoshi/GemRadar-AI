@@ -328,6 +328,67 @@ export function planRecoveryActions({
   };
 }
 
+export function buildAutomatedProjectReview(candidate = {}, now = Date.now()) {
+  const network = candidate?.network ?? "solana";
+  const isSolana = network === "solana";
+  const sellState = candidate?.sellState ?? candidate?.sellability?.state ?? "unknown";
+  const sellVerified = ["route-quoted", "simulation-passed"].includes(sellState);
+  const contractClear = isSolana
+    ? Boolean(candidate?.authorities?.mintRevoked && candidate?.authorities?.freezeRevoked)
+    : Boolean(candidate?.evmContractAudit?.ownerControlsClear);
+  const riskSourceCount = [
+    candidate?.thirdPartyRisk?.source,
+    candidate?.evmContractAudit?.source ?? (candidate?.evmContractAudit?.complete ? "EVM Contract Audit" : null),
+    candidate?.jupiterAudit ? "Jupiter Audit" : null,
+    candidate?.sellability?.source && sellState !== "unknown" ? candidate.sellability.source : null,
+  ].filter(Boolean).length;
+  const hasAdverseFlags = (Array.isArray(candidate?.riskFlags) && candidate.riskFlags.length > 0) ||
+    (Array.isArray(candidate?.assessment?.flags) && candidate.assessment.flags.length > 0);
+  const riskClean = !candidate?.hardBlocked &&
+    candidate?.tier !== "RISK_BLOCKED" &&
+    candidate?.thirdPartyRisk?.materialFlag !== true &&
+    !hasAdverseFlags &&
+    !["blocked", "no-route-returned", "high-impact"].includes(sellState);
+  const top10 = candidate?.top10OwnerPct ?? candidate?.holders?.top10OwnerPct;
+  const creatorPct = candidate?.creatorHoldingPct;
+  const distributionClear = Number.isFinite(top10) && top10 <= 25 && (!isSolana || (Number.isFinite(creatorPct) && creatorPct <= 5));
+  const socials = candidate?.socials ?? candidate?.socialEvidence ?? {};
+  const socialLinks = [socials.website, socials.x, socials.telegram, socials.discord].filter((u) => typeof u === "string" && u.trim().length > 0);
+  const socialConsistent = socialLinks.length >= 1 && !candidate?.socialConflicts?.length;
+  const liquidityUsd = Number(candidate?.liquidityUsd ?? candidate?.alpha?.market?.liquidityUsd ?? candidate?.market?.liquidityUsd);
+  const marketLiquid = Number.isFinite(liquidityUsd) && liquidityUsd >= 5000;
+
+  const checks = [
+    { id: "contract-controls", label: isSolana ? "Mint & freeze revoked" : "Owner controls verified clear", passed: contractClear },
+    { id: "exit-sellability", label: "Executable sell quote / simulation", passed: sellVerified },
+    { id: "security-firewall", label: "Multi-provider risk firewall clean", passed: riskClean && riskSourceCount >= 1 },
+    { id: "holder-concentration", label: "Holder & creator concentration bounded", passed: distributionClear },
+    { id: "social-consistency", label: "Corroborated metadata links without conflict", passed: socialConsistent },
+    { id: "market-depth", label: "Active pool depth >= $5,000", passed: marketLiquid },
+  ];
+  const checksPassed = checks.filter((c) => c.passed).length;
+  const checksTotal = checks.length;
+  const status = !riskClean
+    ? "FAIL_RISK"
+    : checksPassed >= 5 && contractClear && sellVerified
+      ? "AUTO_VERIFIED"
+      : checksPassed >= 3
+        ? "PARTIAL_EVIDENCE"
+        : "INSUFFICIENT_EVIDENCE";
+
+  return {
+    method: "Automated multi-provider evidence audit (Zero-LLM)",
+    status,
+    checksPassed,
+    checksTotal,
+    checks,
+    riskSources: riskSourceCount,
+    socialLinksCount: socialLinks.length,
+    manualXBadgeVerified: false,
+    evaluatedAt: new Date(now).toISOString(),
+  };
+}
+
 export function buildHybridIntelligenceSummary({
   candidates = [],
   outcomes = [],
@@ -338,9 +399,18 @@ export function buildHybridIntelligenceSummary({
   const anomalies = detectAnomalies(candidates, priorState?.welford);
   const validation = evaluateAndGateModel(outcomes, priorState?.validation, now);
   const scoresByKey = {};
+  const reviewsByKey = {};
+  let autoVerifiedCount = 0;
+  let partialReviewCount = 0;
   for (const c of Array.isArray(candidates) ? candidates : []) {
     const key = c?.key ?? (c?.network && c?.mint ? `${c.network}:${c.mint}` : null);
-    if (key) scoresByKey[key] = bayesianScore(c, validation.activeModel);
+    if (key) {
+      scoresByKey[key] = bayesianScore(c, validation.activeModel);
+      const rev = buildAutomatedProjectReview(c, now);
+      reviewsByKey[key] = rev;
+      if (rev.status === "AUTO_VERIFIED") autoVerifiedCount++;
+      else if (rev.status === "PARTIAL_EVIDENCE") partialReviewCount++;
+    }
   }
   const recovery = planRecoveryActions({ ...telemetry, now });
 
@@ -353,6 +423,13 @@ export function buildHybridIntelligenceSummary({
       count: anomalies.anomalyCount,
       alerts: anomalies.alerts,
       welford: anomalies.welford,
+    },
+    automatedReviews: {
+      method: "Deterministic multi-provider audit (Zero-LLM)",
+      totalAudited: Object.keys(reviewsByKey).length,
+      autoVerified: autoVerifiedCount,
+      partialEvidence: partialReviewCount,
+      byKey: reviewsByKey,
     },
     validation,
     scoresByKey,

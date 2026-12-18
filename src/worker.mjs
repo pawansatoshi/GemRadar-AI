@@ -37,7 +37,7 @@ import {riskSummary,runtimeEvidence} from "./providers.mjs";
 import {tradeEvents,activitySample,creatorHistory,utilityGate,utilityAlert,observation,evaluateOutcomes,shadowModel} from "./lab.mjs";
 import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 import {SOL,holderEvidence,solQuote,curveValuation,assess,reserveBudget} from "./evidence.mjs";
-import {buildHybridIntelligenceSummary} from "./hybrid-intelligence.mjs";
+import {buildHybridIntelligenceSummary,buildAutomatedProjectReview} from "./hybrid-intelligence.mjs";
 import {aiGatewayStatus,requestAdvisoryNote} from "./ai-gateway.mjs";
 import {exportBackup,restoreBackup} from "./backup-restore.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
@@ -117,7 +117,7 @@ export class Radar {
   get(k){if(!this.stateCache.has(k)){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];this.stateCache.set(k,r?.v??null);}const v=this.stateCache.get(k);return v===null?null:JSON.parse(v);}
   put(k,v){const encoded=JSON.stringify(v);this.get(k);if(this.stateCache.get(k)===encoded)return;this.sql.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE state.v<>excluded.v",k,encoded);this.stateCache.set(k,encoded);}
   async ensureAlarm(){
-    if(this.env?.PREVIEW_MODE||this.alarmRunning||this.alarmScheduling)return;
+    if(this.env?.PREVIEW_MODE||this.alarmRunning||this.alarmScheduling||!this.ctx?.storage?.getAlarm)return;
     this.alarmScheduling=true;
     try{
       const scheduled=await this.ctx.storage.getAlarm(),now=Date.now();
@@ -131,7 +131,7 @@ export class Radar {
       }
     }finally{this.alarmScheduling=false;}
   }
-  async scheduleAlarm(delay){if(this.env?.PREVIEW_MODE)return;this.infra.alarm();await this.ctx.storage.setAlarm(Date.now()+delay);}
+  async scheduleAlarm(delay){if(this.env?.PREVIEW_MODE||!this.ctx?.storage?.setAlarm)return;this.infra.alarm();await this.ctx.storage.setAlarm(Date.now()+delay);}
   async providerJSON(key,url,validate){
     this.inflight??=new Map();
     const existing=this.inflight.get(url);
@@ -194,23 +194,45 @@ export class Radar {
     const now=Date.now();
     if(this.env?.PREVIEW_MODE)return {ok:false,state:"preview-disabled",reason:"Disabled in preview mode",at:new Date(now).toISOString()};
     this.providerLocks??=new Set();
+    this.hostLastRequest??=new Map();
+    this.hostAdaptiveBudget??=new Map();
+    this.hostBudgetFlushAt??=new Map();
     const prior=this.get("provider_cooldown_"+host);
-    const record=result=>{const {data,items,normalized,risk,tokenCache,...status}=result;this.put("provider_health_"+healthKey,status);return result;};
+    const record=result=>{
+      const {data,items,normalized,risk,tokenCache,authDiagnostics,...status}=result;
+      const previous=this.get("provider_health_"+healthKey);
+      if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||previous.http!==status.http||now-Date.parse(previous.at??"")>=300000){
+        this.put("provider_health_"+healthKey,status);
+      }
+      return result;
+    };
     if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at??new Date(now).toISOString(),http:prior.http??null});
     if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
-    const admission=admitRequest(this.get("adaptive_budget_"+host),host,healthKey,now);
+    const cachedBudget=this.hostAdaptiveBudget.get(host)??this.get("adaptive_budget_"+host);
+    const admission=admitRequest(cachedBudget,host,healthKey,now);
     if(!admission.allowed)return record({ok:false,state:"deferred",reason:admission.reason,retryAt:admission.retryAt,at:new Date(now).toISOString()});
     this.providerLocks.add(host);
     try{
-      this.put("adaptive_budget_"+host,admission.state);
-      this.put("provider_last_request_"+host,now);
+      this.hostAdaptiveBudget.set(host,admission.state);
+      this.hostLastRequest.set(host,now);
+      const lastFlush=this.hostBudgetFlushAt.get(host)??0;
+      if(now-lastFlush>=60000){
+        this.put("adaptive_budget_"+host,admission.state);
+        this.put("provider_last_request_"+host,now);
+        this.hostBudgetFlushAt.set(host,now);
+      }
       const result=await executor({now,prior});
       if(result?.http===429&&result?.state!=="cooldown"){
         const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);
         this.put("provider_429_strikes_"+host,strikes);
         result.retryAt=Math.max(result.retryAt??0,Date.now()+Math.min(1800000,180000*2**(strikes-1)));
       }
-      if(result?.retryAt)this.put("provider_cooldown_"+host,{state:"cooldown",reason:result.reason??("HTTP "+(result.http??429)),http:result.http??null,retryAt:result.retryAt,at:result.at??new Date(now).toISOString()});
+      if(result?.retryAt){
+        this.put("provider_cooldown_"+host,{state:"cooldown",reason:result.reason??("HTTP "+(result.http??429)),http:result.http??null,retryAt:result.retryAt,at:result.at??new Date(now).toISOString()});
+        this.put("adaptive_budget_"+host,admission.state);
+        this.put("provider_last_request_"+host,Date.now());
+        this.hostBudgetFlushAt.set(host,Date.now());
+      }
       else if(result?.ok){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
       return record(result??{ok:false,state:"degraded",reason:"empty-adapter-result",at:new Date(now).toISOString()});
     }catch(e){return record({ok:false,state:"degraded",reason:errorCode(e),at:new Date(now).toISOString()});}
@@ -218,8 +240,10 @@ export class Radar {
   }
   async auditGoPlus(chain,mint){
     if(this.env?.PREVIEW_MODE||!this.env?.GOPLUS_APP_KEY||!this.env?.GOPLUS_APP_SECRET)return null;
-    const res=await this.runAdapter("goplus-"+chain,"api.gopluslabs.io",({now,prior})=>goplusTokenSecurity(chain,mint,this.env,{now,prior,tokenCache:this.get("goplus_token")}));
+    const cached=this.get("goplus_token");
+    const res=await this.runAdapter("goplus-"+chain,"api.gopluslabs.io",({now,prior})=>goplusTokenSecurity(chain,mint,this.env,{now,prior,tokenCache:cached,probeAuthFormats:!cached?.headerMode}));
     if(res.tokenCache?.token)this.put("goplus_token",res.tokenCache);
+    else if(!res.ok&&res.tokenCache===null)this.put("goplus_token",null);
     return res.ok?res.normalized:null;
   }
   providerHealth(){
@@ -291,8 +315,14 @@ export class Radar {
     if(!geckoReady&&Date.now()-(this.get("evm_enrich_attempt")??0)<90000)return;
     this.evmRunning=true;this.put(geckoReady?"evm_attempt":"evm_enrich_attempt",Date.now());
     try{
-      const selectedChain=(this.get("evm_discovery_cursor")??"bsc");
-      if(geckoReady)this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      let selectedChain;
+      if(geckoReady){
+        selectedChain=(this.get("evm_discovery_cursor")??"bsc");
+        this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      }else{
+        selectedChain=(this.get("evm_enrich_cursor")??"ethereum");
+        this.put("evm_enrich_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      }
       for(const chain of [selectedChain]){
       const key="evm_status_"+chain;try{
         let rows=[];
@@ -348,8 +378,13 @@ export class Radar {
       }catch(e){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:/^HTTP \d{3}$/.test(e?.message??"")?e.message:"Provider unavailable"});}
     }
       // Refresh market/social observations for a bounded Solana batch without changing security freshness.
-      try{const raw=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(x=>JSON.parse(x.payload));const mints=[...new Set(raw.map(e=>e.mint).filter(isMint))].slice(0,30);if(mints.length){const p=await this.providerJSON("dex-market-solana","https://api.dexscreener.com/tokens/v1/solana/"+mints.join(","),Array.isArray);let attached=[];if(p.ok){attached=attachMarket(raw,p.data,"solana",Date.parse(p.at));}else if(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET&&!this.env?.PREVIEW_MODE){const bg=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now,prior})=>bitgetBatchBaseInfo("solana",mints,this.env,{now,prior}));if(bg.ok&&bg.items?.length){const byMint=new Map(bg.items.map(x=>[x.mint,x.liveMarket]));attached=raw.map(e=>byMint.has(e.mint)?{...e,liveMarket:byMint.get(e.mint)}:e);}}for(const e of attached)if(e.liveMarket){const stored=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",e.signature,e.kind)][0];if(stored){const current=JSON.parse(stored.payload);current.liveMarket=e.liveMarket;current.socialEvidence=socialProfile({...current,market:{...current.market,socialClaims:e.liveMarket.socialClaims}});this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",JSON.stringify(current),e.signature,e.kind);}}}}catch{}
-      this.sql.exec("DELETE FROM evm_pools WHERE observed<?",new Date(Date.now()-86400000).toISOString());}finally{this.evmRunning=false;}
+      try{const raw=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(x=>JSON.parse(x.payload));const mints=[...new Set(raw.map(e=>e.mint).filter(isMint))].slice(0,30);if(mints.length){const p=await this.providerJSON("dex-market-solana","https://api.dexscreener.com/tokens/v1/solana/"+mints.join(","),Array.isArray);let attached=[];if(p.ok){attached=attachMarket(raw,p.data,"solana",Date.parse(p.at));}else if(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET&&!this.env?.PREVIEW_MODE){const bg=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now,prior})=>bitgetBatchBaseInfo("solana",mints,this.env,{now,prior}));if(bg.ok&&bg.items?.length){const byMint=new Map(bg.items.map(x=>[x.mint,x.liveMarket]));attached=raw.map(e=>byMint.has(e.mint)?{...e,liveMarket:byMint.get(e.mint)}:e);}}for(const e of attached)if(e.liveMarket){const stored=[...this.sql.exec("SELECT payload FROM events WHERE signature=? AND kind=?",e.signature,e.kind)][0];if(stored){const current=JSON.parse(stored.payload);current.liveMarket=e.liveMarket;current.socialEvidence=socialProfile({...current,market:{...current.market,socialClaims:e.liveMarket.socialClaims}});const encoded=JSON.stringify(current);if(encoded!==stored.payload)this.sql.exec("UPDATE events SET payload=? WHERE signature=? AND kind=?",encoded,e.signature,e.kind);}}}}catch{}
+      if(Date.now()-(this.get("evm_cleanup_at")??0)>=300000){
+        this.put("evm_cleanup_at",Date.now());
+        const cutoff=new Date(Date.now()-86400000).toISOString();
+        if([...this.sql.exec("SELECT 1 FROM evm_pools WHERE observed<? LIMIT 1",cutoff)].length)this.sql.exec("DELETE FROM evm_pools WHERE observed<?",cutoff);
+      }
+    }finally{this.evmRunning=false;}
   }
   async solSafety(e,decimals){
     const last=this.get("jupiter_attempt")??0;if(Date.now()-last<15000)return;this.put("jupiter_attempt",Date.now());
@@ -389,12 +424,13 @@ export class Radar {
     const cfg=this.competitiveConfig(),protectedKeys=this.protectedCandidates();
     const rows=[...this.sql.exec("SELECT k,chain,state,lastSeen FROM competitive_candidates WHERE state!='ARCHIVED'")];
     for(const e of evictionPlan(rows,protectedKeys,now,cfg).slice(0,maintenance?3:rows.length)){this.sql.exec("UPDATE competitive_candidates SET state='ARCHIVED' WHERE k=?",e.k);this.recordCompetitiveDecision({at:new Date(now).toISOString(),key:e.k,policy:V4,code:e.reason,reason:"Bounded research retention; archived, not a risk verdict"});}
-    if(maintenance)return;
+    if(maintenance||now-(this.get("trim_cleanup_at")??0)<300000)return;
+    this.put("trim_cleanup_at",now);
     const cutoff=new Date(now-cfg.archiveDays*86400000).toISOString();
-    this.sql.exec("DELETE FROM competitive_candidates WHERE state='ARCHIVED' AND lastSeen<?",cutoff);
-    this.sql.exec("DELETE FROM competitive_candidates WHERE state='ARCHIVED' AND k IN (SELECT k FROM competitive_candidates WHERE state='ARCHIVED' ORDER BY lastSeen DESC LIMIT -1 OFFSET ?)",cfg.archiveCap);
-    this.sql.exec("DELETE FROM competitive_decisions WHERE at<?",cutoff);
-    this.sql.exec("DELETE FROM competitive_decisions WHERE id IN (SELECT id FROM competitive_decisions ORDER BY at DESC LIMIT -1 OFFSET 5000)");
+    if([...this.sql.exec("SELECT 1 FROM competitive_candidates WHERE state='ARCHIVED' AND lastSeen<? LIMIT 1",cutoff)].length)this.sql.exec("DELETE FROM competitive_candidates WHERE state='ARCHIVED' AND lastSeen<?",cutoff);
+    if([...this.sql.exec("SELECT 1 FROM competitive_candidates WHERE state='ARCHIVED' LIMIT 1 OFFSET ?",cfg.archiveCap)].length)this.sql.exec("DELETE FROM competitive_candidates WHERE state='ARCHIVED' AND k IN (SELECT k FROM competitive_candidates WHERE state='ARCHIVED' ORDER BY lastSeen DESC LIMIT -1 OFFSET ?)",cfg.archiveCap);
+    if([...this.sql.exec("SELECT 1 FROM competitive_decisions WHERE at<? LIMIT 1",cutoff)].length)this.sql.exec("DELETE FROM competitive_decisions WHERE at<?",cutoff);
+    if([...this.sql.exec("SELECT 1 FROM competitive_decisions LIMIT 1 OFFSET 5000")].length)this.sql.exec("DELETE FROM competitive_decisions WHERE id IN (SELECT id FROM competitive_decisions ORDER BY at DESC LIMIT -1 OFFSET 5000)");
   }
   async refreshCompetitive(now=Date.now()){
     const previousTask=this.get("evidence_task");
@@ -497,8 +533,10 @@ export class Radar {
   top10(){
     const now=Date.now(),maintenance=this.get("coverage_v71")??{};
     const rows=[...this.sql.exec("SELECT k,due,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),maintenance.marks?.[r.k],now));
-    const input=rows.length?rows:this.discoveryRows(),result=competitiveRank(input,REVIEWED_PROJECTS,Date.now(),this.competitivePrevious(),this.competitiveConfig());
-    const social= socialCohort(input);for(const list of [result.live,result.overall,result.refresh,result.pending,...Object.values(result.liveByChain),...Object.values(result.chains),...Object.values(result.refreshByChain),...Object.values(result.pendingByChain)])for(const e of list)e.socialIntelligence=social[e.key]??null;
+    const input=rows.length?rows:this.discoveryRows(),rawByKey=new Map(input.map(x=>[(x.network??"solana")+":"+x.mint,x])),result=competitiveRank(input,REVIEWED_PROJECTS,Date.now(),this.competitivePrevious(),this.competitiveConfig());
+    const social=socialCohort(input);let autoReviews=0;const autoFor=e=>buildAutomatedProjectReview({...(rawByKey.get(e.key)??{}),...e},now);
+    for(const list of [result.live,result.overall,result.refresh,result.pending,...Object.values(result.liveByChain),...Object.values(result.chains),...Object.values(result.refreshByChain),...Object.values(result.pendingByChain)])for(const e of list){e.socialIntelligence=social[e.key]??null;if(!e.automatedReview)e.automatedReview=autoFor(e);}
+    for(const e of result.allCandidates??[]){if(!e.automatedReview)e.automatedReview=autoFor(e);if(e.automatedReview?.status==="AUTO_VERIFIED")autoReviews++;}
     result.registry={requestMetrics:this.get("adaptive_request_metrics"),researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
     result.intelligence.coverage=coverageSummary(rows,now);
     const activeDue=new Set([...this.sql.exec("SELECT k FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date(now).toISOString())].map(row=>row.k));
@@ -511,7 +549,7 @@ export class Radar {
       return activeDue.has(e.network+":"+e.mint);
     }).length;
     const totalFreshActive=Object.values(result.intelligence.coverage??{}).reduce((n,c)=>n+(c?.fresh??0),0);
-    const stageCounts={discovered:rows.length,metadataScreened:rows.filter(e=>Boolean(e.metadataClaims?.links?.length||e.metadataJsonClaims?.links?.length||e.socialEvidence?.website||e.socialEvidence?.x||e.publicSocial?.links?.length)).length,marketFetched:rows.filter(e=>Boolean(marketSample(e,now))).length,securityChecked:rows.filter(e=>Boolean(e.checkedAt||e.authorities||e.evmContractAudit||e.thirdPartyRisk||(e.sellability?.state&&e.sellability.state!=="unknown"))).length,researchPending:result.pending?.length??0,underReview:rows.filter(e=>Boolean(e.checkedAt||e.authorities||e.holders||e.evmContractAudit)).length,watchlistEligible:rows.filter(e=>e.lifecycle==="WATCHLIST_ELIGIBLE").length,eliteEligible:result.overall?.length??0,refreshPending:result.refresh?.length??0,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,deepStarted:result.registry.dailyPrefilter?.deepStarted??0,deepStartedDaily:result.registry.dailyPrefilter?.deepStarted??0,metadataOnlyDaily:result.registry.dailyPrefilter?.metadataOnly??0};
+    const stageCounts={discovered:rows.length,metadataScreened:rows.filter(e=>Boolean(e.metadataClaims?.links?.length||e.metadataJsonClaims?.links?.length||e.socialEvidence?.website||e.socialEvidence?.x||e.publicSocial?.links?.length)).length,marketFetched:rows.filter(e=>Boolean(marketSample(e,now))).length,securityChecked:rows.filter(e=>Boolean(e.checkedAt||e.authorities||e.evmContractAudit||e.thirdPartyRisk||(e.sellability?.state&&e.sellability.state!=="unknown"))).length,researchPending:result.pending?.length??0,underReview:rows.filter(e=>Boolean(e.checkedAt||e.authorities||e.holders||e.evmContractAudit)).length,automatedAudited:autoReviews,watchlistEligible:rows.filter(e=>e.lifecycle==="WATCHLIST_ELIGIBLE").length,eliteEligible:result.overall?.length??0,refreshPending:result.refresh?.length??0,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,deepStarted:result.registry.dailyPrefilter?.deepStarted??0,deepStartedDaily:result.registry.dailyPrefilter?.deepStarted??0,metadataOnlyDaily:result.registry.dailyPrefilter?.metadataOnly??0};
     result.registry.stageTelemetry=stageCounts;
     result.registry.activeFreshness={fresh:totalFreshActive,total:rows.length,pct:rows.length?Math.round((totalFreshActive/rows.length)*1000)/10:0};
     result.registry.exactRefreshBacklog=activeDue.size-covered;
@@ -526,6 +564,7 @@ export class Radar {
       result.registry.lastCycle={at:maintenance.at,id:maintenance.id,policy:maintenance.policy,mode:"minimum coverage"};
     }
     result.intelligence.reviewCount=REVIEWED_PROJECTS.length;
+    result.intelligence.automatedReviewCount=autoReviews;
     result.intelligence.task=this.get("evidence_task");
     result.summary=Object.fromEntries(["all","solana","bsc","ethereum"].map(chain=>[chain,cohortSummary(result,chain)]));
     result.decisions=[...this.sql.exec("SELECT payload FROM competitive_decisions ORDER BY at DESC LIMIT 40")].map(r=>JSON.parse(r.payload));
@@ -614,7 +653,7 @@ export class Radar {
       const liveChanges=rankingChanges({overall:last?.live??[]},{at:next.at,overall:next.live,alphaObservations:next.alphaObservations});
       this.put("top10_snapshot",{at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))});
       if(liveChanges.entered.length||liveChanges.removed.length||liveChanges.moved.length){const compact=xs=>xs.map(e=>({key:e.key,name:e.name,network:e.network,rank:e.rank,score:e.score,reason:e.reason??null,alpha:e.alpha?Object.fromEntries(Object.entries(e.alpha.scores).map(([k,v])=>[k,v.score])):null}));this.put("top10_live_history",[{at:next.at,entered:compact(liveChanges.entered),removed:compact(liveChanges.removed),moved:liveChanges.moved},...(this.get("top10_live_history")??[])].slice(0,30));}
-      if(this.infra.status().profile&&!changes.entered.length&&!changes.removed.length&&!riskAlerts.length){
+      if(this.infra.status().profile){
        try{await this.recordAlpha(next);this.put("alpha_outcome_status",{state:"ok",at:next.at});}catch{this.put("alpha_outcome_status",{state:"degraded",at:next.at,reason:"Outcome persistence failed"});}
        try{await this.recordAggregate(next);this.put("aggregate_status_v51",{state:"ok",at:new Date().toISOString()});}catch{this.put("aggregate_status_v51",{state:"degraded",at:new Date().toISOString()});}
        try{this.put("recovery_status_v51",this.recoveryState());}catch{}
@@ -659,7 +698,7 @@ export class Radar {
     this.alarmRunning=true;
     let infra;
     try{
-      const recoveryKey=String(BUILD_RELEASE)+":v9.1-goplus-raw";
+      const recoveryKey=String(BUILD_RELEASE)+":v9.2-goplus-adaptive";
       if(this.get("v9_provider_recovery_key")!==recoveryKey){
         this.put("v9_provider_recovery_key",recoveryKey);
         this.put("goplus_token",null);
@@ -693,6 +732,30 @@ export class Radar {
           try{
             const summary=await maintain(this,BUILD_RELEASE);
             venueOnly=summary?.venueOnly===true;
+            if(infra.mode==="paced"&&(infra.budgetBreakdown?.researchRemaining??0)>512){
+              try{
+                if(Date.now()-(this.get("alpha_outcome_paced_at")??0)>=180000){
+                  const rank=this.lastComputedRank??this.top10();
+                  this.lastComputedRank=rank;
+                  if(rank){
+                    this.put("alpha_outcome_paced_at",Date.now());
+                    await this.recordAlpha(rank);
+                    this.put("alpha_outcome_status",{state:"ok",at:rank.at});
+                    await this.recordAggregate(rank);
+                    this.put("aggregate_status_v51",{state:"ok",at:new Date().toISOString()});
+                  }
+                }
+              }catch{}
+            }
+            if(infra.mode==="paced"&&!venueOnly&&(infra.budgetBreakdown?.researchRemaining??0)>1500&&Date.now()<this.cycle.deadline-8000){
+              try{
+                const cursor=this.get("paced_step_cursor")??0;
+                this.put("paced_step_cursor",(cursor+1)%3);
+                if(cursor===0)await this.evmScan();
+                else if(cursor===1)await this.profileScan();
+                else if(cursor===2&&this.infra.status().spentUnits+400<this.infra.policy.researchLimit)await this.scan();
+              }catch{}
+            }
             if(summary)await this.verifyDelivery(this.lastComputedRank);
           }finally{this.infra.finishCoverage(infra.spentUnits,venueOnly);}
         }
@@ -907,10 +970,15 @@ export class Radar {
         this.sql.exec("INSERT INTO research_queue(mint,signature,kind,created,next,tries) VALUES(?,?,?,?,?,0) ON CONFLICT(mint) DO UPDATE SET signature=CASE WHEN excluded.kind='migration' THEN excluded.signature ELSE research_queue.signature END,kind=CASE WHEN excluded.kind='migration' THEN excluded.kind ELSE research_queue.kind END,next=CASE WHEN excluded.kind='migration' THEN excluded.next ELSE research_queue.next END",e.mint,e.signature,e.kind,e.observedAt,e.observedAt);
       }
       let enriched=0,sent=0,metadataOnly=0,deepStarted=0,metadataProbes=0;const qualified=[];let quote=null;const scanDeadline=Date.now()+35000;
-      // Stalled queue watchdog: revive stuck zero-try research items and overdue multi-chain records.
+      // Stalled queue watchdog: revive stuck zero-try research items and overdue multi-chain records only when matching rows exist.
       const stallCutoff=new Date(Date.now()-15*60000).toISOString();
-      this.sql.exec("UPDATE research_queue SET next=? WHERE tries=0 AND next<? AND created>=?",new Date().toISOString(),stallCutoff,new Date(Date.now()-86400000).toISOString());
-      this.sql.exec("UPDATE competitive_candidates SET due=? WHERE state='DISCOVERED' AND retries=0 AND due<?",new Date().toISOString(),stallCutoff);
+      const stallDay=new Date(Date.now()-86400000).toISOString();
+      if([...this.sql.exec("SELECT 1 FROM research_queue WHERE tries=0 AND next<? AND created>=? LIMIT 1",stallCutoff,stallDay)].length){
+        this.sql.exec("UPDATE research_queue SET next=? WHERE tries=0 AND next<? AND created>=?",new Date().toISOString(),stallCutoff,stallDay);
+      }
+      if([...this.sql.exec("SELECT 1 FROM competitive_candidates WHERE state='DISCOVERED' AND retries=0 AND due<? LIMIT 1",stallCutoff)].length){
+        this.sql.exec("UPDATE competitive_candidates SET due=? WHERE state='DISCOVERED' AND retries=0 AND due<?",new Date().toISOString(),stallCutoff);
+      }
       // Bounded enrichment, prefer migration then one fresh creation; gaps are explicit.
       const preferRepeat=Math.floor(Date.now()/60000)%3===0;const deep=preferRepeat;const watched=JSON.stringify(this.get("watchlist")??[]);
       const dueRows=[...this.sql.exec("SELECT * FROM research_queue WHERE next<=? AND created>=? ORDER BY CASE WHEN mint IN (SELECT value FROM json_each(?)) THEN 0 ELSE 1 END, next ASC LIMIT 24",new Date().toISOString(),new Date(Date.now()-86400000).toISOString(),watched)];
@@ -1070,9 +1138,12 @@ export class Radar {
       }
       const prefilter={policy:PRIORITY_POLICY,at:new Date().toISOString(),metadataOnly,deepStarted,metadataProbes};this.put("research_prefilter_status",prefilter);const day=prefilter.at.slice(0,10),prior=this.get("research_prefilter_daily");this.put("research_prefilter_daily",{day,metadataOnly:(prior?.day===day?prior.metadataOnly:0)+metadataOnly,deepStarted:(prior?.day===day?prior.deepStarted:0)+deepStarted,metadataProbes:(prior?.day===day?prior.metadataProbes:0)+metadataProbes});
       for(const e of qualified.sort((a,b)=>b.candidate.rank-a.candidate.rank)){if(canNotify(this.settings(),e)&&solAlertGate(e)&&candidate(e)&&await this.notify(this.enrichDisplay(e))){sent++;break;}}
-      this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
-      this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
-      this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM wallet_observed_buy WHERE firstAt<?",new Date(Date.now()-30*86400000).toISOString());
+      if(Date.now()-(this.get("scan_cleanup_at")??0)>=300000){
+        this.put("scan_cleanup_at",Date.now());
+        this.sql.exec("DELETE FROM research_queue WHERE created<?",new Date(Date.now()-86400000).toISOString());
+        this.sql.exec("DELETE FROM snapshots WHERE at<?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM curve_samples WHERE at<?",new Date(Date.now()-7*86400000).toISOString());
+        this.sql.exec("DELETE FROM events WHERE observed < ?",new Date(Date.now()-7*86400000).toISOString());this.sql.exec("DELETE FROM wallet_observed_buy WHERE firstAt<?",new Date(Date.now()-30*86400000).toISOString());
+      }
       try{this.evaluate();}catch{}
       if(!discovery.failed)this.put("last_successful_scan",new Date().toISOString());
       this.put("status",{release:BUILD_RELEASE,started,finished:new Date().toISOString(),state:discovery.failed?"degraded":"ok",lastSuccessfulScan:this.get("last_successful_scan"),reason:discovery.failed?feedError:null,received:events.length,added,enriched,sent,source:discovery.source,inspected:discovery.inspected,matched:discovery.matched??null,scanned:discovery.scanned??null,partial:discovery.partial??true,credits:discovery.credits??null,estimatedCreditBudget:this.get("credit_budget"),feedError,mode:"bounded minute sampling; launches can be missed"});

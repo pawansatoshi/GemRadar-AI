@@ -49,7 +49,7 @@ const server=createServer((req,res)=>{
   if(req.url.startsWith("/api/events")){
     res.writeHead(fail?503:200,{"content-type":"application/json"});
     res.end(fail?"{}":JSON.stringify({
-      version:"v8.1",events:[],evmEvents:[],
+      version:"v9",events:[],evmEvents:[],
       activeFreshness:{fresh:1,total:2,pct:50},
       telegram:{state:"ready",latency:{p50Ms:210,p95Ms:480,p99Ms:620,count:12}},
       infrastructure:{mode:"balanced",spentUnits:8000,researchLimit:30000,totalLimit:40000,reservedUnits:8192,reportedSqlRowsThisInstance:3000,resetAt:at(now+3600000),alarmMs:60000,rankingMs:120000,budgetBreakdown:{researchSpent:8000,researchLimit:30000,strictProtectedReserve:2000}},
@@ -97,7 +97,7 @@ try{
     const errors=[];
     p.on("pageerror",e=>errors.push(e.message));
     await p.goto("http://127.0.0.1:"+server.address().port+"/");
-    await p.getByRole("heading",{name:"GemRadar Intelligence V8"}).waitFor();
+    await p.getByRole("heading",{name:"GemRadar Intelligence V9"}).waitFor();
     await p.getByText("Browser test research token with a long name",{exact:false}).first().waitFor();
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true,"Horizontal overflow "+viewport.width+"x"+viewport.height+" on "+browserName);
 

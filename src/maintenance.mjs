@@ -56,13 +56,14 @@ async function evm(radar,chain,now,records,venueOnly){
  }
  if(!venueOnly||info.retryAt)radar.put("evm_event_sources_"+chain,sources);
  if(venueOnly)return {state:result.ok?"ok":"degraded",reason:result.reason,retryAt:info.retryAt,mark,candidate};
- // Advance a finalized cursor only after the selected event has been durably retained.
+ // Advance a finalized cursor only after the selected events have been durably retained.
+ const ingested=rows.slice(-8);
+ for(const ev of ingested)radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,ev.mint,ev.observedAt,JSON.stringify(ev));
  const event=rows.at(-1);
- if(event)radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,event.mint,event.observedAt,JSON.stringify(event));
  if(result.ok)radar.put("evm_event_cursor_"+chain,result.cursor);
- const status={...info,provider,sources,received:rows.length,sampled:event?1:0,partial:info.partial||rows.length>1,state:result.ok?"ok":"degraded",at:iso(Date.now())};
+ const status={...info,provider,sources,received:rows.length,sampled:ingested.length,partial:info.partial||rows.length>ingested.length,state:result.ok?"ok":"degraded",at:iso(Date.now())};
  radar.put("evm_event_status_"+chain,status);
- return {state:status.state,reason:status.reason,at:status.at,received:rows.length,retryAt:info.retryAt,mark,event,candidate};
+ return {state:status.state,reason:status.reason,at:status.at,received:rows.length,retryAt:info.retryAt,mark,event,rows:rows.slice(-6),candidate};
 }
 async function dex(radar,chain,batch){
  if(!batch.length)return {state:"empty",marks:[]};
@@ -118,12 +119,15 @@ export async function maintain(radar,release,now=Date.now()){
  const records=[...byKey.values()].filter(validCandidate).sort(order);
  const turn=chains[(scan-1)%3],network=scan%2?"bsc":"ethereum";
  const batch=records.filter(e=>e.network===turn&&!fresh(time(saved[key(e)]),now)).slice(0,30);
+ const evmCatchupChain=turn==="solana"?network:null;
+ const evmCatchupBatch=evmCatchupChain?records.filter(e=>e.network===evmCatchupChain&&!fresh(time(saved[key(e)]),now)).slice(0,20):[];
  const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
 
- const [sol,bsc,ethereum,pairs,pools]=await Promise.all([
+ const [sol,bsc,ethereum,pairs,evmCatchupPairs,pools]=await Promise.all([
   guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
   ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
   venueOnly?{state:"deferred"}:guarded(()=>dex(radar,turn,batch)),
+  venueOnly||!evmCatchupBatch.length?{state:"deferred",marks:[]}:guarded(()=>dex(radar,evmCatchupChain,evmCatchupBatch)),
   venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,network))
  ]);
  const marks={},tried={};
@@ -132,6 +136,7 @@ export async function maintain(radar,release,now=Date.now()){
   if(attempts[k])tried[k]=attempts[k];
  }
  if(pairs.state==="ok")for(const e of batch)tried[key(e)]=now;
+ if(evmCatchupPairs?.state==="ok")for(const e of evmCatchupBatch)tried[key(e)]=now;
  if(["observed","no comparable quote"].includes(sol.curveState))for(const e of curves)tried[key(e)]=now;
  const remember=m=>{
   const k=key(m);
@@ -148,14 +153,16 @@ export async function maintain(radar,release,now=Date.now()){
    marks[k]={...existing,sampleHistory:nextHist};
   }
  };
- for(const m of [...(pairs.marks??[]),...(sol.marks??[])])remember(m);
+ for(const m of [...(pairs.marks??[]),...(evmCatchupPairs?.marks??[]),...(sol.marks??[])])remember(m);
  const additions=[];
  for(const [c,source] of [["bsc",bsc],["ethereum",ethereum]]){
-  const found=pools.chain===c?pools.rows?.find(e=>e.market?.priceUsd>0):null;
+  const foundRows=pools.chain===c?(pools.rows??[]).filter(e=>e.market?.priceUsd>0).slice(0,4):[];
   if(source.candidate)tried[key(source.candidate)]=now;
-  const pick=found??source.event??source.mark;
-  if(pick)additions.push(pick);
-  if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
+  const chainPicks=foundRows.length?foundRows:(Array.isArray(source.rows)&&source.rows.length?source.rows.slice(0,4):[source.event??source.mark].filter(Boolean));
+  for(const pick of chainPicks){
+   additions.push(pick);
+   if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
+  }
   if(source.mark)remember(marketMark(source.mark,source.mark.market));
   if(venueOnly)continue;
   const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
@@ -165,7 +172,7 @@ export async function maintain(radar,release,now=Date.now()){
  if(sol.event)additions.push({...sol.event,network:"solana"});
  // Bounded 1-token authenticated GoPlus audit on full maintenance passes so security telemetry stays live under paced budgets.
  if(!venueOnly&&!radar.env?.PREVIEW_MODE&&radar.env?.GOPLUS_APP_KEY&&radar.env?.GOPLUS_APP_SECRET&&typeof radar.auditGoPlus==="function"){
-  const auditTarget=records.find(e=>e.network===turn&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>!e.evmContractAudit&&!e.thirdPartyRisk)??records[0];
+  const auditTarget=records.find(e=>e.network===turn&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>e.network!=="solana"&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>!e.evmContractAudit&&!e.thirdPartyRisk)??records[0];
   if(auditTarget){
    try{
     const gp=await radar.auditGoPlus(auditTarget.network,auditTarget.mint);

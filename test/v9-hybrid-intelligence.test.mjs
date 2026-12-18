@@ -344,3 +344,64 @@ test("GoPlus sends raw Authorization token without Bearer prefix and Solana slot
   assert.equal(al.chainStates.solana, "ok");
 });
 
+test("buildAutomatedProjectReview computes deterministic 6-check Zero-LLM audit and wires into Worker top10", async () => {
+  const { buildAutomatedProjectReview } = await import("../src/hybrid-intelligence.mjs");
+  const { radar, sql } = makeRadar();
+  const now = Date.now();
+  const fresh = new Date(now - 20000).toISOString();
+  const tok = {
+    network: "ethereum",
+    mint: "0x" + "6".repeat(40),
+    name: "AutoVerifyCoin",
+    symbol: "AVC",
+    observedAt: fresh,
+    checkedAt: fresh,
+    market: { pairAddress: "0x" + "7".repeat(40), source: "DEX Screener", checkedAt: fresh, priceUsd: 0.02, liquidityUsd: 24000, marketCap: 80000 },
+    evmContractAudit: { complete: true, ownerControlsClear: true, isProxy: false, isMintable: false, checkedAt: fresh },
+    sellability: { state: "simulation-passed", checkedAt: fresh, sellTax: 1 },
+    holders: { complete: true, top10OwnerPct: 12 },
+    creatorHoldingPct: 1,
+    assessment: { flags: [] },
+    socialEvidence: { website: "https://autoverify.example", x: "https://x.com/autoverify" },
+  };
+  const rev = buildAutomatedProjectReview(tok, now);
+  assert.equal(rev.status, "AUTO_VERIFIED");
+  assert.equal(rev.checksPassed, 6);
+  assert.equal(rev.manualXBadgeVerified, false);
+
+  const risky = buildAutomatedProjectReview({ ...tok, riskFlags: ["honeypot detected"] }, now);
+  assert.equal(risky.status, "FAIL_RISK");
+
+  sql.exec("INSERT INTO competitive_candidates VALUES(?,?,?,?,?,?,?,?,?)", "ethereum:" + tok.mint, "ethereum", "WATCHLIST_ELIGIBLE", fresh, fresh, fresh, null, 0, JSON.stringify(tok));
+  const rank = radar.top10();
+  assert.ok(rank.intelligence.automatedReviewCount >= 1);
+  assert.equal(rank.allCandidates[0].automatedReview.status, "AUTO_VERIFIED");
+});
+
+test("Paced mode runs bounded recordAlpha and recordAggregate after maintain without dropping outcome tracking", async () => {
+  const { radar, sql } = makeRadar();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({}), { status: 200 });
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    const fixedNow = Date.parse(day + "T10:00:00Z");
+    radar.infra.clock = () => fixedNow;
+    // Seed lease inside paced band (spentUnits = 25600 < 29488)
+    sql.exec("INSERT OR REPLACE INTO state VALUES(?,?)", "infra_write_lease_v6", JSON.stringify({ day, reserved: 25600, cost: 112 }));
+    let alphas = 0, aggregates = 0;
+    radar.pollCommands = async () => {};
+    radar.recordAlpha = () => { alphas++; };
+    radar.recordAggregate = () => { aggregates++; };
+    radar.evmScan = async () => {};
+    radar.profileScan = async () => {};
+    radar.scan = async () => {};
+    radar.updateTop10 = async () => {};
+    await radar.alarm();
+    assert.equal(alphas, 1);
+    assert.equal(aggregates, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+
