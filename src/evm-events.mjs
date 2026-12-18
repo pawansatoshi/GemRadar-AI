@@ -36,7 +36,7 @@ export function decodePairLogs(chain,logs,range,now=Date.now()){
  }
  return [...rows.values()].slice(0,30);
 }
-export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null}={}){
+export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null,venueOnly=false}={}){
  const cfg=EVM_EVENT_CONFIG[chain],url=provider??cfg?.url;if(!cfg||!EVENT_PROVIDERS[chain]?.includes(url))return {ok:false,reason:"unsupported-chain-or-provider"};
  let calls=0,mark=null;
  const end=Date.now()+18000;
@@ -51,6 +51,7 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
   if(observe){
    try{mark=await observe(read);}catch(e){if(e.retryAt)throw e;}
   }
+  if(venueOnly)return {ok:!!mark,mark,reason:mark?null:"No comparable reserve observation"};
   const head=await read("eth_getBlockByNumber",["finalized",false]),n=int(head?.number);
   if(n===null||!hash(head?.hash))throw Error("Finalized block unavailable");
   if(Number.isSafeInteger(cursor)&&n<cursor)return {ok:false,reason:"Finalized cursor regression",retryAt:now+300000,mark};
