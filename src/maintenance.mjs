@@ -36,15 +36,18 @@ function marketMark(e,m){
  const {socialClaims,...market}=m;
  return {network:e.network,mint:e.mint,liveMarket:market};
 }
-async function evm(radar,chain,now,records){
+async function evm(radar,chain,now,records,venueOnly){
  const sources=radar.eventSources(chain),provider=selectEventProvider(chain,sources,now);
  if(!provider)return {state:"cooldown",retryAt:Math.min(...Object.values(sources).map(s=>s.retryAt??Infinity))};
  const cursor=radar.get("evm_event_cursor_"+chain);
- const candidate=records.find(e=>e.poolEvent?.pairAddress===e.market?.pairAddress&&e.poolEvent?.pairAddress);
- const result=await scanFinalizedPairs(chain,cursor,{provider,observe:read=>reserveMark(chain,read,candidate)});
+ const candidate=records.find(e=>e.market?.pairAddress&&(
+  e.poolEvent?.pairAddress===e.market.pairAddress||e.market.provisional===true));
+ if(venueOnly&&!candidate)return {state:"pending",reason:"Awaiting factory pool"};
+ const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,observe:read=>reserveMark(chain,read,candidate)});
  const {rows=[],mark,...info}=result;
  sources[provider]={lastAttempt:now,retryAt:info.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};
- radar.put("evm_event_sources_"+chain,sources);
+ if(!venueOnly||info.retryAt)radar.put("evm_event_sources_"+chain,sources);
+ if(venueOnly)return {state:result.ok?"ok":"degraded",reason:result.reason,retryAt:info.retryAt,mark,candidate};
  // Advance a finalized cursor only after the selected event has been durably retained.
  const event=rows.at(-1);
  if(event)radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,event.mint,event.observedAt,JSON.stringify(event));
@@ -78,7 +81,13 @@ export async function maintain(radar,release,now=Date.now()){
  if(now-(previous.started??0)<120000||radar.settings().paused)return;
  const sequence=(previous.sequence??0)+1;
  const id=policy+"/maintenance/"+sequence;
- const plan={sequence,started:now,id,policy,state:"started",release};
+ const stride=radar.infra.pace().stride;
+ const venueOnly=previous.release===release&&Number.isSafeInteger(previous.lastFull)&&
+  sequence-previous.lastFull<stride;
+ // Full scan rotation is independent of the interleaving ratio.
+ const scan=(previous.scan??previous.sequence??0)+(venueOnly?0:1);
+ const plan={sequence,started:now,id,policy,state:"started",release,venueOnly,scan,
+  lastFull:venueOnly?previous.lastFull:sequence,stride};
  // Retain prior marks if interrupted. A restarted cycle advances the rotation.
  radar.put("coverage_v71",{...previous,...plan});
  const raw=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
@@ -87,14 +96,15 @@ export async function maintain(radar,release,now=Date.now()){
  const ranked=radar.protectedCandidates();
  const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
  const records=[...byKey.values()].filter(validCandidate).sort(order);
- const turn=chains[(sequence-1)%3],network=sequence%2?"bsc":"ethereum";
+ const turn=chains[(scan-1)%3],network=scan%2?"bsc":"ethereum";
  const batch=records.filter(e=>e.network===turn&&!fresh(time(saved[key(e)]),now)).slice(0,30);
  const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
 
  const [sol,bsc,ethereum,pairs,pools]=await Promise.all([
-  guarded(()=>radar.maintenanceSol(curves,now)),
-  ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c)))),
-  guarded(()=>dex(radar,turn,batch)),guarded(()=>gecko(radar,network))
+  guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
+  ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
+  venueOnly?{state:"deferred"}:guarded(()=>dex(radar,turn,batch)),
+  venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,network))
  ]);
  const marks={},tried={};
  for(const [k] of byKey){
@@ -112,27 +122,30 @@ export async function maintain(radar,release,now=Date.now()){
  for(const [c,source] of [["bsc",bsc],["ethereum",ethereum]]){
   const found=pools.chain===c?pools.rows?.find(e=>e.market?.priceUsd>0):null;
   if(source.candidate)tried[key(source.candidate)]=now;
-  const pick=found??source.mark??source.event;
+  const pick=found??source.event??source.mark;
   if(pick)additions.push(pick);
   if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
   if(source.mark)remember(marketMark(source.mark,source.mark.market));
+  if(venueOnly)continue;
   const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
   radar.put("evm_status_"+c,{at:latest?iso(time(latest)):iso(Date.now()),state:latest?"ok":"degraded",
    received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
  }
  if(sol.event)additions.push({...sol.event,network:"solana"});
  // Keep writes bounded even if a provider returns hundreds of launches.
- radar.ingestCompetitive(additions,Date.now());
- radar.trimCompetitive(Date.now(),true);
+ if(!venueOnly){
+  radar.ingestCompetitive(additions,Date.now());
+  radar.trimCompetitive(Date.now(),true);
+ }
  // Durable price-only cache. A full risk job remains due even after a quote.
  const detail=x=>({state:x.state,reason:x.reason??null,retryAt:x.retryAt??null,received:x.received??null});
  const at=iso(Date.now());
  const checkpoint={...plan,at,state:"completed",attempts:tried,marks,
   sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
-   dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
+   dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
  radar.put("coverage_v71",checkpoint);
  const rank=radar.top10();
- const summary={id,policy,at,reason:rank.qualified?"STRICT_PASS":"ABSTAIN",eligible:rank.qualified,
+ const summary={id,policy,at,venueOnly,scan,stride,reason:rank.qualified?"STRICT_PASS":"ABSTAIN",eligible:rank.qualified,
   coverage:rank.intelligence.coverage,reasons:rank.intelligence.groups};
  radar.put("maintenance_decisions",[summary,...(radar.get("maintenance_decisions")??[])].slice(0,24));
  radar.lastComputedRank=rank;

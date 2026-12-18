@@ -366,12 +366,17 @@ export class Radar {
     result.registry={requestMetrics:this.get("adaptive_request_metrics"),researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle")};
     result.intelligence.coverage=coverageSummary(rows,now);
     const activeDue=new Set([...this.sql.exec("SELECT k FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date(now).toISOString())].map(row=>row.k));
+    let nextExpiry=Infinity;
     const covered=rows.filter(e=>{
       const m=marketSample(e,now);
-      return activeDue.has(e.network+":"+e.mint)&&m?.venue&&m.source&&!/aggregate/i.test(m.source)&&now-Date.parse(m.at)<180000;
+      const at=Date.parse(m?.at);
+      if(!m?.venue||!m.source||/aggregate/i.test(m.source)||!(at<=now&&now-at<180000))return false;
+      nextExpiry=Math.min(nextExpiry,at+180000);
+      return activeDue.has(e.network+":"+e.mint);
     }).length;
     result.registry.exactRefreshBacklog=activeDue.size-covered;
     result.registry.coveredWhileDue=covered;
+    result.registry.nextMarketExpiry=Number.isFinite(nextExpiry)?nextExpiry:null;
     result.intelligence.maintenance=this.get("maintenance_decisions")?.[0]??null;
     result.intelligence.sources=maintenance.sources??null;
     result.intelligence.maintenanceState=maintenance.state??null;
@@ -483,8 +488,9 @@ export class Radar {
   async alarm(){
     if(this.alarmRunning)return;
     this.alarmRunning=true;
+    let infra;
     try{
-      const infra=this.infra.status();
+      infra=this.infra.status();
       this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+45000};
       if(!this.infra.canResearch()){
         if(this.infra.canCommand()){
@@ -492,10 +498,12 @@ export class Radar {
           try{await this.pollCommands(true);}finally{this.infra.commandBudget=null;}
         }
         if(!this.settings().paused&&this.infra.startCoverage()){
+          let venueOnly=false;
           try{
             const summary=await maintain(this,BUILD_RELEASE);
+            venueOnly=summary?.venueOnly===true;
             if(summary)await this.verifyDelivery(this.lastComputedRank);
-          }finally{this.infra.finishCoverage(infra.spentUnits);}
+          }finally{this.infra.finishCoverage(infra.spentUnits,venueOnly);}
         }
         return;
       }
@@ -514,7 +522,7 @@ export class Radar {
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      try{await this.scheduleAlarm(this.infra.delay());this.infra.checkpoint();}
+      try{await this.scheduleAlarm(this.infra.delay());this.infra.checkpoint(infra);}
       catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
       finally{this.alarmRunning=false;}
     }
@@ -563,6 +571,18 @@ export class Radar {
     try{const r=await this.providerJSON("dex-sol-quote","https://api.dexscreener.com/token-pairs/v1/solana/"+SOL,Array.isArray);if(r.ok){const q=solQuote(r.data,Date.parse(r.at));if(q){this.put("sol_quote",q);return q;}}}catch{}
     return this.coinbaseQuote();
   }
+  async venueSol(curves){
+    if(!curves.length||!this.env.HELIUS_API_KEY)return {state:"unavailable",marks:[]};
+    if(this.get("helius_retry_at")>Date.now())return {state:"cooldown",retryAt:this.get("helius_retry_at"),marks:[]};
+    // Debit both reads before dispatch. No refunds for an incomplete batch.
+    this.reserve(2);
+    const quote=await this.coinbaseQuote(false);
+    const marks=await curveBatch(curves,async(method,params)=>{
+      try{return await rpc(this.env,method,params);}
+      catch(e){if(e.retryAt>Date.now())this.put("helius_retry_at",Math.max(this.get("helius_retry_at")??0,e.retryAt));throw e;}
+    },quote);
+    return {state:marks.length?"ok":"degraded",marks,curveState:marks.length?"observed":"no comparable quote"};
+  }
   async maintenanceSol(curves,now){
     const started=new Date(now).toISOString();
     let events=[],added=0,event=null,marks=[],curveState="unavailable",source="PumpPortal maintenance sample";
@@ -601,7 +621,7 @@ export class Radar {
     }
     return {event,marks,curveState,received:events.length,state};
   }
-  async coinbaseQuote(){
+  async coinbaseQuote(cache=true){
     const old=this.get("sol_quote");
     if(old&&Date.now()-Date.parse(old.observedAt??old.checkedAt)<120000)return old;
     if(this.get("coinbase_retry_at")>Date.now())return null;
@@ -609,7 +629,7 @@ export class Radar {
       const r=await fetch("https://api.exchange.coinbase.com/products/SOL-USD/ticker",{signal:AbortSignal.timeout(5000),redirect:"manual"});
       if(!r.ok){this.put("coinbase_retry_at",Date.now()+Math.max(60000,retryDelay(r.status,r.headers.get("retry-after"))));return null;}
       const quote=quoteFallback(await boundedJSON(r));
-      if(quote)this.put("sol_quote",quote);
+      if(cache&&quote)this.put("sol_quote",quote);
       return quote;
     }catch{return null;}
   }
@@ -943,7 +963,7 @@ export class Radar {
     const minute=Math.floor(Date.now()/60000);
     if(this.publicMinute!==minute){this.publicMinute=minute;this.publicRequests=0;}
     if(++this.publicRequests>120)return new Response("Retry shortly",{status:429,headers:{"Retry-After":"60","Cache-Control":"no-store"}});
-    if(this.readSnapshot&&Date.now()-this.readSnapshot.at<15000&&this.readSnapshot.payload.top10.qualified===0)return json(this.readSnapshot.payload);
+    if(this.readSnapshot&&Date.now()-this.readSnapshot.at<15000&&this.readSnapshot.payload.top10.qualified===0&&Date.now()<(this.readSnapshot.payload.top10.registry.nextMarketExpiry??Infinity))return json(this.readSnapshot.payload);
     const status=this.get("status")??{state:"not yet scanned"};
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];

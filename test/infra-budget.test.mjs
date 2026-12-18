@@ -70,3 +70,56 @@ test("malformed or future ledger never grants a fresh lease",()=>{
   assert.throws(()=>new InfraBudget(f.sql,{clock:f.clock}).status(),/invalid/);
  }
 });
+test("production pacing reserves a full pass while targeting observations inside the freshness window",()=>{
+ const f=fixture(),start=Date.parse("2026-12-18T01:45:00Z");
+ f.setTime(start);
+ f.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day:"2026-12-18",reserved:14976,cost:112}));
+ const radar=new InfraBudget(f.sql,{clock:f.clock});
+ assert.equal(radar.pace().stride,8);
+ assert.ok(radar.delay()>=125000&&radar.delay()<165000);
+ const used=radar.status().spentUnits;
+ radar.startCoverage();
+ for(let n=0;n<5;n++)radar.exec("INSERT INTO samples VALUES(?,?)",n,1);
+ radar.finishCoverage(used,true);
+ radar.alarm();radar.checkpoint();
+ const next=new InfraBudget(f.sql,{clock:f.clock});
+ assert.equal(next.status().estimatedVenueUnits,34);
+ assert.equal(next.status().estimatedCycleUnits,112);
+ assert.equal(next.status().spentUnits,used+34);
+ f.setTime(nextUtc(start));
+ assert.equal(next.status().spentUnits,0);
+ assert.equal(next.canResearch(),true);
+});
+test("paced rotation with cold starts keeps the command reserve and slows down if writes increase",()=>{
+ const f=fixture(),start=Date.parse("2026-12-18T01:45:00Z");
+ f.setTime(start);
+ f.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day:"2026-12-18",reserved:14976,cost:112}));
+ let n=0,full=0,last=0;
+ while(f.clock()<nextUtc(start)&&n<800){
+  const meter=new InfraBudget(f.sql,{clock:f.clock}),before=meter.status().spentUnits;
+  if(!meter.startCoverage())break;
+  const venue=n>0&&n-last<meter.pace().stride;
+  if(!venue){full++;last=n;}
+  for(let x=0;x<(venue?5:44);x++)meter.exec("INSERT INTO samples VALUES(?,?)",100*n+x,x);
+  meter.finishCoverage(before,venue);
+  const delay=meter.delay();
+  meter.alarm();meter.checkpoint();
+  assert.ok(meter.status().reservedUnits<=38000&&!meter.status().overrun);
+  f.setTime(f.clock()+delay+6000);n++;
+ }
+ assert.ok(n>450&&n<600&&full>=55);
+ const g=fixture();
+ g.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day:"2026-12-17",reserved:34000,cost:160,venueCost:48}));
+ assert.ok(new InfraBudget(g.sql,{clock:g.clock}).delay()>180000);
+});
+test("last reconciled alarm usage survives a restart, excludes lease SQL and expires at reset",()=>{
+ const f=fixture(),a=new InfraBudget(f.sql,{clock:f.clock}),start=a.status();
+ a.exec("INSERT INTO samples VALUES(?,?)",1,1);
+ a.alarm();
+ assert.ok(a.checkpoint(start));
+ const b=new InfraBudget(f.sql,{clock:f.clock});
+ assert.deepEqual(b.status().lastCheckpoint,{at:new Date(base).toISOString(),units:26,sqlReads:null,sqlRowsWritten:1});
+ assert.equal(b.status().reportedSqlRowsThisInstance,0);
+ f.setTime(nextUtc(base));
+ assert.equal(b.status().lastCheckpoint,null);
+});
