@@ -58,6 +58,25 @@ export const skills=Object.freeze(Object.fromEntries([
  [summarize,"candidate decisions","distribution",180000,0],[views,"verified ranks","shortlists",180000,0]
 ].map(([run,input,output,freshMs,requests])=>[run.name,Object.freeze({run,policy,input,output,evidence:input,freshMs,requests,timeoutMs:requests?16000:100,confidence:"rule-based",failure:"abstain"})])));
 
+export const capabilities=Object.freeze([
+ {id:"plan",module:"core",version:policy,input:"due queues + ledger",output:"batch",freshMs:60000,maxRequests:2,promotion:"read-only",failure:"abstain"},
+ {id:"assess",module:"core",version:policy,input:"strict audit + venue",output:"decision",freshMs:180000,maxRequests:0,promotion:"read-only",failure:"abstain"},
+ {id:"summarize",module:"core",version:policy,input:"candidate decisions",output:"distribution",freshMs:180000,maxRequests:0,promotion:"read-only",failure:"abstain"},
+ {id:"views",module:"core",version:policy,input:"verified ranks",output:"shortlists",freshMs:180000,maxRequests:0,promotion:"read-only",failure:"abstain"},
+ {id:"evaluate",module:"core",version:policy,input:"frozen decisions and outcomes",output:"strata",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"},
+ {id:"disagreementAudit",module:"adaptive-intelligence",version:"prospective-disagreement-audit-v1",input:"chronological holdout outcomes",output:"policy disagreement report",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"},
+ {id:"shadowCalibration",module:"adaptive-intelligence",version:"shadow-calibration-v1",input:"purged training and holdout outcomes",output:"calibrated brier comparison",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"},
+ {id:"driftAudit",module:"core",version:"drift-audit-v1",input:"chronological observed outcome windows",output:"longitudinal drift report",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"},
+ {id:"paperSummary",module:"paper-research",version:"paper-v1",input:"ordered delayed entry/exit observations",output:"hypothetical cost-adjusted simulation",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"},
+ {id:"freshnessCostReport",module:"maintenance",version:policy,input:"maintenance decisions and infra ledger",output:"freshness vs cost telemetry",freshMs:180000,maxRequests:0,promotion:"read-only",failure:"abstain"},
+ {id:"promotionGate",module:"core",version:"promotion-gate-v1",input:"calibration, drift, disagreement, paper, infra",output:"manual review readiness",freshMs:3600000,maxRequests:0,promotion:"shadow-only",failure:"abstain"}
+]);
+
+export function auditCapabilities(now=Date.now()){
+ const list=capabilities.map(c=>({...c,compliant:Boolean(c.version&&c.failure==="abstain"&&Number.isSafeInteger(c.maxRequests)&&c.maxRequests>=0&&Number.isFinite(c.freshMs)&&c.freshMs>0&&["read-only","shadow-only"].includes(c.promotion))}));
+ return {version:"capability-audit-v1",policy,at:new Date(now).toISOString(),total:list.length,compliant:list.filter(c=>c.compliant).length,allFailClosed:list.every(c=>c.compliant),capabilities:list};
+}
+
 // Descriptive uncertainty conditional on comparable follow-up. Never a promotion trigger.
 export function interval(wins,n){
  if(!n)return null;
@@ -88,3 +107,55 @@ export function evaluate(rows,minutes){
  }
  return {policy,minutes,source:"alpha_outcomes",reason:"SHADOW_ONLY",strata,costPct:2};
 }
+
+export function driftAudit(rows,minutes=60,{minWindowSamples=20,maxWinRateShift=0.2,maxMissingShift=0.25}={}){
+ const ordered=(rows??[]).filter(r=>r.minutes===minutes&&Number.isFinite(Date.parse(r.baselineAt))&&r.baseline?.market?.venue&&!r.baseline?.decision?.veto)
+  .sort((a,b)=>Date.parse(a.baselineAt)-Date.parse(b.baselineAt));
+ const mid=Math.floor(ordered.length/2);
+ const summarizeWindow=window=>{
+  const total=window.length;
+  const observed=window.filter(r=>r.outcome?.status==="observed"&&Number.isFinite(r.outcome.returnPct)&&Date.parse(r.outcome.at)>=Date.parse(r.baselineAt)+minutes*60000);
+  const wins=observed.filter(r=>r.outcome.returnPct>2).length;
+  const missingRate=total?(total-observed.length)/total:null;
+  const winRate=observed.length?wins/observed.length:null;
+  const returns=observed.map(r=>r.outcome.returnPct);
+  const meanReturnPct=returns.length?returns.reduce((a,b)=>a+b,0)/returns.length:null;
+  return {total,observed:observed.length,missing:total-observed.length,missingRate,wins,winRate,meanReturnPct};
+ };
+ const early=summarizeWindow(ordered.slice(0,mid)),recent=summarizeWindow(ordered.slice(mid));
+ const ready=early.observed>=minWindowSamples&&recent.observed>=minWindowSamples;
+ if(!ready){
+  return {version:"drift-audit-v1",minutes,ready:false,status:"insufficient-evidence",driftAlert:null,winRateShift:null,missingRateShift:null,early,recent,scope:"Longitudinal holdout drift check; abstains below minimum sample gate"};
+ }
+ const winRateShift=recent.winRate-early.winRate;
+ const missingRateShift=recent.missingRate-early.missingRate;
+ const driftAlert=Math.abs(winRateShift)>maxWinRateShift||Math.abs(missingRateShift)>maxMissingShift;
+ return {version:"drift-audit-v1",minutes,ready:true,status:driftAlert?"drift-detected":"stable",driftAlert,winRateShift,missingRateShift,early,recent,scope:"Sequential chronological windows; descriptive stability check only, never auto-promotes"};
+}
+
+export function resourceBenchmark(decisions=[],infra=null,discovery={}){
+ const list=Array.isArray(decisions)?decisions:[];
+ const units=list.map(d=>d?.deltaUnits).filter(x=>typeof x==="number"&&Number.isFinite(x)&&x>=0);
+ const avgUnitsPerPass=units.length?units.reduce((a,b)=>a+b,0)/units.length:infra?.lastCheckpoint?.units??null;
+ const chainLatencies=Object.fromEntries(chains.map(c=>{
+  const st=discovery?.[c]?.stats;
+  return [c,{measured:st?.measured??0,p50Ms:st?.measured>0&&Number.isFinite(st.p50Ms)?st.p50Ms:null,p95Ms:st?.measured>0&&Number.isFinite(st.p95Ms)?st.p95Ms:null}];
+ }));
+ const researchHeadroom=infra&&Number.isFinite(infra.researchLimit)&&Number.isFinite(infra.spentUnits)?Math.max(0,infra.researchLimit-infra.spentUnits):null;
+ return {version:"resource-benchmark-v1",policy,passes:list.length,avgUnitsPerPass,researchHeadroom,overrun:infra?.overrun??null,mode:infra?.mode??null,chainLatencies,scope:"Measured discovery latencies and write-unit overhead; missing metrics remain null"};
+}
+
+export function promotionGate({calibration=null,drift=null,disagreement=null,paper=null,benchmark=null}={}){
+ const blockingGates=[];
+ if(!calibration?.ready)blockingGates.push("Shadow calibration holdout sample gate unmet");
+ else if(!(Number.isFinite(calibration.brier)&&Number.isFinite(calibration.baselineBrier)&&calibration.brier<calibration.baselineBrier))blockingGates.push("Shadow calibration Brier does not beat baseline");
+ if(!drift?.ready)blockingGates.push("Longitudinal drift validation sample gate unmet");
+ else if(drift.driftAlert)blockingGates.push("Longitudinal drift detected across chronological windows");
+ if(!disagreement?.ready)blockingGates.push("Prospective disagreement holdout gate unmet");
+ else if(!(Number.isFinite(disagreement.report?.balanced?.meanCostAdjustedPct)&&Number.isFinite(disagreement.report?.existing?.meanCostAdjustedPct)&&disagreement.report.balanced.meanCostAdjustedPct>disagreement.report.existing.meanCostAdjustedPct))blockingGates.push("Challenger policy does not beat existing cost-adjusted holdout");
+ if(!(Number.isFinite(paper?.simulated)&&paper.simulated>=30&&Number.isFinite(paper?.meanReturnPct)&&paper.meanReturnPct>0))blockingGates.push("Delayed paper simulation sample or net return gate unmet");
+ if(benchmark?.overrun===true)blockingGates.push("Infrastructure write budget overrun active");
+ const eligible=blockingGates.length===0;
+ return {version:"promotion-gate-v1",policy,eligible,status:eligible?"REVIEW_READY":"ABSTAIN",autoPromote:false,requiresManualReview:true,blockingGates,scope:"Fail-closed human review gate; never auto-promotes shadow models or relaxes risk thresholds"};
+}
+

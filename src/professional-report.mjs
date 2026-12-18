@@ -34,7 +34,7 @@ export function combinedTop10(rank,view="all"){
 }
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
  const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
- const blocks=[title(modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
+ const blocks=[title("V8 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
  const coverage=Object.entries(rank.intelligence?.coverage??{}).filter(([c])=>view==="all"||view===c);
  if(coverage.length)blocks.push(bold("VENUE COVERAGE")+"\n"+coverage.map(([c,x])=>field(LABELS[c],x.fresh+"/"+x.tracked+" fresh"+(x.provisional?" · "+x.provisional+" provisional":""))).join("\n"));
  if(rows.length){
@@ -42,7 +42,7 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
   for(const [i,e] of shown.entries()){
    const score=e.alpha?.rankScore,rankLabel=mode==="pending"||mode==="refresh"?"":e.rank?"#"+e.rank+" · ":"";
    const metrics=Object.entries(e.alpha?.scores??{}).map(([k,v])=>k+" "+num(v.score)).join(" · ");
-   blocks.push(bold(rankLabel+clip(e.name??e.symbol??"Unnamed token",64))+"  "+esc(LABELS[e.network]??e.network)+"\n"+field("Status",STATES[e.lifecycle]??"Research only")+(Number.isFinite(score)?" · "+field("Evidence",score+"/100"):"")+"\n"+field("Fresh price",usd(e.priceUsd))+" · "+field("Liquidity",usd(e.liquidityUsd))+"\n"+(metrics?esc(metrics)+"\n":"")+field("Risk",clip(e.riskState??e.decisionReason,100))+(addr(e.mint)?"\n"+code(e.mint):""));
+   blocks.push(bold(rankLabel+clip(e.name??e.symbol??"Unnamed token",64))+"  "+esc(LABELS[e.network]??e.network)+"\n"+field("Status",STATES[e.lifecycle]??"Research only")+(Number.isFinite(score)?" · "+field("Evidence",score+"/100"):"")+"\n"+field("Fresh price",usd(e.priceUsd))+" · "+field("Liquidity",usd(e.liquidityUsd))+"\n"+(metrics?esc(metrics)+"\n":"")+field("Risk",clip(e.riskState??e.decisionReason,100))+(e.discoverySource?"\n"+field("Source",clip(e.discoverySource,80)):"")+(addr(e.mint)?"\n"+code(e.mint):""));
   }
  }else{
   blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc("No token is being promoted without the required evidence."));
@@ -52,12 +52,15 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
   if(s.recent?.length){blocks.push(bold("RECENT RESEARCH · NOT PICKS")+"\n"+s.recent.map(e=>bold(clip(e.name,55))+" · "+esc(LABELS[e.chain]??e.chain)+"\n"+esc(STATES[e.state]??"Unverified")+" · "+field("Price",usd(e.priceUsd))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")).join("\n\n"));}
  }
  const feeds=Object.entries(health).filter(([k])=>view==="all"||k===view).map(([k,v])=>field((LABELS[k]??k)+(k==="solana"?" discovery":""),clip(v?.reason??v?.state??"Pending",80)));
- if(feeds.length||infra)blocks.push(bold("DATA & SYSTEM STATUS")+"\n"+[...feeds,...(infra?[field("Quota mode",infra.mode??"Unknown"),field("UTC budget reset",infra.resetAt??"Unknown")]:[])].join("\n"));
- return bounded(blocks,esc("Research only · No guaranteed safety or returns. Use the buttons for details and evidence checks."));
+ const fc=rank.intelligence?.freshnessCost;
+ const fcLine=fc&&fc.samples>0?field("Freshness budget",fc.fullPasses+" full / "+fc.venuePasses+" venue · "+(fc.freshnessRatio!=null?(fc.freshnessRatio*100).toFixed(1)+"%":"Unavailable")):null;
+ if(feeds.length||infra||fcLine)blocks.push(bold("DATA & SYSTEM STATUS")+"\n"+[...feeds,...(fcLine?[fcLine]:[]),...(infra?[field("Quota mode",infra.mode??"Unknown"),field("UTC budget reset",infra.resetAt??"Unknown")]:[])].join("\n"));
+ return bounded(blocks,esc("Research only · No guaranteed safety or returns. Open Mini App for full evidence."));
 }
 export function rankDetailReport(e){
  const scores=Object.entries(e.alpha?.scores??{}).map(([k,v])=>field(k[0].toUpperCase()+k.slice(1),num(v.score)+"/100"));const positives=(e.positives??[]).slice(0,4).map(x=>"• "+esc(clip(x,120)));const missing=(e.reasons??[]).slice(0,6).map(x=>"• "+esc(clip(x,120)));
- return bounded([title("Token research"),field("AI research reasoning",e.decision?[e.decision.reason,e.decision.source,e.decision.next,e.decision.kol].join(" · "):"Evidence unavailable"),bold(clip(e.name??e.symbol??"Unnamed token",70))+" · "+esc(LABELS[e.network]??e.network)+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")+"\n"+field("Status",STATES[e.lifecycle]??"Research only"),bold("MARKET OBSERVATION")+"\n"+field("Fresh price",usd(e.priceUsd))+"\n"+field("Liquidity",usd(e.liquidityUsd))+"\n"+field("Price time",date(e.priceAt)),bold("EVIDENCE SCORE")+"\n"+field("Composite",num(e.alpha?.rankScore)+"/100")+"\n"+scores.join("\n"),bold("RISK & MISSING EVIDENCE")+"\n"+field("Risk",clip(e.riskState,150))+"\n"+missing.join("\n"),bold("POSITIVE OBSERVATIONS")+"\n"+(positives.join("\n")||"None recorded")],esc("Observation only · Not a buy signal."));
+ const auditLines=[field("Risk",clip(e.riskState,150)),field("Sell check",e.sellState??"unknown"),...(e.discoverySource?[field("Source",clip(e.discoverySource,80))]:[]),...missing];
+ return bounded([title("V8 · Token research"),field("AI research reasoning",e.decision?[e.decision.reason,e.decision.source,e.decision.next,e.decision.kol].join(" · "):"Evidence unavailable"),bold(clip(e.name??e.symbol??"Unnamed token",70))+" · "+esc(LABELS[e.network]??e.network)+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable")+"\n"+field("Status",STATES[e.lifecycle]??"Research only"),bold("MARKET OBSERVATION")+"\n"+field("Fresh price",usd(e.priceUsd))+"\n"+field("Liquidity",usd(e.liquidityUsd))+"\n"+field("Price time",date(e.priceAt)),bold("EVIDENCE SCORE")+"\n"+field("Composite",num(e.alpha?.rankScore)+"/100")+"\n"+scores.join("\n"),bold("RISK & MISSING EVIDENCE")+"\n"+auditLines.join("\n"),bold("POSITIVE OBSERVATIONS")+"\n"+(positives.join("\n")||"None recorded")],esc("Observation only · Not a buy signal."));
 }
 // The remaining localized messages keep their original meaning; never treat a token name as markup.
 export function plainReport(raw){
@@ -69,15 +72,17 @@ export function plainReport(raw){
  return out.join("\n");
 }
 export function tokenListReport(heading,rows,{lastScan=null,network="solana",empty="No matching observations",note="Unverified observations · No trading recommendation."}={}){
- const blocks=[title(heading),field("Network",LABELS[network]??network)+"\n"+field("Last scan",date(lastScan))+"\n"+field("Shown",rows.length)];
+ const blocks=[title("V8 · "+heading),field("Network",LABELS[network]??network)+"\n"+field("Last scan",date(lastScan))+"\n"+field("Shown",rows.length)];
  if(!rows.length)blocks.push(esc(empty));
  for(const e of rows.slice(0,10)){const now=Date.now(),p=[e.liveMarket,e.market,e.curveValue].filter(x=>Number.isFinite(x?.priceUsd)&&x.priceUsd>0&&Date.parse(x.checkedAt)<=now&&now-Date.parse(x.checkedAt)<=240000).sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
  blocks.push(bold(clip(e.name??e.symbol??"Unnamed token",70))+"\n"+field("Fresh price",usd(p?.priceUsd))+" · "+field("Risk",clip(e.riskLabel??e.sellability?.state??"Incomplete evidence",85))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable"));}
  return bounded(blocks,esc(note));
 }
 export function researchReport(r){
- if(!r)return bounded([title("Research lab"),"No historical evaluation available."]);
- const blocks=[title("Research lab • Historical evidence"),field("Matured",num(r.counts?.matured))+" · "+field("Missing",num(r.counts?.missing)),bold("SHADOW MODEL")+"\n"+field("Status",r.model?.status??"Unknown")+"\n"+field("Training samples",num(r.model?.train))+" · "+field("Test samples",num(r.model?.test))];
+ if(!r)return bounded([title("V8 · Research lab"),"No historical evaluation available."]);
+ const blocks=[title("V8 · Research lab • Historical evidence"),field("Matured",num(r.counts?.matured))+" · "+field("Missing",num(r.counts?.missing)),bold("SHADOW MODEL")+"\n"+field("Status",r.model?.status??"Unknown")+"\n"+field("Training samples",num(r.model?.train))+" · "+field("Test samples",num(r.model?.test))];
  function readable(label,value){if(!value||typeof value!=="object")return;const lines=Object.entries(value).filter(([,v])=>typeof v==="number"||typeof v==="string").slice(0,8).map(([k,v])=>field(k.replace(/([a-z])([A-Z])/g,"$1 $2"),typeof v==="number"?num(v):clip(v,100)));if(lines.length)blocks.push(bold(label)+"\n"+lines.join("\n"));}
- readable("BASELINE",r.baseline);readable("SIGNALS",r.signals);return bounded(blocks,esc("Missing observations are not losses or wins. Results are not executable returns."));
+ readable("BASELINE",r.baseline);readable("SIGNALS",r.signals);
+ if(r.promotionGate)blocks.push(bold("PROMOTION GATE")+"\n"+field("Status",r.promotionGate.status??"ABSTAIN")+" · "+field("Auto-promote",String(Boolean(r.promotionGate.autoPromote))));
+ return bounded(blocks,esc("Missing observations are not losses or wins. Results are not executable returns."));
 }

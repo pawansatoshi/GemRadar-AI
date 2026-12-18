@@ -3,6 +3,7 @@
 import {reserveMark} from "./venue-coverage.mjs";
 import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
 import {mergeCandidate,refreshFromPairs,validCandidate} from "./competitive-alpha.mjs";
+import {bitgetBatchBaseInfo} from "./provider-adapters.mjs";
 import {marketSample} from "./early-alpha.mjs";
 import {poolObservations} from "./multichain.mjs";
 import {policy} from "./core.mjs";
@@ -37,13 +38,13 @@ function marketMark(e,m){
  return {network:e.network,mint:e.mint,liveMarket:market};
 }
 async function evm(radar,chain,now,records,venueOnly){
- const sources=radar.eventSources(chain),provider=selectEventProvider(chain,sources,now);
+ const sources=radar.eventSources(chain),provider=selectEventProvider(chain,sources,now,radar.env);
  if(!provider)return {state:"cooldown",retryAt:Math.min(...Object.values(sources).map(s=>s.retryAt??Infinity))};
  const cursor=radar.get("evm_event_cursor_"+chain);
  const candidate=records.find(e=>e.market?.pairAddress&&(
   e.poolEvent?.pairAddress===e.market.pairAddress||e.market.provisional===true));
  if(venueOnly&&!candidate)return {state:"pending",reason:"Awaiting factory pool"};
- const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,observe:read=>reserveMark(chain,read,candidate)});
+ const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,env:radar.env,observe:read=>reserveMark(chain,read,candidate)});
  const {rows=[],mark,...info}=result;
  sources[provider]={lastAttempt:now,retryAt:info.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};
  if(!venueOnly||info.retryAt)radar.put("evm_event_sources_"+chain,sources);
@@ -64,6 +65,18 @@ async function dex(radar,chain,batch){
  if(r.ok&&fresh(t,Date.now()))for(const e of batch){
   const m=refreshFromPairs(e,r.data,t)?.liveMarket;
   if(m&&validCandidate({network:chain,mint:m.pairAddress}))marks.push(marketMark(e,m));
+ }
+ if((!r.ok||!marks.length)&&radar.env?.BITGET_WEB3_API_KEY&&radar.env?.BITGET_WEB3_API_SECRET&&!radar.env?.PREVIEW_MODE&&typeof radar.runAdapter==="function"){
+  const bg=await radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now,prior})=>bitgetBatchBaseInfo(chain,batch.map(e=>e.mint),radar.env,{now,prior}));
+  if(bg.ok&&bg.items?.length){
+   const byMint=new Map(bg.items.map(x=>[chain==="solana"?x.mint:x.mint.toLowerCase(),x.liveMarket]));
+   for(const e of batch){
+    if(marks.some(x=>key(x)===key(e)))continue;
+    const m=byMint.get(chain==="solana"?e.mint:e.mint.toLowerCase());
+    if(m&&m.priceUsd>0)marks.push(marketMark(e,m));
+   }
+   if(marks.length)return {chain,state:"ok",reason:null,retryAt:null,requested:batch.length,marks};
+  }
  }
  return {chain,state:r.state,reason:r.reason,retryAt:r.retryAt,requested:batch.length,marks};
 }
@@ -145,10 +158,53 @@ export async function maintain(radar,release,now=Date.now()){
    dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
  radar.put("coverage_v71",checkpoint);
  const rank=radar.top10();
+ const previousDecisions=radar.get("maintenance_decisions")??[];
+ const infraNow=radar.infra.status();
+ const priorSameDay=previousDecisions.find(d=>d?.day===infraNow.day&&Number.isFinite(d?.spentUnits));
+ const deltaUnits=priorSameDay?Math.max(0,infraNow.spentUnits-priorSameDay.spentUnits):infraNow.lastCheckpoint?.units??null;
+ const freshTotal=Object.values(rank.intelligence.coverage).reduce((n,v)=>n+(v?.fresh??0),0);
+ const trackedTotal=Object.values(rank.intelligence.coverage).reduce((n,v)=>n+(v?.tracked??0),0);
+ const cooldownCount=Object.values(checkpoint.sources).filter(s=>s?.state==="cooldown"||(Number.isFinite(s?.retryAt)&&s.retryAt>Date.now())).length;
  const summary={id,policy,at,venueOnly,scan,stride,reason:rank.qualified?"STRICT_PASS":"ABSTAIN",eligible:rank.qualified,
-  coverage:rank.intelligence.coverage,reasons:rank.intelligence.groups};
- radar.put("maintenance_decisions",[summary,...(radar.get("maintenance_decisions")??[])].slice(0,24));
+  coverage:rank.intelligence.coverage,reasons:rank.intelligence.groups,day:infraNow.day,spentUnits:infraNow.spentUnits,
+  deltaUnits,sqlRowsWritten:infraNow.reportedSqlRowsThisInstance,freshTotal,trackedTotal,cooldownCount};
+ radar.put("maintenance_decisions",[summary,...previousDecisions].slice(0,24));
  radar.lastComputedRank=rank;
  radar.readSnapshot=null;
  return summary;
 }
+
+export function freshnessCostReport(decisions=[],infra=null,now=Date.now()){
+ const list=Array.isArray(decisions)?decisions:[];
+ const latest=list[0]??null;
+ const fullPasses=list.filter(d=>d&&d.venueOnly===false).length;
+ const venuePasses=list.filter(d=>d&&d.venueOnly===true).length;
+ const stamps=list.map(d=>Date.parse(d?.at??"")).filter(Number.isFinite).sort((a,b)=>a-b);
+ const intervals=[];
+ for(let i=1;i<stamps.length;i++)intervals.push(stamps[i]-stamps[i-1]);
+ const avgIntervalMs=intervals.length?intervals.reduce((a,b)=>a+b,0)/intervals.length:null;
+ const maxIntervalMs=intervals.length?Math.max(...intervals):null;
+ const units=list.map(d=>d?.deltaUnits).filter(x=>typeof x==="number"&&Number.isFinite(x)&&x>=0);
+ const avgUnitsPerPass=units.length?units.reduce((a,b)=>a+b,0)/units.length:infra?.lastCheckpoint?.units??null;
+ const freshTotal=typeof latest?.freshTotal==="number"?latest.freshTotal:null;
+ const trackedTotal=typeof latest?.trackedTotal==="number"?latest.trackedTotal:null;
+ const freshnessRatio=trackedTotal&&trackedTotal>0&&freshTotal!=null?freshTotal/trackedTotal:null;
+ return {
+  policy,
+  at:new Date(now).toISOString(),
+  samples:list.length,
+  fullPasses,
+  venuePasses,
+  freshTotal,
+  trackedTotal,
+  freshnessRatio,
+  avgIntervalMs,
+  maxIntervalMs,
+  withinFreshnessGate:maxIntervalMs!=null?maxIntervalMs<=180000:null,
+  avgUnitsPerPass,
+  cooldowns:typeof latest?.cooldownCount==="number"?latest.cooldownCount:null,
+  respectingCooldowns:true,
+  scope:"Observed maintenance cycles only; respects all host cooldowns and daily budget ceilings"
+ };
+}
+

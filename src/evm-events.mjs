@@ -3,14 +3,18 @@
 // https://developers.uniswap.org/docs/protocols/v2/deployments
 // https://docs.pancakeswap.finance/trade/trading-faq/swap-faq
 import {retryDelay,boundedJSON} from "./public-provider.mjs";
+import {alchemyEndpoint,alchemyRedactedId} from "./provider-adapters.mjs";
 export const EVM_EVENT_CONFIG=Object.freeze({
  ethereum:{url:"https://ethereum-rpc.publicnode.com",factory:"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",wrapped:"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",maxBlocks:32,label:"Uniswap V2"},
  bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,label:"PancakeSwap V2"}
 });
-// Independent documented public providers. One attempt per chain interval, no immediate retry cascade.
+// Independent documented public providers + optional authenticated Alchemy failover. One attempt per chain interval.
 export const EVENT_PROVIDERS=Object.freeze({bsc:["https://bsc-rpc.publicnode.com","https://bsc.drpc.org"],ethereum:["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"]});
-export function selectEventProvider(chain,health={},now=Date.now()){
- return (EVENT_PROVIDERS[chain]??[]).filter(url=>(health[url]?.retryAt??0)<=now).sort((a,b)=>(health[a]?.lastAttempt??0)-(health[b]?.lastAttempt??0))[0]??null;
+export function selectEventProvider(chain,health={},now=Date.now(),env=null){
+ const publicUrls=EVENT_PROVIDERS[chain]??[];
+ const alchemyId=!env?.PREVIEW_MODE&&typeof env?.ALCHEMY_API_KEY==="string"&&env.ALCHEMY_API_KEY.trim()?alchemyRedactedId(chain):null;
+ const list=alchemyId?[alchemyId,...publicUrls]:publicUrls;
+ return list.filter(url=>(health[url]?.retryAt??0)<=now).sort((a,b)=>(health[a]?.lastAttempt??0)-(health[b]?.lastAttempt??0))[0]??null;
 }
 export const PAIR_TOPIC="0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9";
 const addr=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)?x.toLowerCase():null;
@@ -36,14 +40,17 @@ export function decodePairLogs(chain,logs,range,now=Date.now()){
  }
  return [...rows.values()].slice(0,30);
 }
-export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null,venueOnly=false}={}){
- const cfg=EVM_EVENT_CONFIG[chain],url=provider??cfg?.url;if(!cfg||!EVENT_PROVIDERS[chain]?.includes(url))return {ok:false,reason:"unsupported-chain-or-provider"};
+export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null,venueOnly=false,env=null}={}){
+ const cfg=EVM_EVENT_CONFIG[chain],alchemyId=alchemyRedactedId(chain);
+ const isAlchemy=provider&&provider===alchemyId;
+ const url=isAlchemy?(env?.PREVIEW_MODE?null:alchemyEndpoint(chain,env?.ALCHEMY_API_KEY)):(provider??cfg?.url);
+ if(!cfg||!url||(!isAlchemy&&!EVENT_PROVIDERS[chain]?.includes(url)))return {ok:false,reason:isAlchemy?"Alchemy API key unavailable":"unsupported-chain-or-provider"};
  let calls=0,mark=null;
  const end=Date.now()+18000;
  async function read(method,params){
   if(++calls>16||Date.now()>=end)throw Error("RPC cycle limit");
   const r=await fetcher(url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(Math.max(1,Math.min(6000,end-Date.now())))});
-  if(!r.ok){await r.body?.cancel();const e=new Error("HTTP "+r.status);e.retryAt=Math.max(now,Date.now())+Math.max([400,403,404].includes(r.status)?1800000:60000,retryDelay(r.status,r.headers.get("Retry-After"),now));throw e;}
+  if(!r.ok){await r.body?.cancel();const e=new Error("HTTP "+r.status);e.retryAt=Math.max(now,Date.now())+Math.max([400,403,404].includes(r.status)?1800000:60000,retryDelay(r.status,r.headers.get("retry-after"),now));throw e;}
   const j=await boundedJSON(r);if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error("RPC unavailable");return j.result;
  }
  try{

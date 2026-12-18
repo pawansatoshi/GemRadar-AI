@@ -32,18 +32,23 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+          BITGET_WEB3_API_KEY: ${{ secrets.BITGET_WEB3_API_KEY }}
+          BITGET_WEB3_API_SECRET: ${{ secrets.BITGET_WEB3_API_SECRET }}
+          GOPLUS_APP_KEY: ${{ secrets.GOPLUS_APP_KEY }}
+          GOPLUS_APP_SECRET: ${{ secrets.GOPLUS_APP_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         shell: bash
         run: |
           set -eu
-          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY ALCHEMY_API_KEY BITGET_WEB3_API_KEY BITGET_WEB3_API_SECRET GOPLUS_APP_KEY GOPLUS_APP_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
             if [ -z "${!key}" ]; then echo "$key is missing"; exit 1; fi
           done
           umask 077
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
-          python -c 'import json,os,sys; json.dump({k:os.environ[k] for k in ("HELIUS_API_KEY","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID")},open(sys.argv[1],"w"))' "$file"
+          python -c 'import json,os,sys; keys=("HELIUS_API_KEY","ALCHEMY_API_KEY","BITGET_WEB3_API_KEY","BITGET_WEB3_API_SECRET","GOPLUS_APP_KEY","GOPLUS_APP_SECRET","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID"); json.dump({k:os.environ[k] for k in keys},open(sys.argv[1],"w"))' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
       - name: Verify scheduled runtime through authorized Cloudflare tail
         env:

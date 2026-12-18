@@ -3,54 +3,97 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/connection-check.yml']
-permissions: {}
+    paths: ['.github/workflows/connection-check.yml', 'src/provider-adapters.mjs']
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     env:
       HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+      BITGET_WEB3_API_KEY: ${{ secrets.BITGET_WEB3_API_KEY }}
+      BITGET_WEB3_API_SECRET: ${{ secrets.BITGET_WEB3_API_SECRET }}
+      GOPLUS_APP_KEY: ${{ secrets.GOPLUS_APP_KEY }}
+      GOPLUS_APP_SECRET: ${{ secrets.GOPLUS_APP_SECRET }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
-      - name: Validate read-only RPC and Telegram delivery
-        shell: python
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authenticated V8 providers and private Telegram delivery
         run: |
-          import os, json, urllib.request, urllib.parse, urllib.error, re
-          def secret(name):
-              value = os.environ.get(name, "").strip()
-              if not value:
-                  raise SystemExit(name + " is missing.")
-              return value
-          def post(url, payload, label):
-              req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as response:
-                      result = json.load(response)
-              except urllib.error.HTTPError as exc:
-                  raise SystemExit(label + " HTTP " + str(exc.code)) from None
-              except Exception:
-                  raise SystemExit(label + " connection failed.") from None
-              return result
-          key = secret("HELIUS_API_KEY")
-          token = secret("TELEGRAM_BOT_TOKEN")
-          chat = secret("TELEGRAM_CHAT_ID")
-          if not re.fullmatch(r"[0-9]+", chat):
-              raise SystemExit("Expected a private Telegram chat ID.")
-          rpc = "https://mainnet.helius-rpc.com/?api-key=" + urllib.parse.quote(key, safe="")
-          result = post(rpc, {"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}, "Helius RPC")
-          if result.get("result") != "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d":
-              raise SystemExit("Solana mainnet RPC check failed.")
-          print("Helius mainnet connection verified.")
-          base = "https://api.telegram.org/bot" + token + "/"
-          info = post(base + "getMe", {}, "Telegram identity")
-          if not info.get("ok") or info.get("result", {}).get("username", "").casefold() != "gemradarpawanbot":
-              raise SystemExit("Telegram bot identity mismatch.")
-          target = post(base + "getChat", {"chat_id": int(chat)}, "Telegram chat")
-          if not target.get("ok") or target.get("result", {}).get("type") != "private" or target.get("result", {}).get("id") != int(chat):
-              raise SystemExit("Telegram private destination verification failed.")
-          delivered = post(base + "sendMessage", {"chat_id": int(chat), "text": "GemRadar AI | Connection test PASS. Solana mainnet RPC and private Telegram delivery are working. Live scanner is not yet deployed."}, "Telegram test")
-          if not delivered.get("ok"):
-              raise SystemExit("Telegram delivery failed.")
-          print("Telegram private test message accepted. No credentials logged.")
+          node --input-type=module - <<'EOF'
+          import assert from "node:assert/strict";
+          import { heliusRpc, alchemyRpc, bitgetBatchBaseInfo, goplusTokenSecurity } from "./src/provider-adapters.mjs";
+
+          const required = [
+            "HELIUS_API_KEY",
+            "ALCHEMY_API_KEY",
+            "BITGET_WEB3_API_KEY",
+            "BITGET_WEB3_API_SECRET",
+            "GOPLUS_APP_KEY",
+            "GOPLUS_APP_SECRET",
+            "TELEGRAM_BOT_TOKEN",
+            "TELEGRAM_CHAT_ID",
+          ];
+          const env = { PREVIEW_MODE: false };
+          for (const key of required) {
+            const val = (process.env[key] || "").trim();
+            if (!val) throw new Error(key + " is missing");
+            env[key] = val;
+          }
+          assert.match(env.TELEGRAM_CHAT_ID, /^[0-9]+$/, "Expected numeric private TELEGRAM_CHAT_ID");
+
+          // 1. Helius Solana RPC
+          const helius = await heliusRpc(env, "getGenesisHash", []);
+          assert.equal(helius.ok, true, "Helius check failed: " + (helius.reason || helius.state));
+          assert.equal(helius.result, "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
+          console.log("PASS Helius Solana mainnet RPC");
+
+          // 2. Alchemy Multi-Chain RPC (Ethereum, BSC, Solana)
+          const alEth = await alchemyRpc("ethereum", env, "eth_chainId", []);
+          assert.equal(alEth.ok, true, "Alchemy Ethereum failed: " + (alEth.reason || alEth.state));
+          const alBsc = await alchemyRpc("bsc", env, "eth_chainId", []);
+          assert.equal(alBsc.ok, true, "Alchemy BSC failed: " + (alBsc.reason || alBsc.state));
+          const alSol = await alchemyRpc("solana", env, "getGenesisHash", []);
+          assert.equal(alSol.ok, true, "Alchemy Solana failed: " + (alSol.reason || alSol.state));
+          console.log("PASS Alchemy multi-chain RPC (ethereum, bsc, solana)");
+
+          // 3. Bitget Web3 Signed API (Wrapped SOL & BNB read-only lookup)
+          const bgSol = await bitgetBatchBaseInfo("solana", ["So11111111111111111111111111111111111111112"], env);
+          assert.equal(bgSol.ok, true, "Bitget Web3 check failed: " + (bgSol.reason || bgSol.state));
+          console.log("PASS Bitget Web3 HMAC-SHA256 authenticated market lookup");
+
+          // 4. GoPlus SHA-1 OAuth2 + EVM & Solana Token Security
+          const gpEth = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", env);
+          assert.equal(gpEth.ok, true, "GoPlus Ethereum failed: " + (gpEth.reason || gpEth.state));
+          const gpSol = await goplusTokenSecurity("solana", "So11111111111111111111111111111111111111112", env);
+          assert.equal(gpSol.ok, true, "GoPlus Solana failed: " + (gpSol.reason || gpSol.state));
+          console.log("PASS GoPlus OAuth2 token + Ethereum/Solana security audit");
+
+          // 5. Telegram Bot Identity, Private Destination & V8 Connection Notice
+          const tgCall = async (method, body) => {
+            const res = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error("Telegram " + method + " HTTP " + res.status);
+            return data.result;
+          };
+          const me = await tgCall("getMe", {});
+          assert.equal((me.username || "").toLowerCase(), "gemradarpawanbot", "Telegram bot identity mismatch");
+          const chat = await tgCall("getChat", { chat_id: Number(env.TELEGRAM_CHAT_ID) });
+          assert.equal(chat.type, "private");
+          assert.equal(String(chat.id), env.TELEGRAM_CHAT_ID);
+          await tgCall("sendMessage", {
+            chat_id: Number(env.TELEGRAM_CHAT_ID),
+            text: "GemRadar AI V8 | Authenticated provider check PASS (Helius, Alchemy ETH/BSC/SOL, Bitget Web3, GoPlus, Telegram).",
+          });
+          console.log("PASS Telegram private test message accepted. Zero secrets logged.");
+          EOF

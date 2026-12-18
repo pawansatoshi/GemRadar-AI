@@ -1,0 +1,622 @@
+// Functional authenticated provider adapters (Alchemy, Bitget Web3, GoPlus, Helius)
+// plus Telegram Mini App initData verification. Compatible with Cloudflare Workers and Node 22.
+// Never logs, stores, or leaks API keys or secrets.
+import { boundedJSON, errorCode, retryDelay } from "./public-provider.mjs";
+
+const enc = new TextEncoder();
+const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+const toBase64 = (bytes) => {
+  const arr = new Uint8Array(bytes);
+  if (typeof Buffer !== "undefined") return Buffer.from(arr).toString("base64");
+  let s = "";
+  for (const b of arr) s += String.fromCharCode(b);
+  return btoa(s);
+};
+const timingSafeEqualHex = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+};
+
+const BITGET_CHAINS = Object.freeze({ solana: "sol", bsc: "bnb", ethereum: "eth" });
+const GOPLUS_EVM_CHAINS = Object.freeze({ ethereum: "1", bsc: "56" });
+const ALCHEMY_HOSTS = Object.freeze({
+  ethereum: "eth-mainnet.g.alchemy.com",
+  bsc: "bnb-mainnet.g.alchemy.com",
+  solana: "solana-mainnet.g.alchemy.com",
+});
+const ALCHEMY_CHAIN_IDS = Object.freeze({ ethereum: 1, bsc: 56 });
+
+export function alchemyEndpoint(chain, apiKey) {
+  const host = ALCHEMY_HOSTS[chain];
+  if (!host || typeof apiKey !== "string" || !apiKey.trim()) return null;
+  return `https://${host}/v2/${encodeURIComponent(apiKey.trim())}`;
+}
+
+export function alchemyRedactedId(chain) {
+  const host = ALCHEMY_HOSTS[chain];
+  return host ? `alchemy://${chain}` : null;
+}
+
+export function redactProviderMessage(text, secrets = []) {
+  let out = String(text ?? "");
+  for (const s of secrets) {
+    if (typeof s === "string" && s.trim().length >= 4) {
+      out = out.split(s.trim()).join("[redacted]");
+    }
+  }
+  return out.replace(/([?&]api-key=)[^&\s]+/gi, "$1[redacted]").replace(/(\/v2\/)[^/\s?]+/gi, "$1[redacted]");
+}
+
+async function hmacSha256Raw(keyBytes, message) {
+  const key = await globalThis.crypto.subtle.importKey(
+    "raw",
+    typeof keyBytes === "string" ? enc.encode(keyBytes) : keyBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  return globalThis.crypto.subtle.sign("HMAC", key, enc.encode(message));
+}
+
+async function sha1Hex(message) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-1", enc.encode(message));
+  return toHex(digest);
+}
+
+// ── 1. Helius RPC Adapter ───────────────────────────────────────────────────
+export async function heliusRpc(env, method, params = [], { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, timeout = 8000 } = {}) {
+  if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), result: null };
+  const apiKey = typeof env?.HELIUS_API_KEY === "string" ? env.HELIUS_API_KEY.trim() : "";
+  if (!apiKey) return { ok: false, state: "unconfigured", reason: "HELIUS_API_KEY not configured", at: new Date(now).toISOString(), result: null };
+  if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
+    return { ok: false, state: "cooldown", reason: prior.reason ?? "Helius cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), result: null };
+  }
+  const started = Date.now();
+  const base = { at: new Date(now).toISOString(), source: "Helius Solana RPC" };
+  try {
+    const res = await fetcher("https://mainnet.helius-rpc.com/?api-key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, result: null };
+    }
+    const payload = await boundedJSON(res);
+    if (payload?.error || payload?.id !== 1 || !Object.hasOwn(payload, "result")) {
+      return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
+    }
+    return { ...base, ok: true, state: "ok", result: payload.result, latencyMs: Date.now() - started };
+  } catch (e) {
+    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, result: null };
+  }
+}
+
+// ── 2. Alchemy Multi-Chain RPC & Token API Adapter ──────────────────────────
+export async function alchemyRpc(chain, env, method, params = [], { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, timeout = 8000 } = {}) {
+  if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), result: null };
+  const apiKey = typeof env?.ALCHEMY_API_KEY === "string" ? env.ALCHEMY_API_KEY.trim() : "";
+  const endpoint = alchemyEndpoint(chain, apiKey);
+  if (!endpoint) return { ok: false, state: "unconfigured", reason: ALCHEMY_HOSTS[chain] ? "ALCHEMY_API_KEY not configured" : "Unsupported Alchemy chain", at: new Date(now).toISOString(), result: null };
+  if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
+    return { ok: false, state: "cooldown", reason: prior.reason ?? "Alchemy cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), result: null };
+  }
+  const started = Date.now();
+  const base = { at: new Date(now).toISOString(), source: `Alchemy ${chain} RPC`, providerId: alchemyRedactedId(chain) };
+  try {
+    const res = await fetcher(endpoint, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, result: null };
+    }
+    const payload = await boundedJSON(res);
+    if (payload?.error || payload?.id !== 1 || !Object.hasOwn(payload, "result")) {
+      return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
+    }
+    if (method === "eth_chainId" && ALCHEMY_CHAIN_IDS[chain]) {
+      const parsedId = Number.parseInt(String(payload.result), 16);
+      if (parsedId !== ALCHEMY_CHAIN_IDS[chain]) {
+        return { ...base, ok: false, state: "degraded", reason: "Unexpected chain ID", latencyMs: Date.now() - started, result: null };
+      }
+    }
+    return { ...base, ok: true, state: "ok", result: payload.result, latencyMs: Date.now() - started };
+  } catch (e) {
+    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, result: null };
+  }
+}
+
+export async function alchemyTokenMetadata(chain, env, address, opts = {}) {
+  if (!["ethereum", "bsc"].includes(chain) || !/^0x[0-9a-fA-F]{40}$/.test(String(address ?? ""))) {
+    return { ok: false, state: "invalid-input", reason: "Unsupported chain or EVM contract address", data: null };
+  }
+  const res = await alchemyRpc(chain, env, "alchemy_getTokenMetadata", [address.toLowerCase()], opts);
+  if (!res.ok) return { ...res, data: null };
+  const md = res.result;
+  if (!md || typeof md !== "object") return { ...res, ok: false, state: "degraded", reason: "invalid-schema", data: null };
+  return {
+    ...res,
+    data: {
+      source: `Alchemy ${chain} Token API`,
+      name: typeof md.name === "string" && md.name.trim() ? md.name.trim().slice(0, 80) : null,
+      symbol: typeof md.symbol === "string" && md.symbol.trim() ? md.symbol.trim().slice(0, 24) : null,
+      decimals: Number.isInteger(md.decimals) && md.decimals >= 0 && md.decimals <= 36 ? md.decimals : null,
+      logo: typeof md.logo === "string" && md.logo.startsWith("https://") ? md.logo : null,
+      checkedAt: res.at,
+    },
+  };
+}
+
+// ── 3. Bitget Web3 (bopenapi.bgwapi.io) Signed API Adapter ──────────────────
+// Canonical signing per Bitget Wallet OpenAPI spec (tob-api-sdk-ts):
+// Sort top-level keys of { apiPath, body?, ...query, "x-api-key", "x-api-timestamp" },
+// JSON-serialize without spaces, sign HMAC-SHA256(apiSecret), encode Base64.
+export async function signBitgetRequest({ apiKey, apiSecret, apiPath, query = null, body = undefined, timestamp = Date.now() }) {
+  const ts = String(timestamp);
+  const content = {
+    apiPath,
+    ...(body !== undefined ? { body } : {}),
+    ...(query && typeof query === "object" ? query : {}),
+    "x-api-key": apiKey,
+    "x-api-timestamp": ts,
+  };
+  const sorted = {};
+  for (const k of Object.keys(content).sort()) sorted[k] = content[k];
+  const canonical = JSON.stringify(sorted);
+  const sig = await hmacSha256Raw(apiSecret, canonical);
+  return {
+    timestamp: ts,
+    canonical,
+    headers: {
+      "x-api-key": apiKey,
+      "x-api-timestamp": ts,
+      "x-api-signature": toBase64(sig),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+  };
+}
+
+export async function bitgetRequest(apiPath, body = {}, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, timeout = 9000, query = null } = {}) {
+  if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), data: null };
+  const apiKey = typeof env?.BITGET_WEB3_API_KEY === "string" ? env.BITGET_WEB3_API_KEY.trim() : "";
+  const apiSecret = typeof env?.BITGET_WEB3_API_SECRET === "string" ? env.BITGET_WEB3_API_SECRET.trim() : "";
+  if (!apiKey || !apiSecret) return { ok: false, state: "unconfigured", reason: "BITGET_WEB3_API_KEY/SECRET not configured", at: new Date(now).toISOString(), data: null };
+  if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
+    return { ok: false, state: "cooldown", reason: prior.reason ?? "Bitget Web3 cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), http: prior.http ?? null, data: null };
+  }
+  const started = Date.now();
+  const base = { at: new Date(now).toISOString(), source: "Bitget Web3 API" };
+  try {
+    const qs = query ? "?" + new URLSearchParams(query).toString() : "";
+    const signed = await signBitgetRequest({ apiKey, apiSecret, apiPath, query, body, timestamp: now });
+    const res = await fetcher("https://bopenapi.bgwapi.io" + apiPath + qs, {
+      method: "POST",
+      redirect: "manual",
+      headers: signed.headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, data: null };
+    }
+    const payload = await boundedJSON(res);
+    const okStatus = payload?.status === 0 || payload?.code === 0 || payload?.error_code === 0 || (payload?.status === undefined && payload?.code === undefined && payload?.data !== undefined);
+    if (!okStatus || payload?.data === undefined) {
+      return { ...base, ok: false, state: "degraded", reason: typeof payload?.msg === "string" ? payload.msg.slice(0, 80) : "Bitget Web3 rejected request", latencyMs: Date.now() - started, data: null };
+    }
+    return { ...base, ok: true, state: "ok", data: payload.data, latencyMs: Date.now() - started };
+  } catch (e) {
+    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, data: null };
+  }
+}
+
+const posNum = (v) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const finNum = (v) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
+  if (!raw || typeof raw !== "object") return null;
+  const contract = typeof raw.contract === "string" ? raw.contract : typeof raw.address === "string" ? raw.address : null;
+  if (!contract) return null;
+  const priceUsd = posNum(raw.price ?? raw.priceUsd);
+  const liquidityUsd = finNum(raw.liquidity ?? raw.liquidityUsd ?? raw.tvl);
+  if (priceUsd === null) return null;
+  return {
+    network: chain,
+    mint: chain === "solana" ? contract : contract.toLowerCase(),
+    name: typeof raw.name === "string" ? raw.name.slice(0, 80) : null,
+    symbol: typeof raw.symbol === "string" ? raw.symbol.slice(0, 24) : null,
+    liveMarket: {
+      priceUsd,
+      liquidityUsd: liquidityUsd !== null && liquidityUsd >= 0 ? liquidityUsd : null,
+      marketCap: posNum(raw.marketCap ?? raw.market_cap),
+      fdv: posNum(raw.fdv),
+      volume24h: finNum(raw.volume24h ?? raw.turnover24h),
+      change5m: finNum(raw.change5m),
+      change24h: finNum(raw.change24h),
+      holders: Number.isInteger(raw.holders) ? raw.holders : finNum(raw.holders),
+      pairAddress: typeof raw.pairAddress === "string" ? raw.pairAddress : `bitget:${chain}:${contract.toLowerCase()}`,
+      checkedAt: new Date(now).toISOString(),
+      source: "Bitget Web3 authenticated market feed",
+    },
+  };
+}
+
+export async function bitgetBatchBaseInfo(chain, contracts = [], env = {}, opts = {}) {
+  const bgwChain = BITGET_CHAINS[chain];
+  if (!bgwChain) return { ok: false, state: "unsupported-chain", reason: "Unsupported Bitget Web3 chain", items: [] };
+  const list = [...new Set(contracts.filter((c) => typeof c === "string" && c.trim()))].slice(0, 100).map((contract) => ({ chain: bgwChain, contract }));
+  if (!list.length) return { ok: false, state: "empty", reason: "No contracts provided", items: [] };
+  const res = list.length === 1
+    ? await bitgetRequest("/bgw-pro/market/v3/coin/getBaseInfo", list[0], env, opts)
+    : await bitgetRequest("/bgw-pro/market/v3/coin/batchGetBaseInfo", { list }, env, opts);
+  if (!res.ok) return { ...res, items: [] };
+  const rawList = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.list) ? res.data.list : res.data && typeof res.data === "object" ? [res.data] : [];
+  const stamp = Date.parse(res.at) || opts.now || Date.now();
+  const items = rawList.map((item) => normalizeBitgetMarketItem(item, chain, stamp)).filter(Boolean);
+  return { ...res, items };
+}
+
+export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) {
+  const bgwChain = BITGET_CHAINS[chain];
+  if (!bgwChain || typeof contract !== "string" || !contract.trim()) {
+    return { ok: false, state: "invalid-input", reason: "Unsupported chain or contract", risk: null };
+  }
+  const res = await bitgetRequest("/bgw-pro/token/security", { chain: bgwChain, contract: contract.trim() }, env, opts);
+  if (!res.ok) return { ...res, risk: null };
+  const d = Array.isArray(res.data) ? res.data[0] : res.data;
+  if (!d || typeof d !== "object") return { ...res, ok: false, state: "degraded", reason: "invalid-schema", risk: null };
+  const isHoneypot = d.isHoneypot === true || d.is_honeypot === "1" || d.honeypot === true;
+  const highRisk = isHoneypot || d.highRisk === true || Number(d.riskCount) > 0;
+  return {
+    ...res,
+    risk: {
+      source: "Bitget Web3 Security API",
+      checkedAt: res.at,
+      isHoneypot,
+      highRisk,
+      buyTax: finNum(d.buyTax ?? d.buy_tax),
+      sellTax: finNum(d.sellTax ?? d.sell_tax),
+      openSource: typeof d.openSource === "boolean" ? d.openSource : d.is_open_source === "1" ? true : d.is_open_source === "0" ? false : null,
+      freezeAuth: typeof d.freezeAuth === "boolean" ? d.freezeAuth : null,
+      mintAuth: typeof d.mintAuth === "boolean" ? d.mintAuth : null,
+    },
+  };
+}
+
+// ── 4. GoPlus Security API Adapter (OAuth2 SHA-1 Access Token + Security) ───
+export async function goplusSignature(appKey, appSecret, timeSec) {
+  return sha1Hex(String(appKey) + String(timeSec) + String(appSecret));
+}
+
+export async function goplusAccessToken(env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), cached = null, timeout = 8000 } = {}) {
+  if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", token: null };
+  const appKey = typeof env?.GOPLUS_APP_KEY === "string" ? env.GOPLUS_APP_KEY.trim() : "";
+  const appSecret = typeof env?.GOPLUS_APP_SECRET === "string" ? env.GOPLUS_APP_SECRET.trim() : "";
+  if (!appKey || !appSecret) return { ok: false, state: "unconfigured", reason: "GOPLUS_APP_KEY/SECRET not configured", token: null };
+  if (cached?.token && Number.isFinite(cached.expiresAt) && cached.expiresAt - now > 120000) {
+    return { ok: true, state: "cached", token: cached.token, expiresAt: cached.expiresAt };
+  }
+  const time = Math.floor(now / 1000);
+  const sign = await goplusSignature(appKey, appSecret, time);
+  try {
+    const res = await fetcher("https://api.gopluslabs.io/api/v1/token", {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ app_key: appKey, time, sign }),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+      return { ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, token: null };
+    }
+    const payload = await boundedJSON(res);
+    const token = payload?.result?.access_token;
+    const expiresIn = Number(payload?.result?.expires_in);
+    if (payload?.code !== 1 || typeof token !== "string" || !token) {
+      return { ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus token rejected", token: null };
+    }
+    const ttlMs = Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600000;
+    return { ok: true, state: "ok", token, expiresAt: now + ttlMs };
+  } catch (e) {
+    return { ok: false, state: "degraded", reason: errorCode(e), token: null };
+  }
+}
+
+const gpBool = (v) => (v === "1" || v === 1 || v === true ? true : v === "0" || v === 0 || v === false ? false : null);
+const gpTaxPct = (v) => {
+  if (v === "" || v === null || v === undefined) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return null;
+  // GoPlus returns decimal ratios (e.g., "0.05" for 5%, "1" for 100%) on EVM token_security.
+  return n <= 1 ? Math.round(n * 10000) / 100 : Math.round(n * 100) / 100;
+};
+
+export function normalizeGoPlusSecurity(raw, chain, address, now = Date.now()) {
+  const checkedAt = new Date(now).toISOString();
+  const baseUnknown = {
+    source: "GoPlus Security API",
+    checkedAt,
+    sellability: { state: "unknown", source: "GoPlus Security API", checkedAt },
+    thirdPartyRisk: null,
+    evmContractAudit: null,
+  };
+  if (!raw || typeof raw !== "object" || raw.code !== 1 || !raw.result || typeof raw.result !== "object") return baseUnknown;
+  const record = raw.result[address] ?? raw.result[String(address).toLowerCase()];
+  if (!record || typeof record !== "object") return baseUnknown;
+
+  if (chain === "solana") {
+    const mintActive = record.mintable?.status === "1" || gpBool(record.is_mintable) === true;
+    const freezeActive = record.freezable?.status === "1" || gpBool(record.freezable) === true;
+    const closable = record.closable?.status === "1";
+    const nonTransferable = record.non_transferable === "1" || record.non_transferable === true;
+    const defaultAccountFreeze = record.default_account_state_upgradable?.status === "1";
+    const transferFeePct = gpTaxPct(record.transfer_fee?.fee_rate ?? record.sell_tax);
+    const flags = [];
+    if (mintActive) flags.push("GoPlus: Mint authority active");
+    if (freezeActive) flags.push("GoPlus: Freeze authority active");
+    if (closable) flags.push("GoPlus: Token program closable authority");
+    if (nonTransferable) flags.push("GoPlus: Non-transferable token flag");
+    if (defaultAccountFreeze) flags.push("GoPlus: Default account state mutable");
+    if (transferFeePct !== null && transferFeePct >= 20) flags.push(`GoPlus: High transfer fee (${transferFeePct}%)`);
+    const blocked = nonTransferable || (transferFeePct !== null && transferFeePct >= 20);
+    return {
+      source: "GoPlus Security API",
+      checkedAt,
+      sellability: {
+        state: blocked ? "blocked" : "unknown",
+        source: "GoPlus Solana security",
+        checkedAt,
+        sellTax: transferFeePct,
+      },
+      thirdPartyRisk: {
+        source: "GoPlus Security API",
+        mint: address,
+        score: null,
+        risks: flags.map((name) => ({ name, level: "high", description: null })),
+        materialFlag: flags.length > 0,
+        fetchedAt: checkedAt,
+      },
+      holderCount: finNum(record.holder_count),
+      evmContractAudit: null,
+    };
+  }
+
+  const isHoneypot = gpBool(record.is_honeypot);
+  const cannotSellAll = gpBool(record.cannot_sell_all);
+  const openSource = gpBool(record.is_open_source);
+  const isMintable = gpBool(record.is_mintable);
+  const ownerChangeBalance = gpBool(record.owner_change_balance);
+  const isProxy = gpBool(record.is_proxy);
+  const hiddenOwner = gpBool(record.hidden_owner);
+  const sellTax = gpTaxPct(record.sell_tax);
+  const buyTax = gpTaxPct(record.buy_tax);
+  const holderCount = finNum(record.holder_count);
+  const holderRows = Array.isArray(record.holders) ? record.holders : [];
+  const top10HolderPct = holderRows.length
+    ? Math.round(holderRows.slice(0, 10).reduce((s, h) => s + (Number(h?.percent) || 0) * 100, 0) * 100) / 100
+    : null;
+
+  const flags = [];
+  if (isHoneypot === true) flags.push("GoPlus: Honeypot detected");
+  if (cannotSellAll === true) flags.push("GoPlus: Cannot sell entire balance");
+  if (openSource === false) flags.push("GoPlus: Contract source unverified");
+  if (isMintable === true) flags.push("GoPlus: Active mint privilege");
+  if (ownerChangeBalance === true) flags.push("GoPlus: Owner can modify balances");
+  if (hiddenOwner === true) flags.push("GoPlus: Hidden owner detected");
+  if (isProxy === true) flags.push("GoPlus: Upgradable proxy contract");
+  if (sellTax !== null && sellTax >= 20) flags.push(`GoPlus: High sell tax (${sellTax}%)`);
+
+  const blocked = isHoneypot === true || cannotSellAll === true || (sellTax !== null && sellTax >= 20);
+  const simPassed = !blocked && isHoneypot === false && cannotSellAll !== true && sellTax !== null && sellTax < 20;
+  const complete = openSource !== null && isMintable !== null && ownerChangeBalance !== null && isHoneypot !== null;
+  const ownerControlsClear = openSource === true && isMintable === false && ownerChangeBalance === false && hiddenOwner !== true && isProxy !== true;
+
+  return {
+    source: "GoPlus Security API",
+    checkedAt,
+    sellability: {
+      state: blocked ? "blocked" : simPassed ? "simulation-passed" : "unknown",
+      source: "GoPlus Security API",
+      checkedAt,
+      sellTax,
+      buyTax,
+      contractVerified: openSource,
+    },
+    thirdPartyRisk: {
+      source: "GoPlus Security API",
+      mint: address,
+      score: null,
+      risks: flags.map((name) => ({ name, level: blocked ? "critical" : "high", description: null })),
+      materialFlag: flags.length > 0,
+      fetchedAt: checkedAt,
+    },
+    holderCount,
+    top10HolderPct,
+    evmContractAudit: {
+      source: "GoPlus Security API",
+      checkedAt,
+      complete,
+      ownerControlsClear,
+      openSource,
+      isMintable,
+      ownerChangeBalance,
+      isProxy,
+      hiddenOwner,
+      holderCount,
+      top10HolderPct,
+      organicActivityVerified: holderCount !== null && holderCount >= 50 && flags.length === 0,
+      materialFlag: flags.length > 0,
+      flags,
+    },
+  };
+}
+
+export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, tokenCache = null, timeout = 9000 } = {}) {
+  if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), normalized: null, tokenCache };
+  const evmId = GOPLUS_EVM_CHAINS[chain];
+  if (!evmId && chain !== "solana") return { ok: false, state: "unsupported-chain", reason: "Unsupported GoPlus chain", at: new Date(now).toISOString(), normalized: null, tokenCache };
+  if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
+    return { ok: false, state: "cooldown", reason: prior.reason ?? "GoPlus cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), http: prior.http ?? null, normalized: null, tokenCache };
+  }
+  const auth = await goplusAccessToken(env, { fetcher, now, cached: tokenCache, timeout });
+  if (!auth.ok) return { ...auth, normalized: null, tokenCache };
+  const nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+  const target = chain === "solana" ? address : String(address).toLowerCase();
+  const url = chain === "solana"
+    ? `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${encodeURIComponent(target)}`
+    : `https://api.gopluslabs.io/api/v1/token_security/${evmId}?contract_addresses=${encodeURIComponent(target)}`;
+  const started = Date.now();
+  const base = { at: new Date(now).toISOString(), source: "GoPlus Security API", tokenCache: nextCache };
+  try {
+    const res = await fetcher(url, {
+      method: "GET",
+      redirect: "manual",
+      headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
+    }
+    const payload = await boundedJSON(res);
+    if (payload?.code !== 1 || !payload?.result) {
+      return { ...base, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus security lookup failed", latencyMs: Date.now() - started, normalized: null };
+    }
+    return { ...base, ok: true, state: "ok", latencyMs: Date.now() - started, normalized: normalizeGoPlusSecurity(payload, chain, target, now) };
+  } catch (e) {
+    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, normalized: null };
+  }
+}
+
+// ── 5. Telegram Mini App InitData Cryptographic Verification ────────────────
+export async function verifyTelegramInitData(initData, botToken, { now = Date.now(), maxAgeSec = 86400 } = {}) {
+  if (typeof initData !== "string" || !initData.trim() || typeof botToken !== "string" || !botToken.trim()) {
+    return { valid: false, reason: "Missing initData or bot token", user: null, authDate: null, startParam: null };
+  }
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get("hash");
+  if (!receivedHash || !/^[0-9a-f]{64}$/i.test(receivedHash)) {
+    return { valid: false, reason: "Missing or malformed Telegram signature hash", user: null, authDate: null, startParam: null };
+  }
+  params.delete("hash");
+  const pairs = [];
+  for (const [k, v] of [...params.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    pairs.push(`${k}=${v}`);
+  }
+  const checkString = pairs.join("\n");
+  const secretKey = await hmacSha256Raw("WebAppData", botToken.trim());
+  const computed = toHex(await hmacSha256Raw(secretKey, checkString));
+  if (!timingSafeEqualHex(computed, receivedHash.toLowerCase())) {
+    return { valid: false, reason: "Telegram initData signature mismatch", user: null, authDate: null, startParam: null };
+  }
+  const authDate = Number(params.get("auth_date"));
+  const ageSec = Math.floor(now / 1000) - authDate;
+  if (!Number.isFinite(authDate) || authDate <= 0 || ageSec > maxAgeSec || ageSec < -300) {
+    return { valid: false, reason: "Telegram initData expired", user: null, authDate: Number.isFinite(authDate) ? authDate : null, startParam: null };
+  }
+  let user = null;
+  try {
+    const rawUser = params.get("user");
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed && typeof parsed === "object") {
+        user = { id: parsed.id ?? null, username: parsed.username ?? null, firstName: parsed.first_name ?? null, languageCode: parsed.language_code ?? null };
+      }
+    }
+  } catch {}
+  return { valid: true, reason: "verified", user, authDate, startParam: params.get("start_param") ?? null };
+}
+
+// ── 6. Provider Matrix & Status Summary (Zero Secret Exposure) ───────────────
+export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
+  const preview = Boolean(env?.PREVIEW_MODE);
+  const configured = {
+    helius: Boolean(typeof env?.HELIUS_API_KEY === "string" && env.HELIUS_API_KEY.trim()),
+    alchemy: Boolean(typeof env?.ALCHEMY_API_KEY === "string" && env.ALCHEMY_API_KEY.trim()),
+    bitget: Boolean(typeof env?.BITGET_WEB3_API_KEY === "string" && env.BITGET_WEB3_API_KEY.trim() && typeof env?.BITGET_WEB3_API_SECRET === "string" && env.BITGET_WEB3_API_SECRET.trim()),
+    goplus: Boolean(typeof env?.GOPLUS_APP_KEY === "string" && env.GOPLUS_APP_KEY.trim() && typeof env?.GOPLUS_APP_SECRET === "string" && env.GOPLUS_APP_SECRET.trim()),
+    telegram: Boolean(typeof env?.TELEGRAM_BOT_TOKEN === "string" && env.TELEGRAM_BOT_TOKEN.trim() && /^\d+$/.test(String(env?.TELEGRAM_CHAT_ID ?? ""))),
+  };
+  const statusFor = (isConfigured, h) => preview ? "preview-disabled" : !isConfigured ? "unconfigured" : h?.state ?? "ready";
+  return [
+    {
+      id: "helius",
+      name: "Helius Solana RPC",
+      role: "Primary Solana confirmed discovery, DAS metadata & curve marks",
+      chains: ["solana"],
+      auth: "API key header/query (HELIUS_API_KEY)",
+      configured: configured.helius,
+      state: statusFor(configured.helius, extras.heliusStatus ?? health["helius-rpc"]),
+      failover: "Alchemy Solana RPC -> PumpPortal",
+      retryAt: extras.heliusRetryAt ?? health["helius-rpc"]?.retryAt ?? null,
+    },
+    {
+      id: "alchemy",
+      name: "Alchemy Multi-Chain RPC & Token API",
+      role: "ETH/BSC finalized pair logs, Token API metadata & Solana RPC failover",
+      chains: ["solana", "bsc", "ethereum"],
+      auth: "Endpoint path key (ALCHEMY_API_KEY)",
+      configured: configured.alchemy,
+      state: statusFor(configured.alchemy, health["alchemy-ethereum"] ?? health["alchemy-bsc"] ?? health["alchemy-solana"]),
+      failover: "PublicNode & dRPC (EVM) / Helius (Solana)",
+      retryAt: extras.alchemyRetryAt ?? health["alchemy-ethereum"]?.retryAt ?? null,
+    },
+    {
+      id: "bitget-web3",
+      name: "Bitget Web3 OpenAPI",
+      role: "Authenticated multi-chain batch prices, liquidity & secondary token audit",
+      chains: ["solana", "bsc", "ethereum"],
+      auth: "HMAC-SHA256 Base64 (BITGET_WEB3_API_KEY + BITGET_WEB3_API_SECRET)",
+      configured: configured.bitget,
+      state: statusFor(configured.bitget, health["bitget-web3"]),
+      failover: "DEX Screener -> Jupiter Aggregate",
+      retryAt: health["bitget-web3"]?.retryAt ?? null,
+    },
+    {
+      id: "goplus",
+      name: "GoPlus Security API",
+      role: "Authenticated EVM contract audit, sell tax, honeypot & Solana SPL risk",
+      chains: ["solana", "bsc", "ethereum"],
+      auth: "SHA-1 OAuth2 bearer token (GOPLUS_APP_KEY + GOPLUS_APP_SECRET)",
+      configured: configured.goplus,
+      state: statusFor(configured.goplus, health["goplus-bsc"] ?? health["goplus-ethereum"] ?? health["goplus-solana"]),
+      failover: "Honeypot.is (EVM) / RugCheck (Solana)",
+      retryAt: health["goplus-bsc"]?.retryAt ?? health["goplus-solana"]?.retryAt ?? null,
+    },
+    {
+      id: "telegram",
+      name: "Telegram Bot & Mini App",
+      role: "Owner alerts, inline commands & authenticated WebApp dashboard",
+      chains: ["solana", "bsc", "ethereum"],
+      auth: "Bot token + WebAppData HMAC-SHA256 (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)",
+      configured: configured.telegram,
+      state: preview ? "disabled" : !configured.telegram ? "unconfigured" : extras.telegram?.state ?? "ready",
+      failover: "Bounded retry-after cooldown; no duplicate alert replay",
+      retryAt: extras.telegramRetryAt ?? null,
+    },
+  ];
+}

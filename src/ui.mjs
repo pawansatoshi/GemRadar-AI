@@ -29,16 +29,18 @@ export function homeKeyboard(){return {inline_keyboard:[
  [cb("⭐ Watchlist","/watchlist"),cb("🔔 Alerts","/alerts")],
  [cb("🧠 Research","/research"),cb("📊 Status","/status")],
  [cb("⚙ Settings","/settings"),cb("📘 How to Use","/help")],[cb("🧮 P/L Calculator","/calc")],
- [cb("🌐 Networks","/networks"),cb("🌐 Language","/lang")],[{text:"🌐 Open website",url:SITE}]
+ [cb("🌐 Networks","/networks"),cb("🌐 Language","/lang")],
+ [{text:"📱 Open Mini App",web_app:{url:SITE+"/?view=top10"}},{text:"🌐 Open website",url:SITE}]
  ]};}
 export function tokenKeyboard(e){const l=tokenLinks(e.mint);if(!l.detail)return homeKeyboard();return {inline_keyboard:[
- [{text:"Full research",url:l.detail},{text:"Copy contract",copy_text:{text:e.mint}}],
- [{text:"Pump.fun",url:l.pump},{text:"DEX Screener",url:l.dex}],
- [{text:"Bitget Wallet",url:l.bitget},{text:"RugCheck",url:l.rug}],
+ [{text:"📱 Mini App",web_app:{url:l.detail}},{text:"Full research",url:l.detail}],
+ [{text:"Copy contract",copy_text:{text:e.mint}},{text:"Pump.fun",url:l.pump}],
+ [{text:"DEX Screener",url:l.dex},{text:"Bitget Wallet",url:l.bitget}],
+ [{text:"RugCheck",url:l.rug},{text:"Solscan",url:l.explorer}],
  [cb("⭐ Watch","/watch "+e.mint),cb("Remove watch","/unwatch "+e.mint)],[cb("🔄 Refresh research","/refresh "+e.mint)],[cb("🧮 P/L Calculator","/calc")],
  ...socialRows(e).map(b=>[b]),[cb("🏠 Home","/start")]
  ]};}
-export function listKeyboard(rows){return {inline_keyboard:[...rows.filter(e=>validMint(e.mint)).slice(0,5).map(e=>[cb("View "+String(e.name||e.symbol||"token").slice(0,35),"/detail "+e.mint)]),[cb("🏠 Home","/start"),{text:"Website",url:SITE}]]};}
+export function listKeyboard(rows){return {inline_keyboard:[...rows.filter(e=>validMint(e.mint)).slice(0,5).map(e=>[cb("View "+String(e.name||e.symbol||"token").slice(0,35),"/detail "+e.mint)]),[{text:"📱 Mini App",web_app:{url:SITE+"/?view=top10"}},{text:"Website",url:SITE}],[cb("🏠 Home","/start")]]};}
 export function settingsKeyboard(){return {inline_keyboard:[[cb("Pause","/settings pause"),cb("Resume","/settings resume")],[cb("Alerts on","/settings alerts_on"),cb("Alerts off","/settings alerts_off")],[cb("Verified only","/settings verified_only")],[cb("Qualified research alerts","/settings preliminary_opt_in")],[cb("🔔 Test notification","/testalert"),cb("🌐 Language","/lang")],[cb("🏠 Home","/start")]]};}
 export function ownerUpdate(u,chat){
  const q=u.callback_query,m=q?.message??u.message;

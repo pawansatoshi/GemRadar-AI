@@ -1,0 +1,13 @@
+{
+  "name": "gemradar-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node scripts/build-dashboard.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "lint": "node scripts/lint.mjs"
+  }
+}
