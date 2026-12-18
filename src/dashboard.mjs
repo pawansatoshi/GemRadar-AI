@@ -8,13 +8,13 @@ export const page = String.raw`<!doctype html>
 <meta name="description" content="Read-only V8 multi-chain token intelligence across Solana, BNB Chain, and Ethereum using Helius, Alchemy, Bitget Web3, GoPlus, and Telegram Mini App.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
   color-scheme:light;
   --font-display:"Space Grotesk","DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  --font-sans:"DM Sans","Noto Sans Devanagari",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-sans:"DM Sans","Noto Sans Devanagari","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --bg:#F4F5F7;
   --surface:#FFFFFF;
@@ -334,6 +334,18 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
   .v5-chain{padding:8px}
   .v5-chain small{font-size:10px}
 }
+@media(max-width:360px){
+  .topbar{padding:6px 8px}
+  .topbar-actions button,.topbar-actions a.action,.topbar-actions select{padding:5px 8px;font-size:11px;min-width:0}
+  .main-stage{padding:10px 8px 92px}
+  .stats,.metrics,.rank-market,.v5-ledger,.v5-coverage{grid-template-columns:1fr}
+}
+@media(max-height:460px) and (orientation:landscape){
+  .sidebar{padding:8px}
+  .topbar{position:static}
+  #bottom{position:static;margin-top:12px;border-top:1px solid var(--edge)}
+  .main-stage{padding:10px 14px 20px}
+}
 @media(pointer:coarse){
   button,a.action,select,summary{min-height:46px}
   .actions>*{min-height:46px;font-size:13px}
@@ -341,6 +353,34 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
 }
 @media(prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
+
+/* Interactive SVG Charts */
+.ichart{position:relative;border:1px solid var(--edge);background:var(--surface-low);border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0;max-width:100%}
+.ichart-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.ichart-title{font-family:var(--font-mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted)}
+.ichart-controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ichart-btn{min-height:30px!important;padding:3px 7px!important;font-family:var(--font-mono);font-size:11px!important;border-radius:6px!important}
+.ichart-canvas-wrap{position:relative;width:100%;min-height:132px;touch-action:pan-y;user-select:none}
+.ichart-svg{width:100%;height:auto;display:block;overflow:visible}
+.ichart-tooltip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);font-family:var(--font-mono);font-size:11px;font-variant-numeric:tabular-nums}
+.ichart-legend{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.ichart-empty{padding:14px 10px;border:1px dashed var(--edge);border-radius:8px;text-align:center;color:var(--muted);font-size:12px}
+
+/* Mini App & RTL Overrides */
+body[data-miniapp="true"] [data-external-tg="true"]{display:none!important}
+html[dir="rtl"] .sidebar{border-right:0;border-left:1px solid var(--edge)}
+html[dir="rtl"] .nav-item{text-align:right}
+html[dir="rtl"] .topbar-search input{padding:8px 34px 8px 12px}
+html[dir="rtl"] .search-icon{left:auto;right:10px}
+html[dir="rtl"] table.intel-table th,html[dir="rtl"] table.intel-table td{text-align:right}
+html[dir="rtl"] table.intel-table th.num,html[dir="rtl"] table.intel-table td.num{text-align:left}
+html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px solid var(--edge)}
+@media(max-width:1279px){
+  html[dir="rtl"] .inspector-pane{right:auto;left:0;border-radius:0 12px 12px 0}
+}
+@media(max-width:1023px){
+  html[dir="rtl"] .sidebar{left:auto;right:0}
 }
 </style>
 </head>
@@ -368,7 +408,7 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
       <div class="hb-title">Live Chain Heartbeat</div>
       <div id="hb-rows"></div>
       <small id="hb-next" class="muted">Next check pending</small>
-      <a class="action" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Open Telegram Bot</a>
+      <a class="action" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Open Telegram Bot</a>
     </div>
   </aside>
 
@@ -389,10 +429,19 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
       </div>
       <div class="topbar-actions">
         <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
-        <button id="lang" type="button" aria-label="Change language">हिन्दी</button>
+        <button id="lang" type="button" aria-label="Cycle language">हिन्दी</button>
+        <select id="lang-select" aria-label="Select interface language">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+          <option value="es">Español</option>
+          <option value="pt">Português</option>
+          <option value="ar">العربية (RTL)</option>
+          <option value="tr">Türkçe</option>
+          <option value="id">Indonesia</option>
+        </select>
         <button id="refresh" type="button" aria-label="Refresh research">↻ Refresh</button>
         <button id="help" type="button" aria-label="Open beginner guide">How to use</button>
-        <a class="action" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <a class="action" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram</a>
       </div>
     </header>
 
@@ -447,10 +496,15 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
 
 <script>
 const $=id=>document.getElementById(id),node=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x};
-const valid=m=>typeof m==="string"&&(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)||/^0x[0-9a-fA-F]{40}$/.test(m)),num=x=>typeof x==="number"&&Number.isFinite(x),money=x=>num(x)?"$"+x.toLocaleString("en-US",{maximumFractionDigits:2}):"Unknown",price=x=>num(x)&&x>0?"$"+x.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:20}):"Unknown",pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
+const valid=m=>typeof m==="string"&&(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)||/^0x[0-9a-fA-F]{40}$/.test(m)),num=x=>typeof x==="number"&&Number.isFinite(x),money=x=>num(x)?"$"+x.toLocaleString("en-US",{maximumFractionDigits:2}):"Unknown";
+const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleString("en-US",{maximumFractionDigits:4});if(x>=0.0001)return "$"+x.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:10});return "$"+x.toPrecision(6).replace(/0+$/,"").replace(/\.$/,"");};
+const pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
-let data=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false;
-try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));lang=localStorage.getItem("gemradar-lang")==="hi"?"hi":"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
+const LANG_CODES=["en","hi","es","pt","ar","tr","id"];
+let data=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
+try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));const sl=localStorage.getItem("gemradar-lang");lang=LANG_CODES.includes(sl)?sl:"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
+if(tg&&tg.initData)document.body.dataset.miniapp="true";
+else delete document.body.dataset.miniapp;
 
 function applyTheme(){
   const btn=$("theme");
@@ -467,6 +521,7 @@ function cycleTheme(){
 function updateMiniAppNote(){
   const el=$("miniapp-note");if(!el)return;
   if(tg&&tg.initData){
+    document.body.dataset.miniapp="true";
     if(miniAppVerify&&(miniAppVerify.verified||miniAppVerify.valid)){
       const who=miniAppVerify.user&&miniAppVerify.user.username?"@"+miniAppVerify.user.username:miniAppVerify.user&&miniAppVerify.user.firstName?miniAppVerify.user.firstName:"Telegram user";
       el.textContent="Telegram Mini App · verified "+who+(miniAppVerify.isOwner?" (owner)":"");
@@ -504,9 +559,17 @@ if(tg){
   }catch{}
 }
 
+const DICT={
+  es:{"Discover. Research. Verify.":"Descubre. Investiga. Verifica.","Read-only token research. Sampled coverage; no trading.":"Investigación de lectura. Cobertura muestreada; sin trading.","Dashboard & Top 10":"Panel y Top 10","Top 10":"Top 10","Dashboard":"Panel","New Launches":"Nuevos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Lista e Historial","Research Lab":"Laboratorio","System Health":"Salud del Sistema","Help & Guide":"Ayuda y Guía","More":"Más","Eligible":"Elegibles","Under review":"En revisión","Tracked":"Rastreados","Fresh evidence":"Datos frescos","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Cambio 5m","Sell Check":"Verificación Venta","Token Research Dossier":"Informe de Investigación","Inspect dossier":"Abrir informe","Additional Views":"Más vistas","More research tools":"Herramientas adicionales"},
+  pt:{"Discover. Research. Verify.":"Descubra. Pesquise. Verifique.","Read-only token research. Sampled coverage; no trading.":"Pesquisa somente leitura. Cobertura amostrada; sem negociação.","Dashboard & Top 10":"Painel e Top 10","Top 10":"Top 10","Dashboard":"Painel","New Launches":"Lançamentos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Favoritos e Histórico","Research Lab":"Laboratório","System Health":"Saúde do Sistema","Help & Guide":"Ajuda e Guia","More":"Mais","Eligible":"Elegíveis","Under review":"Em revisão","Tracked":"Rastreados","Fresh evidence":"Dados recentes","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Var. 5m","Sell Check":"Teste de Venda","Token Research Dossier":"Dossiê de Pesquisa","Inspect dossier":"Abrir dossiê","Additional Views":"Mais seções","More research tools":"Ferramentas extras"},
+  ar:{"Discover. Research. Verify.":"اكتشف. ابحث. تحقق.","Read-only token research. Sampled coverage; no trading.":"أبحاث للعرض فقط. تغطية عينية بدون تداول.","Dashboard & Top 10":"لوحة القيادة وأفضل 10","Top 10":"أفضل 10","Dashboard":"لوحة القيادة","New Launches":"إطلاقات جديدة","Best Opportunities":"أفضل الفرص","Momentum Surge":"زخم الصعود","Watchlist & History":"المتابعة والسجل","Research Lab":"مختبر الأبحاث","System Health":"صحة النظام","Help & Guide":"دليل المساعدة","More":"المزيد","Eligible":"مؤهل","Under review":"قيد المراجعة","Tracked":"متابع","Fresh evidence":"بيانات حديثة","Liquidity":"السيولة","Market Cap / FDV":"القيمة السوقية","5m Change":"تغير 5 دقائق","Sell Check":"فحص البيع","Token Research Dossier":"ملف بحث التوكن","Inspect dossier":"عرض الملف","Additional Views":"أقسام إضافية","More research tools":"أدوات بحث إضافية"},
+  tr:{"Discover. Research. Verify.":"Keşfet. Araştır. Doğrula.","Read-only token research. Sampled coverage; no trading.":"Salt okunur token araştırması. Örneklemli kapsam; işlem yok.","Dashboard & Top 10":"Panel ve İlk 10","Top 10":"İlk 10","Dashboard":"Panel","New Launches":"Yeni Çıkanlar","Best Opportunities":"En İyi Fırsatlar","Momentum Surge":"Momentum Artışı","Watchlist & History":"İzleme ve Geçmiş","Research Lab":"Araştırma Labı","System Health":"Sistem Sağlığı","Help & Guide":"Yardım ve Rehber","More":"Diğer","Eligible":"Uygun","Under review":"İncelemede","Tracked":"Takipte","Fresh evidence":"Güncel veri","Liquidity":"Likidite","Market Cap / FDV":"Piyasa Değeri","5m Change":"5dk Değişim","Sell Check":"Satış Kontrolü","Token Research Dossier":"Token Araştırma Dosyası","Inspect dossier":"Dosyayı Aç","Additional Views":"Ek Görünümler","More research tools":"Ek araştırma araçları"},
+  id:{"Discover. Research. Verify.":"Temukan. Teliti. Verifikasi.","Read-only token research. Sampled coverage; no trading.":"Riset token baca-saja. Cakupan sampel; tanpa trading.","Dashboard & Top 10":"Dasbor & 10 Teratas","Top 10":"10 Teratas","Dashboard":"Dasbor","New Launches":"Rilis Baru","Best Opportunities":"Peluang Terbaik","Momentum Surge":"Lonjakan Momentum","Watchlist & History":"Pantauan & Riwayat","Research Lab":"Lab Riset","System Health":"Kesehatan Sistem","Help & Guide":"Panduan","More":"Lainnya","Eligible":"Memenuhi Syarat","Under review":"Dalam Tinjauan","Tracked":"Dipantau","Fresh evidence":"Data Baru","Liquidity":"Likuiditas","Market Cap / FDV":"Kapitalisasi / FDV","5m Change":"Perubahan 5m","Sell Check":"Cek Jual","Token Research Dossier":"Dokumen Riset Token","Inspect dossier":"Buka Dokumen","Additional Views":"Tampilan Lain","More research tools":"Alat riset tambahan"}
+};
 const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Help:"कैसे इस्तेमाल करें"};
 const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Help","Help & Guide","सहायता व गाइड"]];
-const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health"],t=(en,hi)=>lang==="hi"?hi:en;
+const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health"];
+const t=(en,hi)=>{if(lang==="hi")return hi||en;if(lang==="en")return en;return (DICT[lang]&&DICT[lang][en])||en;};
 
 function syncTelegramBackButton(){
   if(!tg||!tg.BackButton)return;
@@ -545,9 +608,27 @@ async function copy(m,b){try{await navigator.clipboard.writeText(m);b.textConten
 function date(x){if(!x)return "Unknown";const d=new Date(x);return Number.isFinite(+d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"Unknown"}
 function shortAddr(a){return typeof a==="string"&&a.length>12?a.slice(0,6)+"…"+a.slice(-4):(a||"Unknown");}
 
+function collectSeries(itemOrPts){
+  const raw=Array.isArray(itemOrPts)?itemOrPts:((itemOrPts&&itemOrPts.series)||(itemOrPts&&itemOrPts.alpha&&itemOrPts.alpha.priceHistory)||(itemOrPts&&itemOrPts.priceRange&&itemOrPts.priceRange.points)||(itemOrPts&&itemOrPts.competitiveSamples)||[]);
+  const out=[],seen=new Set();
+  for(const p of raw){
+    if(typeof p==="number"&&num(p)&&p>0){out.push({atMs:null,price:p});continue;}
+    if(!p||typeof p!=="object")continue;
+    const val=num(p.price)?p.price:num(p.c)?p.c:null;
+    if(!num(val)||val<=0)continue;
+    const atMs=p.at?Date.parse(p.at):(num(p.t)?p.t:null);
+    const k=(atMs||"x")+":"+val;
+    if(seen.has(k))continue;
+    seen.add(k);
+    out.push({at:p.at||null,atMs:Number.isFinite(atMs)?atMs:null,price:val,liquidity:num(p.liquidity)?p.liquidity:null,volume:num(p.volume)?p.volume:null,o:num(p.o)?p.o:null,h:num(p.h)?p.h:null,l:num(p.l)?p.l:null,c:num(p.c)?p.c:null});
+  }
+  out.sort((a,b)=>(a.atMs||0)-(b.atMs||0));
+  return out;
+}
+
 function chart(h,compact){
-  const pts=(h&&h.points)?h.points:Array.isArray(h)?h:[];
-  const vals=pts.map(x=>typeof x==="number"?x:x&&x.price).filter(x=>num(x)&&x>0);
+  const pts=collectSeries(h);
+  const vals=pts.map(x=>x.price);
   if(vals.length<2)return null;
   const lo=Math.min(...vals),hi=Math.max(...vals),ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
   const w=compact?88:320,ht=compact?28:72;
@@ -559,6 +640,205 @@ function chart(h,compact){
   line.setAttribute("points",vals.map((v,i)=>[4+(w-8)*i/(vals.length-1),hi===lo?ht/2:(ht-6)-(ht-12)*(v-lo)/(hi-lo)].join(",")).join(" "));
   line.setAttribute("fill","none");line.setAttribute("stroke","currentColor");line.setAttribute("stroke-width",compact?"1.8":"2");
   svg.append(line);return svg;
+}
+
+const CHART_WINDOWS=[["all","All"],["1m",60000],["5m",300000],["15m",900000],["1h",3600000],["4h",14400000],["24h",86400000],["7d",604800000]];
+function interactiveChart(source,opts={}){
+  const allPts=collectSeries(source);
+  const wrap=node("div",undefined,"ichart");
+  const title=opts.title||"Interactive Price History";
+  let tf=opts.defaultTf||"all",zoom=1,pan=0,activeIdx=null;
+  const head=node("div",undefined,"ichart-head"),titleEl=node("span",title,"ichart-title"),ctrls=node("div",undefined,"ichart-controls");
+  head.append(titleEl,ctrls);
+  const canvasWrap=node("div",undefined,"ichart-canvas-wrap");
+  const tip=node("div","Hover or touch chart to inspect observed price","ichart-tooltip");
+  const legend=node("div",undefined,"ichart-legend");
+  wrap.append(head,canvasWrap,tip,legend);
+
+  function filterWindow(){
+    if(tf==="all")return allPts;
+    const w=CHART_WINDOWS.find(([k])=>k===tf);
+    if(!w||typeof w[1]!=="number")return allPts;
+    const lastMs=allPts.reduce((m,p)=>p.atMs&&p.atMs>m?p.atMs:m,0)||Date.now();
+    return allPts.filter(p=>p.atMs!=null&&(lastMs-p.atMs)<=w[1]);
+  }
+  function slicedPts(filtered){
+    if(filtered.length<=2||zoom<=1)return filtered;
+    const win=Math.max(2,Math.ceil(filtered.length/zoom));
+    const maxPan=Math.max(0,filtered.length-win);
+    pan=Math.max(0,Math.min(maxPan,pan));
+    const start=Math.max(0,filtered.length-win-pan);
+    return filtered.slice(start,start+win);
+  }
+  function draw(){
+    ctrls.replaceChildren();
+    for(const [k] of CHART_WINDOWS){
+      const b=button(k.toUpperCase(),()=>{tf=k;zoom=1;pan=0;activeIdx=null;draw();},tf===k);
+      b.className="ichart-btn";ctrls.append(b);
+    }
+    const zOut=button("−",()=>{zoom=Math.max(1,zoom/1.5);draw();});zOut.className="ichart-btn";zOut.setAttribute("aria-label","Zoom out");
+    const zIn=button("+",()=>{zoom=Math.min(8,zoom*1.5);draw();});zIn.className="ichart-btn";zIn.setAttribute("aria-label","Zoom in");
+    const pLeft=button("◀",()=>{pan+=2;draw();});pLeft.className="ichart-btn";pLeft.setAttribute("aria-label","Pan left");
+    const pRight=button("▶",()=>{pan=Math.max(0,pan-2);draw();});pRight.className="ichart-btn";pRight.setAttribute("aria-label","Pan right");
+    const zReset=button("Reset",()=>{tf="all";zoom=1;pan=0;activeIdx=null;draw();});zReset.className="ichart-btn";
+    ctrls.append(pLeft,pRight,zOut,zIn,zReset);
+
+    const filtered=filterWindow(),pts=slicedPts(filtered);
+    canvasWrap.replaceChildren();
+    const hasOhlc=pts.length>=2&&pts.every(p=>p.o!=null&&p.h!=null&&p.l!=null&&p.c!=null);
+    const hasVol=pts.some(p=>p.liquidity!=null||p.volume!=null);
+    legend.replaceChildren(
+      node("span",hasOhlc?"Genuine OHLC candles":"Sampled price line (OHLC unavailable)"),
+      node("span",pts.length+" samples · Zoom "+zoom.toFixed(1)+"x")
+    );
+    if(pts.length<2){
+      canvasWrap.append(node("div","Insufficient sampled history for "+tf.toUpperCase()+" window ("+pts.length+" sample).","ichart-empty"));
+      tip.textContent="No comparable price samples in selected timeframe.";
+      return;
+    }
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+    const W=520,H=hasVol?172:136,padL=64,padR=10,padT=10,subH=hasVol?28:0,plotH=H-padT-(hasVol?subH+22:22);
+    svg.setAttribute("viewBox","0 0 "+W+" "+H);
+    svg.setAttribute("class","ichart-svg");
+    svg.setAttribute("role","img");
+    svg.setAttribute("aria-label",title+" interactive chart");
+
+    const lows=pts.map(p=>hasOhlc?Math.min(p.l,p.price):p.price),highs=pts.map(p=>hasOhlc?Math.max(p.h,p.price):p.price);
+    const lo=Math.min(...lows),hi=Math.max(...highs),span=hi===lo?(lo*0.02||1e-9):(hi-lo);
+    const yFor=v=>padT+plotH-((v-lo)/span)*plotH;
+    const xFor=i=>padL+(W-padL-padR)*(i/(pts.length-1));
+    const up=pts[pts.length-1].price>=pts[0].price;
+    const strokeCol=up?"var(--positive)":"var(--danger)";
+
+    for(let g=0;g<=2;g++){
+      const v=lo+span*(g/2),y=yFor(v);
+      const gl=document.createElementNS(ns,"line");
+      gl.setAttribute("x1",padL);gl.setAttribute("x2",W-padR);gl.setAttribute("y1",y);gl.setAttribute("y2",y);
+      gl.setAttribute("stroke","var(--edge)");gl.setAttribute("stroke-dasharray","3 3");
+      const lb=document.createElementNS(ns,"text");
+      lb.setAttribute("x",padL-6);lb.setAttribute("y",y+3);lb.setAttribute("text-anchor","end");
+      lb.setAttribute("fill","var(--muted)");lb.setAttribute("font-size","9");lb.setAttribute("font-family","var(--font-mono)");
+      lb.textContent=price(v);
+      svg.append(gl,lb);
+    }
+
+    if(hasOhlc){
+      const cw=Math.max(4,Math.min(12,(W-padL-padR)/(pts.length*1.6)));
+      for(let i=0;i<pts.length;i++){
+        const p=pts[i],cx=xFor(i),col=p.c>=p.o?"var(--positive)":"var(--danger)";
+        const wick=document.createElementNS(ns,"line");
+        wick.setAttribute("x1",cx);wick.setAttribute("x2",cx);wick.setAttribute("y1",yFor(p.h));wick.setAttribute("y2",yFor(p.l));
+        wick.setAttribute("stroke",col);wick.setAttribute("stroke-width","1.4");
+        const body=document.createElementNS(ns,"rect");
+        const yo=yFor(p.o),yc=yFor(p.c);
+        body.setAttribute("x",cx-cw/2);body.setAttribute("y",Math.min(yo,yc));body.setAttribute("width",cw);body.setAttribute("height",Math.max(2,Math.abs(yc-yo)));
+        body.setAttribute("fill",col);
+        svg.append(wick,body);
+      }
+    }else{
+      const areaPts=[[padL,padT+plotH],...pts.map((p,i)=>[xFor(i),yFor(p.price)]),[xFor(pts.length-1),padT+plotH]];
+      const area=document.createElementNS(ns,"polygon");
+      area.setAttribute("points",areaPts.map(a=>a.join(",")).join(" "));
+      area.setAttribute("fill",strokeCol);area.setAttribute("fill-opacity","0.12");
+      const pl=document.createElementNS(ns,"polyline");
+      pl.setAttribute("points",pts.map((p,i)=>xFor(i)+","+yFor(p.price)).join(" "));
+      pl.setAttribute("fill","none");pl.setAttribute("stroke",strokeCol);pl.setAttribute("stroke-width","2.2");
+      svg.append(area,pl);
+      for(let i=0;i<pts.length;i++){
+        const dot=document.createElementNS(ns,"circle");
+        dot.setAttribute("cx",xFor(i));dot.setAttribute("cy",yFor(pts[i].price));dot.setAttribute("r","2.6");
+        dot.setAttribute("fill",strokeCol);
+        svg.append(dot);
+      }
+    }
+
+    if(hasVol){
+      const vols=pts.map(p=>p.volume!=null?p.volume:(p.liquidity||0)),vmax=Math.max(...vols,1),yBase=H-14;
+      for(let i=0;i<pts.length;i++){
+        const bh=Math.max(2,(vols[i]/vmax)*subH),bar=document.createElementNS(ns,"rect");
+        const bw=Math.max(3,Math.min(14,(W-padL-padR)/(pts.length*1.5)));
+        bar.setAttribute("x",xFor(i)-bw/2);bar.setAttribute("y",yBase-bh);bar.setAttribute("width",bw);bar.setAttribute("height",bh);
+        bar.setAttribute("fill","var(--accent)");bar.setAttribute("fill-opacity","0.45");bar.setAttribute("rx","1.5");
+        svg.append(bar);
+      }
+    }
+
+    const chV=document.createElementNS(ns,"line"),chH=document.createElementNS(ns,"line"),chD=document.createElementNS(ns,"circle");
+    chV.setAttribute("stroke","var(--accent)");chV.setAttribute("stroke-width","1");chV.setAttribute("stroke-dasharray","2 2");chV.style.display="none";
+    chH.setAttribute("stroke","var(--accent)");chH.setAttribute("stroke-width","1");chH.setAttribute("stroke-dasharray","2 2");chH.style.display="none";
+    chD.setAttribute("r","4.5");chD.setAttribute("fill","var(--surface)");chD.setAttribute("stroke","var(--accent)");chD.setAttribute("stroke-width","2");chD.style.display="none";
+    svg.append(chV,chH,chD);
+
+    function showIdx(idx){
+      const p=pts[Math.max(0,Math.min(pts.length-1,idx))];if(!p)return;
+      const cx=xFor(idx),cy=yFor(p.price);
+      chV.setAttribute("x1",cx);chV.setAttribute("x2",cx);chV.setAttribute("y1",padT);chV.setAttribute("y2",padT+plotH);chV.style.display="block";
+      chH.setAttribute("x1",padL);chH.setAttribute("x2",W-padR);chH.setAttribute("y1",cy);chH.setAttribute("y2",cy);chH.style.display="block";
+      chD.setAttribute("cx",cx);chD.setAttribute("cy",cy);chD.style.display="block";
+      const extras=[];
+      if(p.liquidity!=null)extras.push("Liq "+money(p.liquidity));
+      if(p.volume!=null)extras.push("Vol "+money(p.volume));
+      tip.textContent="Price "+price(p.price)+(p.at?" · "+date(p.at):"")+(extras.length?" · "+extras.join(" · "):"");
+    }
+    svg.addEventListener("pointermove",ev=>{
+      const r=svg.getBoundingClientRect();if(!r.width)return;
+      const rel=((ev.clientX-r.left)/r.width)*W;
+      const ratio=Math.max(0,Math.min(1,(rel-padL)/Math.max(1,W-padL-padR)));
+      activeIdx=Math.round(ratio*(pts.length-1));
+      showIdx(activeIdx);
+    });
+    svg.addEventListener("pointerdown",ev=>{
+      const r=svg.getBoundingClientRect();if(!r.width)return;
+      const rel=((ev.clientX-r.left)/r.width)*W;
+      const ratio=Math.max(0,Math.min(1,(rel-padL)/Math.max(1,W-padL-padR)));
+      activeIdx=Math.round(ratio*(pts.length-1));
+      showIdx(activeIdx);
+    });
+    svg.addEventListener("pointerleave",()=>{chV.style.display="none";chH.style.display="none";chD.style.display="none";});
+    canvasWrap.append(svg);
+    if(activeIdx!=null)showIdx(Math.min(activeIdx,pts.length-1));
+    else showIdx(pts.length-1);
+  }
+
+  if(!opts.immediate&&typeof IntersectionObserver==="function"){
+    let mounted=false;
+    const io=new IntersectionObserver(entries=>{
+      if(!mounted&&entries.some(e=>e.isIntersecting)){mounted=true;io.disconnect();draw();}
+    },{rootMargin:"140px"});
+    io.observe(wrap);
+    queueMicrotask(()=>{if(!mounted&&wrap.isConnected){const rect=wrap.getBoundingClientRect();if(rect.top<=window.innerHeight+140){mounted=true;io.disconnect();draw();}}});
+  }else{draw();}
+  return wrap;
+}
+
+function barSvgChart(title,items,opts={}){
+  const wrap=node("div",undefined,"ichart");wrap.style.gridColumn="1/-1";
+  wrap.append(node("div",title,"ichart-title"));
+  if(!items||!items.length){wrap.append(node("div","No telemetry observations yet.","ichart-empty"));return wrap;}
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),rowH=28,W=520,H=items.length*rowH+12,padL=132,padR=64;
+  svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("class","ichart-svg");svg.setAttribute("role","img");svg.setAttribute("aria-label",title);
+  const maxVal=Math.max(opts.minMax||1,...items.map(x=>x.max!=null?x.max:(x.value||0)));
+  const tip=node("div",opts.caption||"Hover or tap a bar for exact values","ichart-tooltip");
+  items.forEach((it,idx)=>{
+    const y=8+idx*rowH,bw=W-padL-padR,val=Math.max(0,Number(it.value)||0),fillW=Math.min(bw,(val/maxVal)*bw);
+    const lbl=document.createElementNS(ns,"text");
+    lbl.setAttribute("x",padL-8);lbl.setAttribute("y",y+15);lbl.setAttribute("text-anchor","end");
+    lbl.setAttribute("fill","var(--muted)");lbl.setAttribute("font-size","11");lbl.setAttribute("font-family","var(--font-mono)");
+    lbl.textContent=it.label;
+    const bg=document.createElementNS(ns,"rect");
+    bg.setAttribute("x",padL);bg.setAttribute("y",y+4);bg.setAttribute("width",bw);bg.setAttribute("height",14);bg.setAttribute("rx","4");bg.setAttribute("fill","var(--surface-2)");
+    const bar=document.createElementNS(ns,"rect");
+    bar.setAttribute("x",padL);bar.setAttribute("y",y+4);bar.setAttribute("width",Math.max(fillW,val>0?4:0));bar.setAttribute("height",14);bar.setAttribute("rx","4");
+    bar.setAttribute("fill",it.color||"var(--accent)");
+    const txt=document.createElementNS(ns,"text");
+    txt.setAttribute("x",padL+bw+8);txt.setAttribute("y",y+15);
+    txt.setAttribute("fill","var(--text)");txt.setAttribute("font-size","11");txt.setAttribute("font-family","var(--font-mono)");
+    txt.textContent=it.display!=null?it.display:String(val);
+    bar.addEventListener("pointerenter",()=>{tip.textContent=it.label+": "+(it.detail||it.display||val);});
+    svg.append(lbl,bg,bar,txt);
+  });
+  wrap.append(svg,tip);
+  return wrap;
 }
 
 function resolveCandidateByKey(k){
@@ -614,8 +894,8 @@ function renderDossier(){
   pBlock.append(node("div",price(pVal),"price"),node("small",t("Observed ","दर्ज ")+date(pAt),"muted"));
   pane.append(pBlock);
 
-  const spark=chart((item.alpha&&item.alpha.priceHistory)||item.priceRange,false);
-  if(spark)pane.append(spark);
+  const ichart=interactiveChart(item,{title:"Token Price & Liquidity Timeline",immediate:true});
+  pane.append(ichart);
 
   const m=item.market||{};
   const mGrid=node("div",undefined,"rank-market");
@@ -756,9 +1036,10 @@ function renderProviderMatrixCard(){
   const grid=node("div",undefined,"matrix-grid");
   for(const p of matrix){
     const card=node("div",undefined,"matrix-card"),head=node("div",undefined,"matrix-head"),st=node("span",String(p.state||"unknown"),"matrix-state");
-    st.dataset.ok=String(p.state==="ok"||p.state==="ready");
+    st.dataset.ok=String(p.state==="ok"||p.state==="ready"||p.category==="active");
     head.append(node("strong",p.name||p.id),st);
-    card.append(head,node("small",p.role||""),node("small","Chains: "+((p.chains||[]).join(", ")||"All")),node("small","Auth: "+(p.auth||"Configured")),node("small","Failover: "+(p.failover||"None")));
+    card.append(head,node("small",p.role||""),node("small","Category: "+(p.category||p.state||"unknown")+(p.authenticated!=null?" · Auth: "+(p.authenticated?"configured":"missing"):"")),node("small","Chains: "+((p.chains||[]).join(", ")||"All")+(p.latencyMs!=null?" · Latency: "+p.latencyMs+"ms":"")),node("small","Failover: "+(p.failover||"None")));
+    if(p.reason)card.append(node("small","Status reason: "+p.reason));
     if(p.retryAt)card.append(node("small","Retry after: "+date(p.retryAt)));
     grid.append(card);
   }
@@ -813,8 +1094,8 @@ function rankCard(e,verified){
     for(const [k,label] of Object.entries(labels)){const v=e.alpha.scores&&e.alpha.scores[k];if(!v)continue;breakdown.append(node("h3",label+" · "+v.score+"/100"),node("small","Evidence coverage "+v.coverage+"%"));for(const b of (v.parts||[]))breakdown.append(node("p",b.label+" · "+b.points+"/"+b.max+" · "+b.status),node("small",b.detail,"muted"));}
     a.append(rankDetail(e.key+":alpha","Four-score breakdown",breakdown));
     for(const reason of (e.alpha.critical||[]))a.append(node("p","Adverse: "+reason,"missing"));
-    const samples=e.alpha.priceHistory||[];
-    if(samples.length>=2){const svg=chart(samples,false);if(svg)a.append(svg);}
+    const samples=(e&&e.series)||(e.alpha&&e.alpha.priceHistory)||[];
+    if(samples.length>=2){a.append(interactiveChart(e,{title:"Sampled Price History"}));}
     const scenario=node("div"),amount=node("input"),multiple=node("select"),result=node("p");
     amount.type="number";amount.min="0";amount.value="20";amount.setAttribute("aria-label","Hypothetical position USD");multiple.setAttribute("aria-label","Hypothetical valuation multiple");
     for(const m of [2,5,10,25,50,100,201]){const opt=node("option",m+"x");opt.value=String(m);multiple.append(opt);}
@@ -906,6 +1187,22 @@ function top10Screen(list){
   if(health.length)head.append(node("small","Limited live coverage: "+health.join(", ")+". Provider recovery in progress.","missing"));
   head.append(node("small","Last evaluated: "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
   list.append(head);
+  if(rankView==="live"&&r&&(r.summary||r.registry&&r.registry.stageTelemetry)){
+    const st=r.registry&&r.registry.stageTelemetry;
+    const chItems=[];
+    if(st){
+      chItems.push({label:"Discovered",value:st.discovered||0,max:Math.max(1,st.discovered||1),display:String(st.discovered||0)});
+      chItems.push({label:"Market Fetched",value:st.marketFetched||0,max:Math.max(1,st.discovered||1),display:String(st.marketFetched||0),color:"var(--positive)"});
+      chItems.push({label:"Security Checked",value:st.securityChecked||0,max:Math.max(1,st.discovered||1),display:String(st.securityChecked||0),color:"var(--info)"});
+      chItems.push({label:"Deep Started",value:st.deepStarted||0,max:Math.max(1,st.discovered||1),display:String(st.deepStarted||0),color:"var(--warning)"});
+    }else if(r.summary){
+      for(const ch of ["solana","bsc","ethereum"]){
+        const x=r.summary[ch];if(!x)continue;
+        chItems.push({label:chainLabel(ch),value:x.freshMarket||0,max:Math.max(1,x.tracked||1),display:(x.freshMarket||0)+"/"+(x.tracked||0)});
+      }
+    }
+    if(chItems.length)list.append(barSvgChart("Research Progression & Active Freshness",chItems,{caption:"Genuine per-stage counts from latest Worker cycle"}));
+  }
 
   const advanced=node("div",undefined,"rank-shell");advanced.style.gridColumn="1/-1";
   const av=node("div",undefined,"actions");
@@ -1010,7 +1307,19 @@ function top10Screen(list){
     const title=node("article",undefined,"rank-shell");title.style.gridColumn="1/-1";
     title.append(node("h2",rankView==="lab"?"Research Lab":"System Health"),node("small",rankView==="lab"?"Prospective outcomes, calibrated predictions and delayed paper research.":"Current chain coverage, provider adapters and coordinated telemetry."));
     list.append(title);
-    if(rankView==="health"){const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);}
+    if(rankView==="health"){
+      const af=data&&data.activeFreshness,tgLat=data&&data.telegram&&data.telegram.latency,bd=data&&data.infrastructure&&data.infrastructure.budgetBreakdown;
+      const hItems=[];
+      if(af)hItems.push({label:"Active Freshness",value:af.pct||0,max:100,display:(af.fresh||0)+"/"+(af.total||0)+" ("+(af.pct||0)+"%)",color:"var(--positive)"});
+      if(bd)hItems.push({label:"30k Budget Used",value:bd.researchSpent||0,max:bd.researchLimit||30000,display:(bd.researchSpent||0)+"/"+(bd.researchLimit||30000)});
+      if(tgLat)hItems.push({label:"TG Reply p50",value:tgLat.p50Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p50Ms!=null?tgLat.p50Ms+"ms":"—"),color:"var(--info)"},{label:"TG Reply p95",value:tgLat.p95Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p95Ms!=null?tgLat.p95Ms+"ms":"—"),color:"var(--warning)"});
+      if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · 2k strict reserve preserved"}));
+      const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
+    }
+    if(rankView==="lab"&&data&&data.alphaOutcomes&&data.alphaOutcomes.aggregate&&Array.isArray(data.alphaOutcomes.aggregate.horizons)){
+      const labItems=data.alphaOutcomes.aggregate.horizons.map(h=>({label:h.minutes+"m Horizon",value:h.observed||0,max:Math.max(1,h.total||1),display:(h.observed||0)+"/"+(h.total||0)+" ("+(Number.isFinite(h.coverage)?(100*h.coverage).toFixed(0)+"%":"—")+")",color:"var(--positive)"}));
+      list.append(barSvgChart("Prospective Horizon Outcome Coverage",labItems,{caption:"Observed vs tracked cohort per elapsed window"}));
+    }
     addAdvanced();
     return;
   }
@@ -1020,6 +1329,8 @@ function top10Screen(list){
   if(rankView==="history"&&!(r.decisions&&r.decisions.length)){list.append(note("No ranking decisions recorded yet."));return;}
   if(rankView==="history"&&r.decisions&&r.decisions.length){
     const ds=r.decisions.filter(x=>rankChain==="all"||x.key.startsWith(rankChain+":"));
+    const pts=ds.filter(x=>x.at&&num(x.newComposite)).map(x=>({at:x.at,price:x.newComposite}));
+    if(pts.length>=2){const hc=interactiveChart(pts,{title:"Decision Composite Timeline",immediate:true});hc.style.gridColumn="1/-1";list.append(hc);}
     if(!ds.length)list.append(note("No ranking decisions recorded for this chain yet."));
     for(const d of ds){const a=node("article",undefined,"rank-history-row");a.append(node("h3",d.code.replaceAll("_"," ")),node("p",d.key,"mint"),node("small",date(d.at)+" · "+(d.view||"cohort")),node("p","Rank "+(d.oldRank!=null?d.oldRank:"—")+" → "+(d.newRank!=null?d.newRank:"—")+" · Composite "+(d.oldComposite!=null?d.oldComposite:"—")+" → "+(d.newComposite!=null?d.newComposite:"—")),node("p",d.reason||"Evidence gap"),node("small",d.challenger?"Challenger: "+d.challenger.key+" · "+d.challenger.score:""));list.append(a);}
     return;
@@ -1121,10 +1432,15 @@ function renderMoreSheet(){
 
 function render(){
   applyTheme();
+  document.documentElement.lang=lang;
+  document.documentElement.dir=lang==="ar"?"rtl":"ltr";
   updateMiniAppNote();
   syncTelegramBackButton();
   renderHeartbeat();
-  $("lang").textContent=lang==="hi"?"English":"हिन्दी";
+  const nextLangIdx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;
+  const langNames={en:"EN",hi:"हिन्दी",es:"ES",pt:"PT",ar:"العربية",tr:"TR",id:"ID"};
+  $("lang").textContent=langNames[LANG_CODES[nextLangIdx]]||"हिन्दी";
+  if($("lang-select"))$("lang-select").value=lang;
   $("headline").textContent=t("Discover. Research. Verify.","खोजें। जांचें। समझें।");
   $("intro").textContent=t("Read-only token research. Sampled coverage; no trading.","नए टोकन की जांच। सीमित सैंपल; कोई ट्रेड नहीं।");
   document.body.dataset.ranking=String(tab==="AI Top 10");
@@ -1201,6 +1517,7 @@ async function load(){
     if(seq!==loadSequence)return;
     const age=Date.now()-Date.parse((j.top10&&j.top10.registry&&j.top10.registry.lastCycle&&j.top10.registry.lastCycle.at)||(j.top10&&j.top10.at)||"");
     apiStale=!(age>=0&&age<240000);
+    lastLoadedAt=Date.now();
     data=j;
     if(tab!=="Help")render();
   }catch{
@@ -1221,11 +1538,14 @@ $("filter").onchange=render;
 $("sort").onchange=render;
 $("refresh").onclick=()=>load();
 $("search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(render,200);};
-$("lang").onclick=()=>{lang=lang==="hi"?"en":"hi";try{localStorage.setItem("gemradar-lang",lang)}catch{}render()};
+const setLang=v=>{lang=LANG_CODES.includes(v)?v:"en";try{localStorage.setItem("gemradar-lang",lang)}catch{}render();};
+$("lang").onclick=()=>{const idx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;setLang(LANG_CODES[idx]);};
+if($("lang-select"))$("lang-select").onchange=ev=>setLang(ev.target.value);
 document.addEventListener("keydown",ev=>{
   if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==="k"){ev.preventDefault();$("search").focus();}
   if(ev.key==="Escape"){closeDrawer();moreOpen=false;closeDossier();renderMoreSheet();}
 });
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Date.now()-lastLoadedAt>45000)load();});
 
 if(new URLSearchParams(location.search).get("view")==="help")tab="Help";
 if(new URLSearchParams(location.search).get("view")==="top10")tab="AI Top 10";
@@ -1233,8 +1553,8 @@ const requestedNetwork=new URLSearchParams(location.search).get("network");
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
 const initial=new URLSearchParams(location.search).get("mint");
 if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
-restoreView();applyTheme();render();verifyMiniAppSession();load();setInterval(load,30000);
-setInterval(()=>{if(!apiStale&&data&&data.top10&&data.top10.views){
+restoreView();applyTheme();render();verifyMiniAppSession();load();setInterval(()=>{if(document.visibilityState==="visible")load();},30000);
+setInterval(()=>{if(document.visibilityState==="visible"&&!apiStale&&data&&data.top10&&data.top10.views){
   const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
   if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}
 }},1000);

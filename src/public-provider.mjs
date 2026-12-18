@@ -6,14 +6,31 @@ export function retryDelay(status,header,now=Date.now()){
  if(status===429){const numeric=typeof header==="string"&&/^\d+$/.test(header)?Number(header)*1000:Date.parse(header??"")-now;return Number.isFinite(numeric)?Math.max(180000,numeric):300000;}
  return status>=500?60000:0;
 }
+const USER_AGENT="GemRadar-AI/8.1 (+https://gemradar-ai.vercel.app)";
+export function providerStatusCategory(result){
+ if(!result)return "pending";
+ if(result.state==="preview-disabled")return "preview-disabled";
+ if(result.state==="unconfigured")return "unconfigured";
+ if(result.state==="unsupported"||result.notIndexed===true)return "unsupported";
+ if(result.ok)return "live";
+ if(result.state==="cooldown"||result.state==="deferred")return "cooldown";
+ return "degraded";
+}
 export async function publicJSON(url,{fetcher=(input,init)=>globalThis.fetch(input,init),now=Date.now(),prior=null,timeout=10000,validate=()=>true}={}){
  const u=new URL(url);if(u.protocol!=="https:"||!HOSTS.has(u.hostname)||u.username||u.password||u.port)throw Error("Unapproved public provider");
  if(Number.isFinite(prior?.retryAt)&&prior.retryAt>now)return {ok:false,state:"cooldown",reason:prior.reason??"provider cooldown",retryAt:prior.retryAt,at:prior.at,http:prior.http??null};
  const started=Date.now();const base={at:new Date(now).toISOString()};
  try{
- const res=await fetcher(u.href,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(timeout),redirect:"manual"});
+ const res=await fetcher(u.href,{headers:{Accept:"application/json","User-Agent":USER_AGENT},signal:AbortSignal.timeout(timeout),redirect:"manual"});
  if(res.status>=300&&res.status<400){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"redirect-not-followed",http:res.status,retryAt:now+180000,latencyMs:Date.now()-started};}
- if(!res.ok){const delay=retryDelay(res.status,res.headers.get("retry-after"),now);try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"HTTP "+res.status,http:res.status,retryAt:delay?now+delay:null,latencyMs:Date.now()-started};}
+ if(!res.ok){
+  try{await res.body?.cancel();}catch{}
+  if(u.hostname==="api.honeypot.is"&&res.status===404){
+   return {...base,ok:false,state:"unsupported",notIndexed:true,http:404,reason:"Pair not yet indexed on Honeypot.is",retryAt:null,latencyMs:Date.now()-started};
+  }
+  const delay=retryDelay(res.status,res.headers.get("retry-after"),now);
+  return {...base,ok:false,state:"degraded",reason:"HTTP "+res.status,http:res.status,retryAt:delay?now+delay:null,latencyMs:Date.now()-started};
+ }
  const type=res.headers.get("content-type")??"";if(!/^(application\/json|application\/[^;]+\+json)(?:;|$)/i.test(type)){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"non-json-response",latencyMs:Date.now()-started};}
  let data;
  try{data=await boundedJSON(res);}catch(e){

@@ -127,7 +127,10 @@ export class InfraBudget {
  alarm(){this.take(this.policy.rowCost,true);this.estimatedUnits+=this.policy.rowCost;}
  status(){
   this.roll();const used=this.reserved-this.remaining;
-  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
+  const researchRemaining=Math.max(0,this.policy.researchLimit-used);
+  const maintenanceReserve=Math.max(0,this.policy.totalLimit-this.policy.researchLimit);
+  const commandAlertHeadroom=Math.max(0,this.policy.totalLimit-used);
+  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),budgetBreakdown:{researchLimit:this.policy.researchLimit,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
  }
  canResearch(){const s=this.status();return !this.overrun&&s.mode!=="recovery-only"&&s.mode!=="paced";}
  delay(){

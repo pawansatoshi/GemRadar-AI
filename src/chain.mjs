@@ -21,15 +21,23 @@ function strings(bytes){const dv=new DataView(bytes.buffer,bytes.byteOffset,byte
 export function parsePumpTransaction(tx,signature,now=Date.now(),maxAgeMs=3600000){
   if(tx?.meta?.err!==null||!Number.isFinite(tx?.blockTime)||!Array.isArray(tx?.transaction?.message?.instructions))return [];
   if(now-tx.blockTime*1000>maxAgeMs||tx.blockTime*1000>now+60000)return [];
+  const rawKeys=Array.isArray(tx.transaction.message.accountKeys)?tx.transaction.message.accountKeys.map(k=>typeof k==="string"?k:k?.pubkey).filter(Boolean):[];
+  const loadedW=Array.isArray(tx.meta?.loadedAddresses?.writable)?tx.meta.loadedAddresses.writable:[];
+  const loadedR=Array.isArray(tx.meta?.loadedAddresses?.readonly)?tx.meta.loadedAddresses.readonly:[];
+  const allKeys=[...rawKeys,...loadedW,...loadedR];
+  const keyAt=idx=>typeof idx==="number"&&allKeys[idx]?allKeys[idx]:typeof idx==="string"?idx:null;
   const instructions=[...tx.transaction.message.instructions,...(tx.meta.innerInstructions??[]).flatMap(x=>x.instructions??[])];
   const events=new Map();
-  for(const ix of instructions){if(ix.programId!==PUMP||!Array.isArray(ix.accounts)||typeof ix.data!=="string")continue;
+  for(const ix of instructions){
+    const programId=ix.programId??keyAt(ix.programIdIndex);
+    if(programId!==PUMP||!Array.isArray(ix.accounts)||typeof ix.data!=="string")continue;
+    const accts=ix.accounts.map(keyAt);
     try{
       const bytes=decode58(ix.data);const p=patterns.find(p=>p.d.every((x,i)=>bytes[i]===x));if(!p)continue;
-      const mint=ix.accounts[p.mint],curve=ix.accounts[p.curve],curveToken=ix.accounts[p.curveToken],global=ix.accounts[p.global];
+      const mint=accts[p.mint],curve=accts[p.curve],curveToken=accts[p.curveToken],global=accts[p.global];
       if(![mint,curve,curveToken,global].every(isKey))continue;
       const labels=p.kind==="create"?strings(bytes):{};
-      events.set(mint+"|"+p.kind,{mint,signature,kind:p.kind,curveAddress:curve,curveTokenAccount:curveToken,globalAddress:global,...labels,marketCapSol:null,curve:null,observedAt:new Date(now).toISOString(),chainBlockTime:new Date(tx.blockTime*1000).toISOString(),transactionConfirmed:true,source:"Helius RPC / Pump IDL",verification:"unverified"});
+      events.set(mint+"|"+p.kind,{mint,signature,kind:p.kind,curveAddress:curve,curveTokenAccount:curveToken,globalAddress:global,...labels,marketCapSol:null,curve:null,observedAt:new Date(now).toISOString(),chainBlockTime:new Date(tx.blockTime*1000).toISOString(),transactionConfirmed:true,source:"RPC / Pump IDL",verification:"unverified"});
     }catch{}
   }
   return [...events.values()];

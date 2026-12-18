@@ -23,7 +23,11 @@ jobs:
           for file in src/*.mjs test/*.mjs; do node --check "$file"; done
       - name: Install pinned browser test dependency
         run: npm install --no-save --no-package-lock playwright@1.51.1
-      - name: Install Chromium for rendered checks
-        run: npx playwright install --with-deps chromium
-      - name: Render mobile and desktop and verify interactions
-        run: node scripts/verify-alpha-browser.mjs
+      - name: Install Chromium, Firefox, and WebKit for rendered checks
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Render viewports, RTL, interactive charts, and verify interactions across browsers
+        run: |
+          for b in chromium firefox webkit; do
+            BROWSER="$b" node scripts/verify-alpha-browser.mjs
+          done
+

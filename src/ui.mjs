@@ -23,15 +23,24 @@ export function riskLabel(e,now=Date.now()){
 }
 const cb=(text,callback_data)=>({text,callback_data});
 export function homeKeyboard(){return {inline_keyboard:[
- [cb("🏆 AI Top 10","/top10")],[cb("💎 Find Gems","/gems"),cb("🚀 New Tokens","/scan")],
- [cb("🔥 Momentum","/trending"),cb("🔄 Migration","/migration")],
- [cb("🛡 Security Check","/check"),cb("🐋 Wallet Activity","/whales")],
- [cb("⭐ Watchlist","/watchlist"),cb("🔔 Alerts","/alerts")],
- [cb("🧠 Research","/research"),cb("📊 Status","/status")],
- [cb("⚙ Settings","/settings"),cb("📘 How to Use","/help")],[cb("🧮 P/L Calculator","/calc")],
- [cb("🌐 Networks","/networks"),cb("🌐 Language","/lang")],
+ [cb("🏆 AI Top 10","/top10"),cb("💎 Find Gems","/gems")],
+ [cb("🔍 Discovery","/menu discovery"),cb("🧠 Research","/menu research")],
+ [cb("⭐ Watchlist","/menu watchlist"),cb("🔔 Alerts","/menu alerts")],
+ [cb("⚙ Settings","/menu settings"),cb("📊 Status","/status")],
+ [cb("📈 Performance","/performance"),cb("📘 How to Use","/help")],
+ [cb("🧮 P/L Calculator","/calc"),cb("🌐 Language","/lang")],
  [{text:"📱 Open Mini App",web_app:{url:SITE+"/?view=top10"}},{text:"🌐 Open website",url:SITE}]
  ]};}
+export function sectionKeyboard(section="discovery"){
+ const menus={
+  discovery:[[cb("🚀 New Tokens","/new"),cb("⚡ Solana Launches","/scan")],[cb("🟡 BNB Chain","/bnb"),cb("🔵 Ethereum","/eth")],[cb("🔥 Momentum","/trending"),cb("🔄 Migration","/migration")],[cb("🛡 Security Check","/check"),cb("🐋 Wallet Activity","/whales")],[cb("🏠 Home","/start")]],
+  research:[[cb("🏆 AI Top 10","/top10"),cb("⭐ Watchlist Cohort","/top10 all pending")],[cb("🔬 Research Lab","/research"),cb("📈 Performance","/performance")],[cb("♻ Refresh Queue","/top10 all refresh"),cb("💊 System Health","/health")],[cb("🛡 Security Check","/check"),cb("🏠 Home","/start")]],
+  watchlist:[[cb("⭐ Open Watchlist","/watchlist"),cb("🏆 AI Top 10","/top10")],[cb("🔄 Refresh Queue","/top10 all refresh"),cb("🏠 Home","/start")]],
+  alerts:[[cb("🔔 Alert History","/alerts"),cb("🔔 Test notification","/testalert")],[cb("Alerts on","/settings alerts_on"),cb("Alerts off","/settings alerts_off")],[cb("Verified only","/settings verified_only"),cb("Qualified research alerts","/settings preliminary_opt_in")],[cb("🏠 Home","/start")]],
+  settings:[[cb("Pause","/settings pause"),cb("Resume","/settings resume")],[cb("Alerts on","/settings alerts_on"),cb("Alerts off","/settings alerts_off")],[cb("Verified only","/settings verified_only")],[cb("Qualified research alerts","/settings preliminary_opt_in")],[cb("🌐 Language","/lang"),cb("📊 Status","/status")],[cb("🏠 Home","/start")]]
+ };
+ return {inline_keyboard:menus[section]??menus.discovery};
+}
 export function tokenKeyboard(e){const l=tokenLinks(e.mint);if(!l.detail)return homeKeyboard();return {inline_keyboard:[
  [{text:"📱 Mini App",web_app:{url:l.detail}},{text:"Full research",url:l.detail}],
  [{text:"Copy contract",copy_text:{text:e.mint}},{text:"Pump.fun",url:l.pump}],
@@ -41,7 +50,7 @@ export function tokenKeyboard(e){const l=tokenLinks(e.mint);if(!l.detail)return 
  ...socialRows(e).map(b=>[b]),[cb("🏠 Home","/start")]
  ]};}
 export function listKeyboard(rows){return {inline_keyboard:[...rows.filter(e=>validMint(e.mint)).slice(0,5).map(e=>[cb("View "+String(e.name||e.symbol||"token").slice(0,35),"/detail "+e.mint)]),[{text:"📱 Mini App",web_app:{url:SITE+"/?view=top10"}},{text:"Website",url:SITE}],[cb("🏠 Home","/start")]]};}
-export function settingsKeyboard(){return {inline_keyboard:[[cb("Pause","/settings pause"),cb("Resume","/settings resume")],[cb("Alerts on","/settings alerts_on"),cb("Alerts off","/settings alerts_off")],[cb("Verified only","/settings verified_only")],[cb("Qualified research alerts","/settings preliminary_opt_in")],[cb("🔔 Test notification","/testalert"),cb("🌐 Language","/lang")],[cb("🏠 Home","/start")]]};}
+export function settingsKeyboard(){return sectionKeyboard("settings");}
 export function ownerUpdate(u,chat){
  const q=u.callback_query,m=q?.message??u.message;
  if(String(m?.chat?.id)!==chat||m?.chat?.type!=="private"||String((q?.from??m?.from)?.id)!==chat)return null;

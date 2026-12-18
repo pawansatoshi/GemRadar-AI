@@ -6,11 +6,19 @@
     {
       "source": "/api/events",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/events"
+    },
+    {
+      "source": "/api/miniapp/verify",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/miniapp/verify"
+    },
+    {
+      "source": "/api/telegram/webhook",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/telegram/webhook"
     }
   ],
   "headers": [
     {
-      "source": "/api/events",
+      "source": "/api/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

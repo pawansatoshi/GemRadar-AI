@@ -1,8 +1,9 @@
 // Functional authenticated provider adapters (Alchemy, Bitget Web3, GoPlus, Helius)
 // plus Telegram Mini App initData verification. Compatible with Cloudflare Workers and Node 22.
 // Never logs, stores, or leaks API keys or secrets.
-import { boundedJSON, errorCode, retryDelay } from "./public-provider.mjs";
+import { boundedJSON, errorCode, retryDelay, providerStatusCategory } from "./public-provider.mjs";
 
+const USER_AGENT = "GemRadar-AI/8.1 (+https://gemradar-ai.vercel.app)";
 const enc = new TextEncoder();
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 const toBase64 = (bytes) => {
@@ -79,7 +80,7 @@ export async function heliusRpc(env, method, params = [], { fetcher = (...a) => 
     const res = await fetcher("https://mainnet.helius-rpc.com/?api-key=" + encodeURIComponent(apiKey), {
       method: "POST",
       redirect: "manual",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": USER_AGENT },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(timeout),
     });
@@ -113,7 +114,7 @@ export async function alchemyRpc(chain, env, method, params = [], { fetcher = (.
     const res = await fetcher(endpoint, {
       method: "POST",
       redirect: "manual",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": USER_AGENT },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(timeout),
     });
@@ -187,6 +188,7 @@ export async function signBitgetRequest({ apiKey, apiSecret, apiPath, query = nu
       "x-api-signature": toBase64(sig),
       "Content-Type": "application/json",
       Accept: "application/json",
+      "User-Agent": USER_AGENT,
     },
   };
 }
@@ -214,7 +216,8 @@ export async function bitgetRequest(apiPath, body = undefined, env = {}, { fetch
     if (!res.ok) {
       try { await res.body?.cancel(); } catch {}
       const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
-      return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, data: null };
+      const reason = res.status === 403 ? "HTTP 403 (edge WAF or endpoint permission restriction; isolated)" : "HTTP " + res.status;
+      return { ...base, ok: false, state: "degraded", http: res.status, authState: res.status === 403 ? "blocked-403" : "configured", reason, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, data: null };
     }
     const payload = await boundedJSON(res);
     const okStatus = payload?.status === 0 || payload?.code === 0 || payload?.error_code === 0 || (payload?.status === undefined && payload?.code === undefined && payload?.data !== undefined);
@@ -341,7 +344,7 @@ export async function goplusAccessToken(env = {}, { fetcher = (...a) => globalTh
     const res = await fetcher("https://api.gopluslabs.io/api/v1/token", {
       method: "POST",
       redirect: "manual",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": USER_AGENT },
       body: JSON.stringify({ app_key: appKey, time, sign }),
       signal: AbortSignal.timeout(timeout),
     });
@@ -354,7 +357,9 @@ export async function goplusAccessToken(env = {}, { fetcher = (...a) => globalTh
     const token = payload?.result?.access_token;
     const expiresIn = Number(payload?.result?.expires_in);
     if (payload?.code !== 1 || typeof token !== "string" || !token) {
-      return { ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus token rejected", token: null };
+      const codeStr = payload?.code != null ? ` (code ${payload.code})` : "";
+      const msg = typeof payload?.message === "string" ? payload.message.slice(0, 60) : "GoPlus token rejected";
+      return { ok: false, state: "degraded", reason: redactProviderMessage(msg + codeStr, [appKey, appSecret]), token: null };
     }
     const ttlMs = Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600000;
     return { ok: true, state: "ok", token, expiresAt: now + ttlMs };
@@ -499,9 +504,9 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
   if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
     return { ok: false, state: "cooldown", reason: prior.reason ?? "GoPlus cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), http: prior.http ?? null, normalized: null, tokenCache };
   }
-  const auth = await goplusAccessToken(env, { fetcher, now, cached: tokenCache, timeout });
-  if (!auth.ok) return { ...auth, normalized: null, tokenCache };
-  const nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+  let auth = await goplusAccessToken(env, { fetcher, now, cached: tokenCache, timeout });
+  if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
+  let nextCache = { token: auth.token, expiresAt: auth.expiresAt };
   const target = chain === "solana" ? address : String(address).toLowerCase();
   const url = chain === "solana"
     ? `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${encodeURIComponent(target)}`
@@ -509,22 +514,39 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
   const started = Date.now();
   const base = { at: new Date(now).toISOString(), source: "GoPlus Security API", tokenCache: nextCache };
   try {
-    const res = await fetcher(url, {
+    let res = await fetcher(url, {
       method: "GET",
       redirect: "manual",
-      headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json" },
+      headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
       signal: AbortSignal.timeout(timeout),
     });
+    if ((res.status === 401 || res.status === 403) && auth.state === "cached") {
+      try { await res.body?.cancel(); } catch {}
+      auth = await goplusAccessToken(env, { fetcher, now, cached: null, timeout });
+      if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
+      nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+      base.tokenCache = nextCache;
+      res = await fetcher(url, {
+        method: "GET",
+        redirect: "manual",
+        headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(timeout),
+      });
+    }
     if (!res.ok) {
       try { await res.body?.cancel(); } catch {}
       const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
       return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
     }
     const payload = await boundedJSON(res);
+    if (payload?.code === 4012 || payload?.code === 401) {
+      return { ...base, tokenCache: null, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus bearer token expired", latencyMs: Date.now() - started, normalized: null };
+    }
     if (payload?.code !== 1 || !payload?.result) {
       return { ...base, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus security lookup failed", latencyMs: Date.now() - started, normalized: null };
     }
-    return { ...base, ok: true, state: "ok", latencyMs: Date.now() - started, normalized: normalizeGoPlusSecurity(payload, chain, target, now) };
+    const hasRecord = Boolean(payload.result[target] ?? payload.result[String(target).toLowerCase()]);
+    return { ...base, ok: true, state: "ok", unindexed: !hasRecord, latencyMs: Date.now() - started, normalized: normalizeGoPlusSecurity(payload, chain, target, now) };
   } catch (e) {
     return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, normalized: null };
   }
@@ -580,51 +602,54 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
     telegram: Boolean(typeof env?.TELEGRAM_BOT_TOKEN === "string" && env.TELEGRAM_BOT_TOKEN.trim() && /^\d+$/.test(String(env?.TELEGRAM_CHAT_ID ?? ""))),
   };
   const statusFor = (isConfigured, h) => preview ? "preview-disabled" : !isConfigured ? "unconfigured" : h?.state ?? "ready";
+  const categoryFor = (isConfigured, h) => preview ? "preview-disabled" : !isConfigured ? "unconfigured" : h ? providerStatusCategory(h) : "configured";
+  const entry = (base, h, isConfigured) => ({
+    ...base,
+    configured: isConfigured,
+    state: statusFor(isConfigured, h),
+    category: categoryFor(isConfigured, h),
+    authenticated: isConfigured && !preview && (h?.state === "ok" || h?.state === "ready" || h?.authState === "authenticated"),
+    latencyMs: Number.isFinite(h?.latencyMs) ? h.latencyMs : null,
+    reason: h?.reason ?? null,
+    lastCheckedAt: h?.at ?? null,
+  });
   return [
-    {
+    entry({
       id: "helius",
       name: "Helius Solana RPC",
       role: "Primary Solana confirmed discovery, DAS metadata & curve marks",
       chains: ["solana"],
       auth: "API key header/query (HELIUS_API_KEY)",
-      configured: configured.helius,
-      state: statusFor(configured.helius, extras.heliusStatus ?? health["helius-rpc"]),
       failover: "Alchemy Solana RPC -> PumpPortal",
       retryAt: extras.heliusRetryAt ?? health["helius-rpc"]?.retryAt ?? null,
-    },
-    {
+    }, extras.heliusStatus ?? health["helius-rpc"], configured.helius),
+    entry({
       id: "alchemy",
       name: "Alchemy Multi-Chain RPC & Token API",
       role: "ETH/BSC finalized pair logs, Token API metadata & Solana RPC failover",
       chains: ["solana", "bsc", "ethereum"],
       auth: "Endpoint path key (ALCHEMY_API_KEY)",
-      configured: configured.alchemy,
-      state: statusFor(configured.alchemy, health["alchemy-ethereum"] ?? health["alchemy-bsc"] ?? health["alchemy-solana"]),
       failover: "PublicNode & dRPC (EVM) / Helius (Solana)",
       retryAt: extras.alchemyRetryAt ?? health["alchemy-ethereum"]?.retryAt ?? null,
-    },
-    {
+    }, health["alchemy-ethereum"] ?? health["alchemy-bsc"] ?? health["alchemy-solana"], configured.alchemy),
+    entry({
       id: "bitget-web3",
       name: "Bitget Web3 OpenAPI",
       role: "Authenticated multi-chain batch prices, liquidity & secondary token audit",
       chains: ["solana", "bsc", "ethereum"],
       auth: "HMAC-SHA256 Base64 (BITGET_WEB3_API_KEY + BITGET_WEB3_API_SECRET)",
-      configured: configured.bitget,
-      state: statusFor(configured.bitget, health["bitget-web3"]),
       failover: "DEX Screener -> Jupiter Aggregate",
       retryAt: health["bitget-web3"]?.retryAt ?? null,
-    },
-    {
+    }, health["bitget-web3"], configured.bitget),
+    entry({
       id: "goplus",
       name: "GoPlus Security API",
       role: "Authenticated EVM contract audit, sell tax, honeypot & Solana SPL risk",
       chains: ["solana", "bsc", "ethereum"],
       auth: "SHA-1 OAuth2 bearer token (GOPLUS_APP_KEY + GOPLUS_APP_SECRET)",
-      configured: configured.goplus,
-      state: statusFor(configured.goplus, health["goplus-bsc"] ?? health["goplus-ethereum"] ?? health["goplus-solana"]),
       failover: "Honeypot.is (EVM) / RugCheck (Solana)",
       retryAt: health["goplus-bsc"]?.retryAt ?? health["goplus-solana"]?.retryAt ?? null,
-    },
+    }, health["goplus-bsc"] ?? health["goplus-ethereum"] ?? health["goplus-solana"], configured.goplus),
     {
       id: "telegram",
       name: "Telegram Bot & Mini App",
@@ -633,6 +658,8 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
       auth: "Bot token + WebAppData HMAC-SHA256 (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)",
       configured: configured.telegram,
       state: preview ? "disabled" : !configured.telegram ? "unconfigured" : extras.telegram?.state ?? "ready",
+      category: preview ? "preview-disabled" : !configured.telegram ? "unconfigured" : extras.telegram?.state === "ok" ? "live" : extras.telegram?.state === "error" ? "degraded" : "authenticated",
+      authenticated: configured.telegram && !preview,
       failover: "Bounded retry-after cooldown; no duplicate alert replay",
       retryAt: extras.telegramRetryAt ?? null,
     },

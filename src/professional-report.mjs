@@ -99,3 +99,22 @@ export function researchReport(r){
  if(r.promotionGate)blocks.push(bold("PROMOTION GATE")+"\n"+field("Status",r.promotionGate.status??"ABSTAIN")+" · "+field("Auto-promote",String(Boolean(r.promotionGate.autoPromote))));
  return bounded(blocks,esc("Missing observations are not losses or wins. Results are not executable returns."));
 }
+export function performanceReport({alphaOutcomes=null,rank=null,telegramLatency=null,infra=null}={}){
+ const horizons=(alphaOutcomes?.horizons??[]).map(h=>field(h.minutes+"m",num(h.observed)+"/"+num(h.total)+" observed")).join("\n");
+ const stages=rank?.registry?.stageTelemetry;
+ const stageLines=stages?[field("Discovered",num(stages.discovered)),field("Metadata screened",num(stages.metadataScreened)),field("Under review",num(stages.underReview)),field("Strict eligible",num(stages.eliteEligible)),field("Refresh pending",num(stages.refreshPending)),field("Risk excluded",num(stages.quarantined))].join("\n"):"Stage telemetry unavailable";
+ const lat=telegramLatency;
+ const latLines=lat&&lat.count>0?[field("Mode",lat.mode??"polling"),field("Samples",num(lat.count)),field("p50 / p95 / p99",lat.p50Ms+"ms / "+lat.p95Ms+"ms / "+lat.p99Ms+"ms")].join("\n"):"No command latency samples recorded yet";
+ const cal=alphaOutcomes?.calibration?.find(c=>c?.minutes===60)??alphaOutcomes?.calibration?.[0]??null;
+ const calLines=cal?[field("Horizon",cal.minutes+"m"),field("Sampled",num(cal.samples)),field("Brier score",Number.isFinite(cal.brier)?cal.brier.toFixed(4):"Unavailable")].join("\n"):"Insufficient prospective calibration samples";
+ const blocks=[
+  title("V8.1 · Research & Delivery Performance"),
+  bold("STAGE PROGRESSION")+"\n"+stageLines,
+  bold("PROSPECTIVE OUTCOME HORIZONS")+"\n"+(horizons||"No outcome horizons recorded yet"),
+  bold("CALIBRATION & PROMOTION GATE")+"\n"+calLines+"\n"+field("Gate",alphaOutcomes?.promotionGate?.status??"ABSTAIN"),
+  bold("TELEGRAM COMMAND LATENCY")+"\n"+latLines,
+  bold("INFRASTRUCTURE BUDGET")+"\n"+field("Mode",infra?.mode??"Unknown")+" · "+field("Spent",num(infra?.spentUnits)+"/"+num(infra?.limit??30000))
+ ];
+ return bounded(blocks,esc("Observed evidence only. Missing horizons are explicit; no simulated returns."));
+}
+
