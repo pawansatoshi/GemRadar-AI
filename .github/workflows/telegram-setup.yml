@@ -1,24 +1,43 @@
 name: Telegram setup
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Telegram mode: webhook (fast <500ms replies) or polling (discover chat ID)"
+        required: true
+        default: "webhook"
+        type: choice
+        options:
+          - webhook
+          - polling
+      worker_url:
+        description: "Cloudflare Worker base URL for webhook registration"
+        required: false
+        default: "https://gemradar-ai.pawansatoshi.workers.dev"
+        type: string
 permissions: {}
 concurrency:
   group: telegram-setup
   cancel-in-progress: false
 jobs:
-  discover-chat:
+  configure-telegram:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+      MODE: ${{ inputs.mode }}
+      WORKER_URL: ${{ inputs.worker_url }}
     steps:
-      - name: Verify bot and reply privately with chat ID
+      - name: Configure Telegram webhook or verify polling setup
         shell: python
         run: |
-          import os, json, time, urllib.request, urllib.error
+          import hashlib, os, json, time, urllib.request, urllib.error
           token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
           if not token:
               raise SystemExit("TELEGRAM_BOT_TOKEN secret is missing.")
+          mode = (os.environ.get("MODE") or "webhook").strip().lower()
+          worker_url = (os.environ.get("WORKER_URL") or "https://gemradar-ai.pawansatoshi.workers.dev").strip().rstrip("/")
           def api(method, payload, timeout=25):
               url = "https://api.telegram.org/bot" + token + "/" + method
               request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
@@ -37,6 +56,23 @@ jobs:
           if identity.get("username", "").casefold() != expected.casefold():
               raise SystemExit("Token belongs to another bot. Replace the secret with the token for @" + expected + ".")
           print("Bot identity verified: @" + expected, flush=True)
+          if mode == "webhook":
+              if not worker_url.startswith("https://"):
+                  raise SystemExit("worker_url must use https://")
+              explicit_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+              secret = explicit_secret or ("grwh_" + hashlib.sha256(("gemradar-webhook:" + token).encode()).hexdigest()[:40])
+              hook_url = worker_url + "/api/telegram/webhook"
+              api("setWebhook", {
+                  "url": hook_url,
+                  "secret_token": secret,
+                  "allowed_updates": ["message", "callback_query"],
+                  "drop_pending_updates": False,
+              })
+              info = api("getWebhookInfo", {})
+              if info.get("url") != hook_url:
+                  raise SystemExit("Webhook verification mismatch after setWebhook.")
+              print("PASS Telegram webhook configured cleanly. Pending updates: " + str(info.get("pending_update_count", 0)), flush=True)
+              raise SystemExit(0)
           webhook = api("getWebhookInfo", {})
           if webhook.get("url"):
               raise SystemExit("A webhook is active. Polling cannot be used until the owner disables that webhook. No settings changed.")

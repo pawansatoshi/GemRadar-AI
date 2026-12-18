@@ -4,8 +4,8 @@ export const page = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>GemRadar Intelligence V8 · Multi-Chain Alpha &amp; Risk Audit</title>
-<meta name="description" content="Read-only V8 multi-chain token intelligence across Solana, BNB Chain, and Ethereum using Helius, Alchemy, Bitget Web3, GoPlus, and Telegram Mini App.">
+<title>GemRadar Intelligence V9 · Multi-Chain Alpha &amp; Risk Audit</title>
+<meta name="description" content="Read-only V9 autonomous multi-chain token intelligence across Solana, BNB Chain, and Ethereum using Helius, Alchemy, Bitget Web3, GoPlus, Hybrid Core, and Telegram Mini App.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -929,6 +929,13 @@ function renderDossier(){
     rat.append(node("strong",t("Entry & Research Rationale","एंट्री व रिसर्च निष्कर्ष")),node("p",[item.decision.reason,item.decision.next,item.decision.kol].filter(Boolean).join(" · ")));
     pane.append(rat);
   }
+  const bKey=item.key||watchId(item);
+  const bScore=data&&data.hybridIntelligence&&data.hybridIntelligence.scoresByKey&&data.hybridIntelligence.scoresByKey[bKey];
+  if(bScore){
+    const bBox=node("div",undefined,"rank-market");
+    bBox.append(metric("Bayesian Win Posterior",(100*bScore.posteriorWinProb).toFixed(1)+"%"),metric("95% Credible Interval",(100*bScore.ciLow).toFixed(1)+"% – "+(100*bScore.ciHigh).toFixed(1)+"%"));
+    pane.append(bBox);
+  }
 
   const sp=item.socials||item.socialProfile||item.socialEvidence||{};
   const socBox=node("div");
@@ -1047,6 +1054,38 @@ function renderProviderMatrixCard(){
   return wrap;
 }
 
+function renderHybridIntelligenceCard(){
+  const hi=data&&data.hybridIntelligence,gw=data&&data.aiGateway;
+  if(!hi&&!gw)return null;
+  const wrap=node("article",undefined,"rank-shell");wrap.style.gridColumn="1/-1";
+  wrap.append(node("h3","Autonomous Hybrid Intelligence Core & Optional AI Gateway"),node("small","Zero mandatory external LLM dependency · mathematical scoring, anomaly detection, walk-forward validation and drift rollback run natively on Cloudflare.","rank-meta"));
+  const m=node("div",undefined,"metrics");
+  const val=hi&&hi.validation;
+  m.append(
+    metric("Autonomous Skills",hi?(hi.skillCount+" / "+hi.skillCount+" active (0 LLM)"):"—"),
+    metric("Bayesian Calibration",(val&&val.status)||"pending"),
+    metric("Welford Anomalies",hi&&hi.anomalies?String(hi.anomalies.count||0):"—"),
+    metric("External AI Gateway",gw?(gw.active?"Active ("+gw.provider+")":"Disabled (Autonomous Core)"):"Disabled")
+  );
+  wrap.append(m);
+  if(val){
+    wrap.append(node("small","Holdout Brier: "+(num(val.holdoutBrier)?val.holdoutBrier.toFixed(4):"—")+" · Baseline Brier: "+(num(val.baselineBrier)?val.baselineBrier.toFixed(4):"—")+" · Matured: "+(val.maturedCount||0)+" · Censored/Quarantined tracked: "+(val.censoredCount||0)+(val.rollbackTriggered?" · ROLLBACK ACTIVE: "+(val.rollbackReason||""):"")));
+  }
+  if(gw){
+    wrap.append(node("small","AI Gateway: "+(gw.reason||"Disabled")+" · Budget: "+((gw.budget&&gw.budget.callsUsed)||0)+"/"+((gw.budget&&gw.budget.dailyCallLimit)||0)+" calls · Advisory only: "+String(gw.advisoryOnly)));
+  }
+  const rec=hi&&hi.recovery;
+  if(rec&&Array.isArray(rec.actions)&&rec.actions.length){
+    const rBox=node("div",undefined,"rank-evidence");
+    rBox.append(node("strong","Self-Recovery Plan ("+rec.actions.length+" items)"));
+    for(const a of rec.actions.slice(0,5)){
+      rBox.append(node("p","["+(a.severity||"info")+"] "+a.issue+" — "+a.action+(a.autoApplied?" (Auto-applied)":"")));
+    }
+    wrap.append(rBox);
+  }
+  return wrap;
+}
+
 function renderIntelTable(rows,list){
   const wrap=node("div",undefined,"table-wrap");wrap.style.gridColumn="1/-1";
   const tbl=document.createElement("table");tbl.className="intel-table";
@@ -1148,7 +1187,7 @@ function top10Screen(list){
   const r=data&&data.top10,head=node("article",undefined,"rank-shell");head.style.gridColumn="1/-1";
   const topMeta=node("div",undefined,"titleline");
   const titleSide=node("div");
-  titleSide.append(node("h2","GemRadar Intelligence V8"),node("small","Live research shortlist · read-only · updated "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
+  titleSide.append(node("h2","GemRadar Intelligence V9"),node("small","Live research shortlist · autonomous hybrid core · updated "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
   const toolbar=node("div",undefined,"rank-filters chain-picker");toolbar.setAttribute("role","tablist");
   for(const [k,label] of [["all","All chains"],["solana","SOL"],["bsc","BNB"],["ethereum","ETH"]]){
     const btn=button(label,()=>{changeView(rankView,k)},rankChain===k);
@@ -1314,7 +1353,11 @@ function top10Screen(list){
       if(bd)hItems.push({label:"30k Budget Used",value:bd.researchSpent||0,max:bd.researchLimit||30000,display:(bd.researchSpent||0)+"/"+(bd.researchLimit||30000)});
       if(tgLat)hItems.push({label:"TG Reply p50",value:tgLat.p50Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p50Ms!=null?tgLat.p50Ms+"ms":"—"),color:"var(--info)"},{label:"TG Reply p95",value:tgLat.p95Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p95Ms!=null?tgLat.p95Ms+"ms":"—"),color:"var(--warning)"});
       if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · 2k strict reserve preserved"}));
+      const hybridCard=renderHybridIntelligenceCard();if(hybridCard)list.append(hybridCard);
       const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
+    }
+    if(rankView==="lab"){
+      const hybridLab=renderHybridIntelligenceCard();if(hybridLab)list.append(hybridLab);
     }
     if(rankView==="lab"&&data&&data.alphaOutcomes&&data.alphaOutcomes.aggregate&&Array.isArray(data.alphaOutcomes.aggregate.horizons)){
       const labItems=data.alphaOutcomes.aggregate.horizons.map(h=>({label:h.minutes+"m Horizon",value:h.observed||0,max:Math.max(1,h.total||1),display:(h.observed||0)+"/"+(h.total||0)+" ("+(Number.isFinite(h.coverage)?(100*h.coverage).toFixed(0)+"%":"—")+")",color:"var(--positive)"}));

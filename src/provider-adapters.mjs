@@ -3,7 +3,7 @@
 // Never logs, stores, or leaks API keys or secrets.
 import { boundedJSON, errorCode, retryDelay, providerStatusCategory } from "./public-provider.mjs";
 
-const USER_AGENT = "GemRadar-AI/8.1 (+https://gemradar-ai.vercel.app)";
+const USER_AGENT = "GemRadar-AI/9.0 (+https://gemradar-ai.vercel.app)";
 const enc = new TextEncoder();
 const toHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 const toBase64 = (bytes) => {
@@ -28,6 +28,11 @@ const ALCHEMY_HOSTS = Object.freeze({
   solana: "solana-mainnet.g.alchemy.com",
 });
 const ALCHEMY_CHAIN_IDS = Object.freeze({ ethereum: 1, bsc: 56 });
+
+export function isTxVersionError(errPayload) {
+  const msg = String(errPayload?.message ?? "");
+  return Number(errPayload?.code) === -32015 || /Transaction version\s*\(\d+\)\s*is not supported/i.test(msg);
+}
 
 export function alchemyEndpoint(chain, apiKey) {
   const host = ALCHEMY_HOSTS[chain];
@@ -91,6 +96,9 @@ export async function heliusRpc(env, method, params = [], { fetcher = (...a) => 
     }
     const payload = await boundedJSON(res);
     if (payload?.error || payload?.id !== 1 || !Object.hasOwn(payload, "result")) {
+      if (isTxVersionError(payload?.error)) {
+        return { ...base, ok: false, state: "unsupported-tx-version", txVersionUnsupported: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
+      }
       return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
     }
     return { ...base, ok: true, state: "ok", result: payload.result, latencyMs: Date.now() - started };
@@ -125,6 +133,9 @@ export async function alchemyRpc(chain, env, method, params = [], { fetcher = (.
     }
     const payload = await boundedJSON(res);
     if (payload?.error || payload?.id !== 1 || !Object.hasOwn(payload, "result")) {
+      if (isTxVersionError(payload?.error)) {
+        return { ...base, ok: false, state: "unsupported-tx-version", txVersionUnsupported: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
+      }
       return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
     }
     if (method === "eth_chainId" && ALCHEMY_CHAIN_IDS[chain]) {
@@ -538,7 +549,25 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
       const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
       return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
     }
-    const payload = await boundedJSON(res);
+    let payload = await boundedJSON(res);
+    if ((payload?.code === 4012 || payload?.code === 401) && auth.state === "cached") {
+      auth = await goplusAccessToken(env, { fetcher, now, cached: null, timeout });
+      if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
+      nextCache = { token: auth.token, expiresAt: auth.expiresAt };
+      base.tokenCache = nextCache;
+      res = await fetcher(url, {
+        method: "GET",
+        redirect: "manual",
+        headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (!res.ok) {
+        try { await res.body?.cancel(); } catch {}
+        const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
+        return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
+      }
+      payload = await boundedJSON(res);
+    }
     if (payload?.code === 4012 || payload?.code === 401) {
       return { ...base, tokenCache: null, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus bearer token expired", latencyMs: Date.now() - started, normalized: null };
     }
@@ -603,6 +632,23 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
   };
   const statusFor = (isConfigured, h) => preview ? "preview-disabled" : !isConfigured ? "unconfigured" : h?.state ?? "ready";
   const categoryFor = (isConfigured, h) => preview ? "preview-disabled" : !isConfigured ? "unconfigured" : h ? providerStatusCategory(h) : "configured";
+  const aggregateChainHealth = (keys = []) => {
+    const entries = keys.map((k) => [k, health[k]]).filter(([, h]) => Boolean(h));
+    if (!entries.length) return null;
+    const rank = { ok: 4, "unsupported-tx-version": 3, ready: 3, cooldown: 2, degraded: 1 };
+    entries.sort(([, a], [, b]) => {
+      const ra = rank[a?.state] ?? 0;
+      const rb = rank[b?.state] ?? 0;
+      if (ra !== rb) return rb - ra;
+      return (Date.parse(b?.at ?? 0) || 0) - (Date.parse(a?.at ?? 0) || 0);
+    });
+    const best = entries[0][1];
+    const chainStates = Object.fromEntries(keys.map((k) => [k.split("-").pop(), health[k]?.state ?? null]));
+    const normalizedBest = best?.state === "unsupported-tx-version"
+      ? { ...best, state: "ok", authState: "authenticated", reason: best.reason ?? "Skipped non-legacy v1 tx" }
+      : best;
+    return { ...normalizedBest, chainStates };
+  };
   const entry = (base, h, isConfigured) => ({
     ...base,
     configured: isConfigured,
@@ -612,7 +658,10 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
     latencyMs: Number.isFinite(h?.latencyMs) ? h.latencyMs : null,
     reason: h?.reason ?? null,
     lastCheckedAt: h?.at ?? null,
+    ...(h?.chainStates ? { chainStates: h.chainStates } : {}),
   });
+  const alchemyHealth = aggregateChainHealth(["alchemy-ethereum", "alchemy-bsc", "alchemy-solana"]);
+  const goplusHealth = aggregateChainHealth(["goplus-bsc", "goplus-ethereum", "goplus-solana"]);
   return [
     entry({
       id: "helius",
@@ -630,8 +679,8 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
       chains: ["solana", "bsc", "ethereum"],
       auth: "Endpoint path key (ALCHEMY_API_KEY)",
       failover: "PublicNode & dRPC (EVM) / Helius (Solana)",
-      retryAt: extras.alchemyRetryAt ?? health["alchemy-ethereum"]?.retryAt ?? null,
-    }, health["alchemy-ethereum"] ?? health["alchemy-bsc"] ?? health["alchemy-solana"], configured.alchemy),
+      retryAt: extras.alchemyRetryAt ?? alchemyHealth?.retryAt ?? null,
+    }, alchemyHealth, configured.alchemy),
     entry({
       id: "bitget-web3",
       name: "Bitget Web3 OpenAPI",
@@ -648,8 +697,8 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
       chains: ["solana", "bsc", "ethereum"],
       auth: "SHA-1 OAuth2 bearer token (GOPLUS_APP_KEY + GOPLUS_APP_SECRET)",
       failover: "Honeypot.is (EVM) / RugCheck (Solana)",
-      retryAt: health["goplus-bsc"]?.retryAt ?? health["goplus-solana"]?.retryAt ?? null,
-    }, health["goplus-bsc"] ?? health["goplus-ethereum"] ?? health["goplus-solana"], configured.goplus),
+      retryAt: goplusHealth?.retryAt ?? null,
+    }, goplusHealth, configured.goplus),
     {
       id: "telegram",
       name: "Telegram Bot & Mini App",
@@ -660,6 +709,8 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
       state: preview ? "disabled" : !configured.telegram ? "unconfigured" : extras.telegram?.state ?? "ready",
       category: preview ? "preview-disabled" : !configured.telegram ? "unconfigured" : extras.telegram?.state === "ok" ? "live" : extras.telegram?.state === "error" ? "degraded" : "authenticated",
       authenticated: configured.telegram && !preview,
+      mode: extras.telegram?.mode ?? (preview ? "preview-disabled" : "polling"),
+      webhookActive: Boolean(extras.telegram?.webhookActive),
       failover: "Bounded retry-after cooldown; no duplicate alert replay",
       retryAt: extras.telegramRetryAt ?? null,
     },

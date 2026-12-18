@@ -24,11 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate authenticated V8 providers and private Telegram delivery
+      - name: Validate authenticated V9 providers and private Telegram delivery
         run: |
           node --input-type=module - <<'EOF'
           import assert from "node:assert/strict";
-          import { heliusRpc, alchemyRpc, bitgetBatchBaseInfo, bitgetTokenSecurity, goplusTokenSecurity } from "./src/provider-adapters.mjs";
+          import { heliusRpc, alchemyRpc, alchemyTokenMetadata, bitgetBatchBaseInfo, bitgetTokenSecurity, goplusTokenSecurity } from "./src/provider-adapters.mjs";
 
           const required = [
             "HELIUS_API_KEY",
@@ -64,16 +64,25 @@ jobs:
             console.error("FAIL Helius Solana mainnet RPC:", e?.message || e);
           }
 
-          // 2. Alchemy Multi-Chain RPC (Ethereum, BSC, Solana)
+          // 2. Alchemy Multi-Chain RPC + 10-block eth_getLogs + Token Metadata
           try {
-            const alEth = await alchemyRpc("ethereum", env, "eth_chainId", []);
-            assert.equal(alEth.ok, true, "Ethereum: " + (alEth.reason || alEth.state));
-            const alBsc = await alchemyRpc("bsc", env, "eth_chainId", []);
-            assert.equal(alBsc.ok, true, "BSC: " + (alBsc.reason || alBsc.state));
+            for (const ch of ["ethereum", "bsc"]) {
+              const cid = await alchemyRpc(ch, env, "eth_chainId", []);
+              assert.equal(cid.ok, true, ch + " eth_chainId: " + (cid.reason || cid.state));
+              const blk = await alchemyRpc(ch, env, "eth_blockNumber", []);
+              assert.equal(blk.ok, true, ch + " eth_blockNumber: " + (blk.reason || blk.state));
+              const head = Number.parseInt(blk.result, 16);
+              const fromBlock = "0x" + Math.max(0, head - 9).toString(16);
+              const toBlock = "0x" + head.toString(16);
+              const logs = await alchemyRpc(ch, env, "eth_getLogs", [{ fromBlock, toBlock, topics: ["0x0d3648bd0f6ba80134a33ba9275ac585d9d315f0ad8355cddefde31afa28d0e9"] }]);
+              assert.equal(logs.ok, true, ch + " 10-block eth_getLogs: " + (logs.reason || logs.state));
+            }
+            const md = await alchemyTokenMetadata("ethereum", env, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2");
+            assert.equal(md.ok, true, "Alchemy Token API: " + (md.reason || md.state));
             const alSol = await alchemyRpc("solana", env, "getGenesisHash", []);
             assert.equal(alSol.ok, true, "Solana: " + (alSol.reason || alSol.state));
             results.alchemy = "PASS";
-            console.log("PASS Alchemy multi-chain RPC (ethereum, bsc, solana)");
+            console.log("PASS Alchemy multi-chain RPC, 10-block eth_getLogs, and Token API");
           } catch (e) {
             results.alchemy = "FAIL (" + (e?.message || "error") + ")";
             coreFailures.push("Alchemy: " + (e?.message || "failed"));
@@ -119,7 +128,7 @@ jobs:
             console.error("FAIL GoPlus:", e?.message || e);
           }
 
-          // 5. Telegram Bot Identity, Private Destination & V8 Connection Notice
+          // 5. Telegram Bot Identity, Private Destination & V9 Connection Notice
           try {
             const tgCall = async (method, body) => {
               const res = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, {
@@ -139,9 +148,9 @@ jobs:
             assert.equal(String(chat.id), env.TELEGRAM_CHAT_ID);
             results.telegram = "PASS";
             const summary = [
-              "GemRadar AI V8 | Authenticated provider check",
+              "GemRadar AI V9 | Authenticated provider check",
               "Helius: " + results.helius,
-              "Alchemy (ETH/BSC/SOL): " + results.alchemy,
+              "Alchemy (ETH/BSC/SOL + 10-block logs): " + results.alchemy,
               "Bitget Web3: " + results.bitget,
               "GoPlus (ETH/SOL): " + results.goplus,
               "Telegram: " + results.telegram,

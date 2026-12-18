@@ -34,7 +34,7 @@ export function combinedTop10(rank,view="all"){
 }
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
  const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
- const blocks=[title("V8 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
+ const blocks=[title("V9 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
  const coverage=Object.entries(rank.intelligence?.coverage??{}).filter(([c])=>view==="all"||view===c);
  if(coverage.length)blocks.push(bold("VENUE COVERAGE")+"\n"+coverage.map(([c,x])=>field(LABELS[c],x.fresh+"/"+x.tracked+" fresh"+(x.provisional?" · "+x.provisional+" provisional":""))).join("\n"));
  if(rows.length){
@@ -85,31 +85,33 @@ export function plainReport(raw){
  return out.join("\n");
 }
 export function tokenListReport(heading,rows,{lastScan=null,network="solana",empty="No matching observations",note="Unverified observations · No trading recommendation."}={}){
- const blocks=[title("V8 · "+heading),field("Network",LABELS[network]??network)+"\n"+field("Last scan",date(lastScan))+"\n"+field("Shown",rows.length)];
+ const blocks=[title("V9 · "+heading),field("Network",LABELS[network]??network)+"\n"+field("Last scan",date(lastScan))+"\n"+field("Shown",rows.length)];
  if(!rows.length)blocks.push(esc(empty));
  for(const e of rows.slice(0,10)){const now=Date.now(),p=[e.liveMarket,e.market,e.curveValue].filter(x=>Number.isFinite(x?.priceUsd)&&x.priceUsd>0&&Date.parse(x.checkedAt)<=now&&now-Date.parse(x.checkedAt)<=240000).sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
  blocks.push(bold(clip(e.name??e.symbol??"Unnamed token",70))+"\n"+field("Fresh price",usd(p?.priceUsd))+" · "+field("Risk",clip(e.riskLabel??e.sellability?.state??"Incomplete evidence",85))+"\n"+(addr(e.mint)?code(e.mint):"Address unavailable"));}
  return bounded(blocks,esc(note));
 }
 export function researchReport(r){
- if(!r)return bounded([title("V8 · Research lab"),"No historical evaluation available."]);
- const blocks=[title("V8 · Research lab • Historical evidence"),field("Matured",num(r.counts?.matured))+" · "+field("Missing",num(r.counts?.missing)),bold("SHADOW MODEL")+"\n"+field("Status",r.model?.status??"Unknown")+"\n"+field("Training samples",num(r.model?.train))+" · "+field("Test samples",num(r.model?.test))];
+ if(!r)return bounded([title("V9 · Research lab"),"No historical evaluation available."]);
+ const blocks=[title("V9 · Research lab • Historical evidence"),field("Matured",num(r.counts?.matured))+" · "+field("Missing",num(r.counts?.missing)),bold("SHADOW MODEL")+"\n"+field("Status",r.model?.status??"Unknown")+"\n"+field("Training samples",num(r.model?.train))+" · "+field("Test samples",num(r.model?.test))];
  function readable(label,value){if(!value||typeof value!=="object")return;const lines=Object.entries(value).filter(([,v])=>typeof v==="number"||typeof v==="string").slice(0,8).map(([k,v])=>field(k.replace(/([a-z])([A-Z])/g,"$1 $2"),typeof v==="number"?num(v):clip(v,100)));if(lines.length)blocks.push(bold(label)+"\n"+lines.join("\n"));}
  readable("BASELINE",r.baseline);readable("SIGNALS",r.signals);
  if(r.promotionGate)blocks.push(bold("PROMOTION GATE")+"\n"+field("Status",r.promotionGate.status??"ABSTAIN")+" · "+field("Auto-promote",String(Boolean(r.promotionGate.autoPromote))));
  return bounded(blocks,esc("Missing observations are not losses or wins. Results are not executable returns."));
 }
-export function performanceReport({alphaOutcomes=null,rank=null,telegramLatency=null,infra=null}={}){
+export function performanceReport({alphaOutcomes=null,rank=null,telegramLatency=null,infra=null,hybridIntelligence=null}={}){
  const horizons=(alphaOutcomes?.horizons??[]).map(h=>field(h.minutes+"m",num(h.observed)+"/"+num(h.total)+" observed")).join("\n");
  const stages=rank?.registry?.stageTelemetry;
- const stageLines=stages?[field("Discovered",num(stages.discovered)),field("Metadata screened",num(stages.metadataScreened)),field("Under review",num(stages.underReview)),field("Strict eligible",num(stages.eliteEligible)),field("Refresh pending",num(stages.refreshPending)),field("Risk excluded",num(stages.quarantined))].join("\n"):"Stage telemetry unavailable";
+ const stageLines=stages?[field("Discovered",num(stages.discovered)),field("Metadata screened",num(stages.metadataScreened)),field("Market fetched",num(stages.marketFetched)),field("Security checked",num(stages.securityChecked)),field("Under review",num(stages.underReview)),field("Strict eligible",num(stages.eliteEligible)),field("Refresh pending",num(stages.refreshPending)),field("Risk excluded",num(stages.quarantined))].join("\n"):"Stage telemetry unavailable";
  const lat=telegramLatency;
  const latLines=lat&&lat.count>0?[field("Mode",lat.mode??"polling"),field("Samples",num(lat.count)),field("p50 / p95 / p99",lat.p50Ms+"ms / "+lat.p95Ms+"ms / "+lat.p99Ms+"ms")].join("\n"):"No command latency samples recorded yet";
  const cal=alphaOutcomes?.calibration?.find(c=>c?.minutes===60)??alphaOutcomes?.calibration?.[0]??null;
  const calLines=cal?[field("Horizon",cal.minutes+"m"),field("Sampled",num(cal.samples)),field("Brier score",Number.isFinite(cal.brier)?cal.brier.toFixed(4):"Unavailable")].join("\n"):"Insufficient prospective calibration samples";
+ const hybridLine=hybridIntelligence?[field("Core mode","Zero-LLM Autonomous ("+num(hybridIntelligence.skillCount)+" skills)"),field("Validation",hybridIntelligence.validation?.status??"pending"),field("Anomalies",num(hybridIntelligence.anomalies?.count))].join("\n"):null;
  const blocks=[
-  title("V8.1 · Research & Delivery Performance"),
+  title("V9 · Research & Delivery Performance"),
   bold("STAGE PROGRESSION")+"\n"+stageLines,
+  ...(hybridLine?[bold("HYBRID INTELLIGENCE CORE")+"\n"+hybridLine]:[]),
   bold("PROSPECTIVE OUTCOME HORIZONS")+"\n"+(horizons||"No outcome horizons recorded yet"),
   bold("CALIBRATION & PROMOTION GATE")+"\n"+calLines+"\n"+field("Gate",alphaOutcomes?.promotionGate?.status??"ABSTAIN"),
   bold("TELEGRAM COMMAND LATENCY")+"\n"+latLines,

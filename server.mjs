@@ -116,7 +116,7 @@ const server = createServer(async (req, res) => {
       let total = 0;
       for await (const chunk of req) {
         total += chunk.length;
-        if (total > 64 * 1024) break;
+        if (total > 4 * 1024 * 1024) break;
         chunks.push(chunk);
       }
       if (chunks.length) reqBody = Buffer.concat(chunks);

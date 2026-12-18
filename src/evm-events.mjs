@@ -5,8 +5,8 @@
 import {retryDelay,boundedJSON} from "./public-provider.mjs";
 import {alchemyEndpoint,alchemyRedactedId} from "./provider-adapters.mjs";
 export const EVM_EVENT_CONFIG=Object.freeze({
- ethereum:{url:"https://ethereum-rpc.publicnode.com",factory:"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",wrapped:"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",maxBlocks:32,label:"Uniswap V2"},
- bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,label:"PancakeSwap V2"}
+ ethereum:{url:"https://ethereum-rpc.publicnode.com",factory:"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",wrapped:"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",maxBlocks:32,alchemyMaxChunk:10,alchemyMaxChunks:2,label:"Uniswap V2"},
+ bsc:{url:"https://bsc-rpc.publicnode.com",factory:"0xca143ce32fe78f1f7019d7d551a6402fc5350c73",wrapped:"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",maxBlocks:240,alchemyMaxChunk:10,alchemyMaxChunks:2,label:"PancakeSwap V2"}
 });
 // Independent documented public providers + optional authenticated Alchemy failover. One attempt per chain interval.
 export const EVENT_PROVIDERS=Object.freeze({bsc:["https://bsc-rpc.publicnode.com","https://bsc.drpc.org"],ethereum:["https://ethereum-rpc.publicnode.com","https://eth.drpc.org"]});
@@ -27,6 +27,15 @@ export function scanRange(head,cursor,maxBlocks){
  if(Number.isSafeInteger(cursor)&&cursor>=head)return null;
  const min=Math.max(0,head-maxBlocks+1),start=Number.isSafeInteger(cursor)?Math.max(min,cursor+1):min;
  return {from:start,to:head,skipped:Number.isSafeInteger(cursor)?Math.max(0,start-cursor-1):null};
+}
+// Alchemy free tier enforces a strict 10-block inclusive cap per eth_getLogs request (to - from + 1 <= 10).
+export function chunkScanRange(range,chunkSize=10){
+ if(!range||!Number.isSafeInteger(chunkSize)||chunkSize<1)return [];
+ const chunks=[];
+ for(let start=range.from;start<=range.to;start+=chunkSize){
+  chunks.push({from:start,to:Math.min(range.to,start+chunkSize-1)});
+ }
+ return chunks;
 }
 export function decodePairLogs(chain,logs,range,now=Date.now()){
  const cfg=EVM_EVENT_CONFIG[chain],rows=new Map();if(!cfg||!Array.isArray(logs)||!range)return [];
@@ -50,8 +59,8 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
  async function read(method,params){
   if(++calls>16||Date.now()>=end)throw Error("RPC cycle limit");
   const r=await fetcher(url,{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),signal:AbortSignal.timeout(Math.max(1,Math.min(6000,end-Date.now())))});
-  if(!r.ok){await r.body?.cancel();const e=new Error("HTTP "+r.status);e.retryAt=Math.max(now,Date.now())+Math.max([400,403,404].includes(r.status)?1800000:60000,retryDelay(r.status,r.headers.get("retry-after"),now));throw e;}
-  const j=await boundedJSON(r);if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error("RPC unavailable");return j.result;
+  if(!r.ok){await r.body?.cancel();const e=new Error("HTTP "+r.status);e.httpStatus=r.status;e.retryAt=Math.max(now,Date.now())+Math.max([400,403,404].includes(r.status)?1800000:60000,retryDelay(r.status,r.headers.get("retry-after"),now));throw e;}
+  const j=await boundedJSON(r);if(j?.id!==1||j.error||!Object.hasOwn(j,"result"))throw Error(j?.error?.message?"RPC error: "+String(j.error.message).slice(0,60):"RPC unavailable");return j.result;
  }
  try{
   const id=await read("eth_chainId",[]);if(int(id)!==(chain==="bsc"?56:1))throw Error("Unexpected chain ID");
@@ -62,10 +71,16 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
   const head=await read("eth_getBlockByNumber",["finalized",false]),n=int(head?.number);
   if(n===null||!hash(head?.hash))throw Error("Finalized block unavailable");
   if(Number.isSafeInteger(cursor)&&n<cursor)return {ok:false,reason:"Finalized cursor regression",retryAt:now+300000,mark};
-  const range=scanRange(n,cursor,cfg.maxBlocks);if(!range)return {ok:true,mark,cursor,rows:[],scannedBlocks:0,skipped:0};
-  const logs=await read("eth_getLogs",[{address:cfg.factory,fromBlock:hex(range.from),toBlock:hex(range.to),topics:[PAIR_TOPIC]}]);
-  if(!Array.isArray(logs)||logs.length>300)throw Error("Unexpected log batch size");
+  const effectiveMax=isAlchemy?Math.min(cfg.maxBlocks,cfg.alchemyMaxChunk*cfg.alchemyMaxChunks):cfg.maxBlocks;
+  const range=scanRange(n,cursor,effectiveMax);if(!range)return {ok:true,mark,cursor,rows:[],scannedBlocks:0,skipped:0};
+  const chunks=isAlchemy?chunkScanRange(range,cfg.alchemyMaxChunk):[range];
+  const logs=[];
+  for(const chunk of chunks){
+   const batch=await read("eth_getLogs",[{address:cfg.factory,fromBlock:hex(chunk.from),toBlock:hex(chunk.to),topics:[PAIR_TOPIC]}]);
+   if(!Array.isArray(batch)||logs.length+batch.length>300)throw Error("Unexpected log batch size");
+   logs.push(...batch);
+  }
   const rows=decodePairLogs(chain,logs,range,Date.now());
-  return {ok:true,mark,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,matchedLogs:logs.length,partial:logs.length>30};
- }catch(e){return {ok:false,mark,reason:/^HTTP \d{3}$/.test(e.message)?e.message:"Finalized event source unavailable",retryAt:e.retryAt??now+180000};}
+  return {ok:true,mark,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,matchedLogs:logs.length,chunks:chunks.length,partial:logs.length>30};
+ }catch(e){return {ok:false,mark,httpStatus:e.httpStatus??null,reason:/^HTTP \d{3}$/.test(e.message)?e.message:"Finalized event source unavailable",retryAt:e.retryAt??now+180000};}
 }

@@ -526,7 +526,7 @@ test("Telegram Mini App HMAC-SHA256 initData verification & worker routes work a
     headers: { "X-Telegram-Init-Data": initData },
   }));
   const stateJson = await stateRes.json();
-  assert.equal(stateJson.version, "v8");
+  assert.equal(stateJson.version, "v9");
   assert.equal(stateJson.miniApp.verified, true);
   assert.equal(Array.isArray(stateJson.providersMatrix), true);
   assert.equal(stateJson.providersMatrix.length, 5);
@@ -550,7 +550,7 @@ test("buildProviderMatrix & V8 dashboard expose adaptive themes, Mini App SDK, a
   });
   assert.ok(liveMatrix.every((p) => p.configured === true));
 
-  assert.ok(page.includes("GemRadar Intelligence V8"));
+  assert.ok(page.includes("GemRadar Intelligence V9"));
   assert.ok(page.includes("https://telegram.org/js/telegram-web-app.js"));
   assert.ok(page.includes("Provider implementation matrix"));
   assert.ok(page.includes('id="theme"'));

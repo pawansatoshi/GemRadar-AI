@@ -19,8 +19,12 @@ export function applyMark(token,mark,now){
   const prior=[token.liveMarket,token.market].find(m=>m?.pairAddress&&!/aggregate/i.test(m.source));
   if(prior&&prior.pairAddress!==mark.liveMarket.pairAddress)return token;
  }
+ const priorSamples=Array.isArray(token.competitiveSamples)?token.competitiveSamples:[];
+ const hist=Array.isArray(mark.sampleHistory)?mark.sampleHistory.filter(s=>s?.at&&s?.venue&&s?.source&&Number.isFinite(s?.price)&&s.price>0&&now-Date.parse(s.at)<=3600000):[];
+ const seeded=hist.length?{...token,competitiveSamples:[...priorSamples,...hist].filter((s,i,a)=>a.findIndex(x=>x.at===s.at&&x.venue===s.venue&&x.source===s.source)===i).slice(-48)}:token;
  // No discovery timestamp or positive security facts may come from a market mark.
- const next=mergeCandidate(token,{...mark,firstObserved:token.firstObserved??token.observedAt},now);
+ const {sampleHistory:_sh,...cleanMark}=mark;
+ const next=mergeCandidate(seeded,{...cleanMark,firstObserved:token.firstObserved??token.observedAt},now);
  next.lastSeen=token.lastSeen;
  return next;
 }
@@ -47,6 +51,9 @@ async function evm(radar,chain,now,records,venueOnly){
  const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,env:radar.env,observe:read=>reserveMark(chain,read,candidate)});
  const {rows=[],mark,...info}=result;
  sources[provider]={lastAttempt:now,retryAt:info.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};
+ if(provider.startsWith("alchemy://")&&typeof radar.put==="function"){
+  radar.put("provider_health_alchemy-"+chain,{ok:Boolean(result.ok),state:result.ok?"ok":info.retryAt?"cooldown":"degraded",reason:result.reason??null,http:info.httpStatus??null,retryAt:info.retryAt??null,at:iso(now)});
+ }
  if(!venueOnly||info.retryAt)radar.put("evm_event_sources_"+chain,sources);
  if(venueOnly)return {state:result.ok?"ok":"degraded",reason:result.reason,retryAt:info.retryAt,mark,candidate};
  // Advance a finalized cursor only after the selected event has been durably retained.
@@ -128,7 +135,18 @@ export async function maintain(radar,release,now=Date.now()){
  if(["observed","no comparable quote"].includes(sol.curveState))for(const e of curves)tried[key(e)]=now;
  const remember=m=>{
   const k=key(m);
-  if(!marks[k]||time(m)>time(marks[k]))marks[k]=m;
+  const existing=marks[k];
+  const prevHist=Array.isArray(existing?.sampleHistory)?existing.sampleHistory:[];
+  const mt=time(m);
+  const samp=Number.isFinite(mt)?marketSample(m,mt):null;
+  const nextHist=samp&&samp.venue&&samp.source&&samp.price>0
+   ?[...prevHist.filter(x=>now-Date.parse(x.at)<=3600000),...(prevHist.some(x=>x.at===samp.at&&x.venue===samp.venue&&x.source===samp.source)?[]:[samp])].slice(-4)
+   :prevHist.filter(x=>now-Date.parse(x.at)<=3600000).slice(-4);
+  if(!existing||time(m)>time(existing)){
+   marks[k]=nextHist.length?{...m,sampleHistory:nextHist}:m;
+  }else if(nextHist.length>prevHist.length){
+   marks[k]={...existing,sampleHistory:nextHist};
+  }
  };
  for(const m of [...(pairs.marks??[]),...(sol.marks??[])])remember(m);
  const additions=[];
@@ -145,6 +163,20 @@ export async function maintain(radar,release,now=Date.now()){
    received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
  }
  if(sol.event)additions.push({...sol.event,network:"solana"});
+ // Bounded 1-token authenticated GoPlus audit on full maintenance passes so security telemetry stays live under paced budgets.
+ if(!venueOnly&&!radar.env?.PREVIEW_MODE&&radar.env?.GOPLUS_APP_KEY&&radar.env?.GOPLUS_APP_SECRET&&typeof radar.auditGoPlus==="function"){
+  const auditTarget=records.find(e=>e.network===turn&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>!e.evmContractAudit&&!e.thirdPartyRisk)??records[0];
+  if(auditTarget){
+   try{
+    const gp=await radar.auditGoPlus(auditTarget.network,auditTarget.mint);
+    if(gp){
+     const gk=key(auditTarget);
+     const prevM=marks[gk]??{network:auditTarget.network,mint:auditTarget.mint};
+     marks[gk]={...prevM,sellability:gp.sellability,thirdPartyRisk:gp.thirdPartyRisk??prevM.thirdPartyRisk,evmContractAudit:gp.evmContractAudit??prevM.evmContractAudit};
+    }
+   }catch{}
+  }
+ }
  // Keep writes bounded even if a provider returns hundreds of launches.
  if(!venueOnly){
   radar.ingestCompetitive(additions,Date.now());
