@@ -20,7 +20,9 @@ export function cohortSummary(rank,view="all"){
  const rows=(rank?.allCandidates??[]).filter(e=>view==="all"||e.network===view),watch=rank?.config?.watch??{growth:30,entry:30,confidence:40};
  const reasons=Object.fromEntries(Object.entries(watch).map(([k,v])=>[k,{below:rows.filter(e=>Number.isFinite(e.alpha?.scores?.[k]?.score)&&e.alpha.scores[k].score<v).length,minimum:v}]));
  const candidates=rows.filter(e=>!e.qualified&&!e.liveLead&&e.lifecycle!=="QUARANTINED").sort((a,b)=>Date.parse(b.lastSeen??b.firstObserved??"")-Date.parse(a.lastSeen??a.firstObserved??""));
- return {tracked:rows.length,freshMarket:rows.filter(e=>!!e.alpha?.market).length,marketMissing:rows.filter(e=>!e.alpha?.market).length,live:rows.filter(e=>rank.views?e.qualified:e.liveLead).length,verified:rows.filter(e=>e.qualified).length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
+ const groups=rank.intelligence?.coverage;
+ const freshMarket=groups?(view==="all"?Object.values(groups).reduce((n,c)=>n+c.fresh,0):groups[view]?.fresh??0):rows.filter(e=>!!e.alpha?.market).length;
+ return {tracked:rows.length,freshMarket,marketMissing:rows.length-freshMarket,live:rows.filter(e=>rank.views?e.qualified:e.liveLead).length,verified:rows.filter(e=>e.qualified).length,quarantined:rows.filter(e=>e.lifecycle==="QUARANTINED").length,refresh:rows.filter(e=>e.lifecycle==="REFRESH_PENDING").length,thresholds:reasons,recent:candidates.slice(0,3).map(e=>({name:clip(e.name??e.symbol??"Unnamed token",70),mint:e.mint,chain:e.network,lastSeen:e.lastSeen??e.firstObserved??null,priceUsd:e.alpha?.market?e.priceUsd:null,priceAt:e.priceAt??null,state:e.lifecycle}))};
 }
 // Match the dashboard's combined Top 10 without modifying persistent rankings.
 export function combinedTop10(rank,view="all"){
@@ -33,6 +35,8 @@ export function combinedTop10(rank,view="all"){
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
  const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
  const blocks=[title(modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))];
+ const coverage=Object.entries(rank.intelligence?.coverage??{}).filter(([c])=>view==="all"||view===c);
+ if(coverage.length)blocks.push(bold("VENUE COVERAGE")+"\n"+coverage.map(([c,x])=>field(LABELS[c],x.fresh+"/"+x.tracked+" fresh"+(x.provisional?" · "+x.provisional+" provisional":""))).join("\n"));
  if(rows.length){
   const shown=rows.slice(0,10);blocks.push(bold("RESULTS · Up to "+shown.length+" shown"));
   for(const [i,e] of shown.entries()){

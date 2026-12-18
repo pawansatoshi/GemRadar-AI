@@ -29,7 +29,7 @@ export function assess({base,market:m,critical,eligible,now,token}){
  const stamps=[at,base.checkedAt,base.priceAt,base.sellCheckedAt];
  if(token.network)stamps.push(token.network==="solana"?token.jupiterAudit?.checkedAt:token.evmContractAudit?.checkedAt);
  const expires=Math.min(...stamps.map(x=>Date.parse(x)+180000));
- if(!m?.venue||/aggregate|unknown/i.test(source)||!(m.price>0&&Number.isFinite(m.price)&&Number.isFinite(m.liquidity)&&m.liquidity>0)||
+ if(!m?.venue||/aggregate|unknown|provisional/i.test(source)||!(m.price>0&&Number.isFinite(m.price)&&Number.isFinite(m.liquidity)&&m.liquidity>0)||
     !(expires>now&&expires<=now+180000)||stamps.some(x=>Date.parse(x)>now))return result("watch","EXACT_REFRESH","Refresh exact venue and risk observations");
  if(!eligible||!base.qualified)return result("watch","STRICT_GATES",base.reasons[0]??"Recheck score thresholds");
  return result("eligible","STRICT_PASS","Recheck before evidence expires",expires);

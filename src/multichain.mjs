@@ -14,7 +14,7 @@ export function poolObservations(raw,chain,now=Date.now()){
  const rows=[];
  for(const p of raw.data.slice(0,20)){
   const a=p?.attributes??{},base=p?.relationships?.base_token?.data?.id,meta=included.get(base),mint=typeof base==="string"&&base.startsWith(prefix)?base.slice(prefix.length).toLowerCase():null;
-  if(!evm(mint)||!evm(a.address)||!String(p.id??"").startsWith(prefix)||meta?.address&&meta.address.toLowerCase()!==mint)continue;
+  if(!evm(mint)||!evm(a.address)||String(p.id??"").toLowerCase()!==prefix+a.address.toLowerCase()||meta?.address&&meta.address.toLowerCase()!==mint)continue;
   const born=Date.parse(a.pool_created_at??"");if(!Number.isFinite(born)||born>now||now-born>86400000)continue;
   const price=pos(a.base_token_price_usd),liquidity=pos(a.reserve_in_usd);
   const market={pairAddress:a.address.toLowerCase(),priceUsd:price,marketCap:pos(a.market_cap_usd),fdv:pos(a.fdv_usd),liquidityUsd:liquidity,volume5m:number(a.volume_usd?.m5),buys5m:number(a.transactions?.m5?.buys),sells5m:number(a.transactions?.m5?.sells),change5m:number(a.price_change_percentage?.m5),checkedAt:stamp(now),source:"GeckoTerminal new pools"};

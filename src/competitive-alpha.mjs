@@ -69,7 +69,13 @@ export function evictionPlan(rows,protectedKeys,now,cfg=V4_CONFIG){
  const active=rows.filter(x=>x.state!=="ARCHIVED"),eligible=active.filter(x=>!protectedKeys.has(x.k)).sort((a,b)=>stamp(a.lastSeen)-stamp(b.lastSeen)),out=[];
  for(const x of eligible)if(now-stamp(x.lastSeen)>cfg.retentionDays*86400000)out.push({k:x.k,reason:"RETENTION_EXPIRED"});
  const seen=new Set(out.map(x=>x.k));let excess=active.length-out.length-cfg.activeCap;
- for(const x of eligible)if(excess>0&&!seen.has(x.k)){out.push({k:x.k,reason:"ARCHIVED_CAPACITY"});excess--;}
+ // Reserve up to 12 active positions per chain for discovery, never for live ranks.
+ const counts=new Map();
+ for(const r of active)if(!seen.has(r.k))counts.set(r.chain,(counts.get(r.chain)??0)+1);
+ const floor=Math.min(12,Math.floor(cfg.activeCap/3));
+ for(const x of eligible)if(excess>0&&!seen.has(x.k)&&(!x.chain||counts.get(x.chain)>floor)){
+  out.push({k:x.k,reason:"ARCHIVED_CAPACITY"});counts.set(x.chain,counts.get(x.chain)-1);excess--;
+ }
  return out;
 }
 const scoresOf=a=>Object.fromEntries(Object.entries(a?.scores??{}).map(([k,v])=>[k,v.score]));
@@ -90,7 +96,7 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
  const priorWindow=e.competitiveSamples?.find(x=>m?.venue&&m.venue===x.venue&&x.source===m.source&&stamp(m.at)-stamp(x.at)>=300000&&stamp(m.at)-stamp(x.at)<=360000&&finite(x.change5m));
  const acceleration=priorWindow&&finite(m.change5m)?m.change5m-priorWindow.change5m:null;
  const lifecycle=critical?"QUARANTINED":elite?"ELITE_ELIGIBLE":watch?"WATCHLIST_ELIGIBLE":!m&&(prior?.market||marketTime(e))?"REFRESH_PENDING":marketTime(e)?"RESEARCH_PENDING":"DISCOVERED";
- const reason=critical?a.critical.join("; "):!m?"Fresh market observation unavailable; refresh scheduled":elite?"All original strict gates and v4 thresholds passed":watch?"Fresh market, liquidity, social claim and v4 thresholds met":"Below threshold or incomplete evidence";
+ const reason=critical?a.critical.join("; "):cfg.strict&&!elite?decision.next:!m?"Fresh market observation unavailable; refresh scheduled":elite?"All original strict gates and v4 thresholds passed":watch?"Fresh market, liquidity, social claim and v4 thresholds met":"Below threshold or incomplete evidence";
  const thresholdReasons=[...Object.entries(cfg.watch).filter(([k,v])=>s[k]<v).map(([k,v])=>k+" "+s[k]+"/"+v+" watchlist minimum"),...(!m?["Fresh market observation missing"]:[])];
  const lastRank=prior?.ranks?.["live:all"]?.rank??prior?.ranks?.["verified:all"]?.rank??prior?.lastRank??null;
  all.push({...base,decision,acceleration,createdAt:e.network==="solana"?e.chainBlockTime:e.tokenCreatedAt,alpha:{...a,policy:V4},lifecycle,decisionReason:reason,lastRank,previousRank:lastRank,qualified:elite,liveLead:!cfg.strict&&watch&&!elite,priceUsd:m?.price??null,priceAt:m?.at??null,lastKnownPrice:e.liveMarket?.priceUsd??e.market?.priceUsd??e.curveValue?.priceUsd??null,lastKnownPriceAt:e.liveMarket?.checkedAt??e.market?.checkedAt??e.curveValue?.checkedAt??null,liquidityUsd:m?.liquidity??null,marketCap:m?.valuationKind==="market cap"?m.valuation:null,impliedValue:m?.valuationKind!=="market cap"?m?.valuation??null:null,valuationKind:m?.valuationKind??null,firstObserved:e.firstObserved,lastSeen:e.lastSeen,liveReasons:thresholdReasons,reasons:[...new Set([...base.reasons,...thresholdReasons,...a.critical])],riskState:critical?"Quarantined — adverse evidence":base.riskState,symbol:e.symbol??null,socials:{...base.socials,discord:p.discord,github:p.github},socialObservations:p.observations??{},walletIntelligence:e.walletIntelligence??null,creatorIntelligence:e.creatorIntelligence??null});

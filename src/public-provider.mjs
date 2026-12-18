@@ -15,6 +15,20 @@ export async function publicJSON(url,{fetcher=(input,init)=>globalThis.fetch(inp
  if(res.status>=300&&res.status<400){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"redirect-not-followed",http:res.status,retryAt:now+180000,latencyMs:Date.now()-started};}
  if(!res.ok){const delay=retryDelay(res.status,res.headers.get("retry-after"),now);try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"HTTP "+res.status,http:res.status,retryAt:delay?now+delay:null,latencyMs:Date.now()-started};}
  const type=res.headers.get("content-type")??"";if(!/^(application\/json|application\/[^;]+\+json)(?:;|$)/i.test(type)){try{await res.body?.cancel();}catch{}return {...base,ok:false,state:"degraded",reason:"non-json-response",latencyMs:Date.now()-started};}
+ let data;
+ try{data=await boundedJSON(res);}catch(e){
+  if(e.message==="response-too-large")return {...base,ok:false,state:"degraded",reason:e.message,retryAt:now+60000};
+  throw e;
+ }
+ if(!validate(data))return {...base,ok:false,state:"degraded",reason:"invalid-schema",latencyMs:Date.now()-started};
+ const generated=Date.parse(res.headers.get("date")??""),age=Number(res.headers.get("age")??0);
+ if(!Number.isFinite(age)||age<0||age>86400)return {...base,ok:false,state:"degraded",reason:"invalid-age"};
+ const at=new Date(Math.min(now-age*1000,Number.isFinite(generated)?generated:now)).toISOString();
+ return {at,ok:true,state:"ok",data,latencyMs:Date.now()-started};
+ }catch(e){return {...base,ok:false,state:"degraded",reason:errorCode(e),latencyMs:Date.now()-started};}
+}
+
+export async function boundedJSON(res){
  const reader=res.body?.getReader?.();
  let data;
  if(reader){
@@ -24,12 +38,10 @@ export async function publicJSON(url,{fetcher=(input,init)=>globalThis.fetch(inp
    const {value,done}=await reader.read();
    if(done)break;
    bytes+=value.byteLength;
-   if(bytes>2097152){await reader.cancel();return {...base,ok:false,state:"degraded",reason:"response-too-large",retryAt:now+60000};}
+   if(bytes>2097152){await reader.cancel();throw new RangeError("response-too-large");}
    chunks.push(decoder.decode(value,{stream:true}));
   }
   data=JSON.parse(chunks.join("")+decoder.decode());
  }else data=await res.json();
- if(!validate(data))return {...base,ok:false,state:"degraded",reason:"invalid-schema",latencyMs:Date.now()-started};
- return {...base,ok:true,state:"ok",data,latencyMs:Date.now()-started};
- }catch(e){return {...base,ok:false,state:"degraded",reason:errorCode(e),latencyMs:Date.now()-started};}
+ return data;
 }
