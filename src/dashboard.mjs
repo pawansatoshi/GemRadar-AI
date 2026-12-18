@@ -3,226 +3,341 @@ export const page = String.raw`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>GemRadar Intelligence V8 · Multi-Chain Alpha &amp; Risk Audit</title>
 <meta name="description" content="Read-only V8 multi-chain token intelligence across Solana, BNB Chain, and Ethereum using Helius, Alchemy, Bitget Web3, GoPlus, and Telegram Mini App.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
   color-scheme:light;
-  --bg:#f5f5f7;
-  --surface:#ffffff;
-  --surface-2:#eef1f5;
-  --glass:rgba(245,245,247,0.86);
-  --edge:rgba(15,23,42,0.10);
-  --edge-strong:rgba(15,23,42,0.18);
-  --text:#111827;
-  --muted:#4b5563;
-  --accent:#0071e3;
-  --accent-ink:#ffffff;
-  --positive:#0d7a4c;
-  --warning:#9a5b00;
-  --danger:#c62828;
-  --shadow:0 1px 2px rgba(15,23,42,0.04),0 8px 24px rgba(15,23,42,0.04);
-  font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Plus Jakarta Sans",system-ui,sans-serif;
+  --font-display:"Space Grotesk","DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-sans:"DM Sans","Noto Sans Devanagari",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --bg:#F4F5F7;
+  --surface:#FFFFFF;
+  --surface-low:#F8F9FB;
+  --surface-2:#EEF0F4;
+  --surface-high:#E4E6EC;
+  --edge:#D5D7E0;
+  --edge-strong:#B5B8C6;
+  --text:#1B1B22;
+  --muted:#464553;
+  --accent:#1F108E;
+  --accent-hover:#3730A3;
+  --accent-ink:#FFFFFF;
+  --accent-soft:#E2DFFF;
+  --accent-soft-ink:#2D2C55;
+  --positive:#0D7A56;
+  --positive-bg:#D3F4E5;
+  --positive-ink:#064E37;
+  --warning:#B45309;
+  --warning-bg:#FEF3C7;
+  --warning-ink:#78350F;
+  --danger:#BA1A1A;
+  --danger-bg:#FFDAD6;
+  --danger-ink:#93000A;
+  --info:#1D4ED8;
+  --info-bg:#DBEAFE;
+  --info-ink:#1E3A8A;
+  --shadow:0 1px 2px rgba(27,27,34,0.04);
+  font-family:var(--font-sans);
+  font-size:14px;
+  line-height:1.5;
   background:var(--bg);
   color:var(--text);
 }
 @media(prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
     color-scheme:dark;
-    --bg:#0b0d12;
-    --surface:#141821;
-    --surface-2:#1b212d;
-    --glass:rgba(14,18,26,0.86);
-    --edge:rgba(255,255,255,0.11);
-    --edge-strong:rgba(255,255,255,0.20);
-    --text:#f3f5f8;
-    --muted:#9aa4b4;
-    --accent:#4aa3ff;
-    --accent-ink:#071322;
-    --positive:#3fd29a;
-    --warning:#f5b942;
-    --danger:#ff7b7b;
-    --shadow:0 1px 2px rgba(0,0,0,0.30),0 12px 28px rgba(0,0,0,0.24);
+    --bg:#0D0F18;
+    --surface:#131622;
+    --surface-low:#090B12;
+    --surface-2:#1A1E2E;
+    --surface-high:#23283B;
+    --edge:#2A2F42;
+    --edge-strong:#3C435E;
+    --text:#E4E1EB;
+    --muted:#B8B6C8;
+    --accent:#C3C0FF;
+    --accent-hover:#D8D6FF;
+    --accent-ink:#231691;
+    --accent-soft:#2D2C55;
+    --accent-soft-ink:#E2DFFF;
+    --positive:#34D399;
+    --positive-bg:#064E37;
+    --positive-ink:#D3F4E5;
+    --warning:#FBBF24;
+    --warning-bg:#78350F;
+    --warning-ink:#FEF3C7;
+    --danger:#FFB4AB;
+    --danger-bg:#93000A;
+    --danger-ink:#FFDAD6;
+    --info:#60A5FA;
+    --info-bg:#1E3A8A;
+    --info-ink:#DBEAFE;
+    --shadow:0 1px 2px rgba(0,0,0,0.28);
   }
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#0b0d12;
-  --surface:#141821;
-  --surface-2:#1b212d;
-  --glass:rgba(14,18,26,0.86);
-  --edge:rgba(255,255,255,0.11);
-  --edge-strong:rgba(255,255,255,0.20);
-  --text:#f3f5f8;
-  --muted:#9aa4b4;
-  --accent:#4aa3ff;
-  --accent-ink:#071322;
-  --positive:#3fd29a;
-  --warning:#f5b942;
-  --danger:#ff7b7b;
-  --shadow:0 1px 2px rgba(0,0,0,0.30),0 12px 28px rgba(0,0,0,0.24);
+  --bg:#0D0F18;
+  --surface:#131622;
+  --surface-low:#090B12;
+  --surface-2:#1A1E2E;
+  --surface-high:#23283B;
+  --edge:#2A2F42;
+  --edge-strong:#3C435E;
+  --text:#E4E1EB;
+  --muted:#B8B6C8;
+  --accent:#C3C0FF;
+  --accent-hover:#D8D6FF;
+  --accent-ink:#231691;
+  --accent-soft:#2D2C55;
+  --accent-soft-ink:#E2DFFF;
+  --positive:#34D399;
+  --positive-bg:#064E37;
+  --positive-ink:#D3F4E5;
+  --warning:#FBBF24;
+  --warning-bg:#78350F;
+  --warning-ink:#FEF3C7;
+  --danger:#FFB4AB;
+  --danger-bg:#93000A;
+  --danger-ink:#FFDAD6;
+  --info:#60A5FA;
+  --info-bg:#1E3A8A;
+  --info-ink:#DBEAFE;
+  --shadow:0 1px 2px rgba(0,0,0,0.28);
 }
 *{box-sizing:border-box}
-html,body{max-width:100%;overflow-x:hidden;background:var(--bg);color:var(--text)}
-body{max-width:1240px;margin:auto;padding:18px 20px 104px}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0 12px;border-bottom:1px solid var(--edge)}
-h1,h2,h3,p{margin:0}
-h1{font-size:26px;font-weight:700;letter-spacing:-0.03em}
-h2{font-size:20px;font-weight:650;letter-spacing:-0.02em}
-h3{font-size:17px;font-weight:650;letter-spacing:-0.015em}
+html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:var(--bg);color:var(--text);min-height:100vh;min-height:100dvh;scrollbar-width:thin}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3{font-family:var(--font-display);letter-spacing:-0.02em}
+h1{font-size:20px;font-weight:700}
+h2{font-size:20px;font-weight:700}
+h3{font-size:16px;font-weight:600}
 small,.muted{color:var(--muted)}
 a{color:var(--accent)}
 button,input,select{font:inherit}
 button,a.action,select,summary{min-height:44px}
-button,a.action{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--edge);border-radius:11px;background:var(--surface);color:var(--text);padding:10px 14px;text-decoration:none;cursor:pointer;transition:background-color .15s ease,border-color .15s ease;font-weight:500}
+button,a.action{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);color:var(--text);padding:8px 12px;text-decoration:none;cursor:pointer;font-weight:500;font-size:13px;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease}
 button:hover,a.action:hover{background:var(--surface-2);border-color:var(--edge-strong)}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650}
-.brand-kicker{font-size:11px;font-weight:650;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted)}
-.miniapp-line{display:block;font-size:12px;color:var(--muted);margin-top:3px}
-.hero{margin:20px 0 16px}
-.hero p{color:var(--muted);margin-top:6px;max-width:72ch}
-.stats,.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
-.stat,article,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:14px;padding:15px;min-width:0;box-shadow:var(--shadow)}
-.stat strong,.metric strong{display:block;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.metric strong{font-size:16px}
-.metric small{display:block;font-size:12px}
-nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-input,select{width:100%;background:var(--surface);border:1px solid var(--edge);border-radius:11px;padding:11px 13px;color:var(--text);margin:8px 0}
-select{width:auto;min-width:140px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+input,select{width:100%;background:var(--surface);border:1px solid var(--edge);border-radius:8px;padding:9px 12px;color:var(--text)}
+select{width:auto;min-width:132px}
+[hidden]{display:none!important}
+
+/* AppShell Layout */
+.app-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;min-height:100dvh;background:var(--bg)}
+.sidebar{position:sticky;top:0;height:100vh;height:100dvh;background:var(--surface);border-right:1px solid var(--edge);display:flex;flex-direction:column;justify-content:space-between;padding:16px 12px;z-index:30;overflow-y:auto}
+.brand-row{display:flex;align-items:center;gap:10px;padding:4px 8px 12px;border-bottom:1px solid var(--edge);margin-bottom:12px}
+.brand-mark{width:34px;height:34px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
+.brand-kicker{display:block;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)}
+.nav-rail{display:grid;gap:4px}
+.nav-item{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left;padding:9px 11px;min-height:42px;color:var(--muted)}
+.nav-item:hover{background:var(--surface-2);color:var(--text);border-color:transparent}
+.nav-item[aria-current="page"]{background:var(--accent-soft);color:var(--accent-soft-ink);border-color:var(--edge);font-weight:600}
+.nav-icon{width:16px;height:16px;flex:none;opacity:.88}
+.heartbeat-box{margin-top:16px;padding:12px;border:1px solid var(--edge);border-radius:10px;background:var(--surface-2);display:grid;gap:8px}
+.hb-title{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--muted)}
+.hb-row{display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.hb-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--warning)}
+.hb-dot[data-state="observed"]{background:var(--positive)}
+.hb-dot[data-state="degraded"],.hb-dot[data-state="stale"]{background:var(--warning)}
+.hb-dot[data-state="pending"]{background:var(--muted)}
+
+.workspace-col{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:25;background:var(--surface);border-bottom:1px solid var(--edge);padding:8px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.topbar-left{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:0}
+.topbar-search{position:relative;flex:1 1 220px;max-width:340px;min-width:0}
+.topbar-search input{min-height:40px;padding:8px 12px 8px 34px;background:var(--surface-2);border-color:var(--edge);font-size:13px;margin:0}
+.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none}
+.topbar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.topbar-actions button,.topbar-actions a.action{min-height:40px;padding:6px 10px;font-size:12px}
+.menu-btn{display:none}
+.miniapp-line{display:block;font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+
+.main-stage{flex:1;width:100%;max-width:1680px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:14px;align-content:start}
+.main-split{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.main-split[data-inspector="open"]{grid-template-columns:minmax(0,1fr) 360px}
+.content-pane{min-width:0;display:grid;gap:12px;align-content:start}
+
+/* Inspector Drawer */
+.inspector-pane{position:sticky;top:70px;max-height:calc(100vh - 86px);max-height:calc(100dvh - 86px);overflow-y:auto;border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:16px;display:grid;gap:12px;box-shadow:var(--shadow)}
+.inspector-backdrop{display:none}
+.dossier-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid var(--edge);padding-bottom:10px}
+.pill-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--edge);border-radius:6px;padding:3px 8px;font-family:var(--font-mono);font-size:11px;font-weight:600;background:var(--surface-2);color:var(--text)}
+.pill-badge[data-tone="ok"]{background:var(--positive-bg);color:var(--positive-ink);border-color:transparent}
+.pill-badge[data-tone="warn"]{background:var(--warning-bg);color:var(--warning-ink);border-color:transparent}
+.pill-badge[data-tone="bad"]{background:var(--danger-bg);color:var(--danger-ink);border-color:transparent}
+.pill-badge[data-tone="info"]{background:var(--info-bg);color:var(--info-ink);border-color:transparent}
+
+/* Hero & Telemetry */
+.hero-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hero-bar p{color:var(--muted);font-size:13px;margin-top:2px}
+.stats,.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stat,article,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:14px;min-width:0;box-shadow:var(--shadow)}
+.stat small,.metric small{display:block;font-size:12px;color:var(--muted)}
+.stat strong,.metric strong{display:block;font-family:var(--font-display);font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:2px}
+.metric{padding:10px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-low)}
+.metric strong{font-family:var(--font-mono);font-size:14px}
+
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toolbar label{font-size:12px;color:var(--muted);font-weight:600}
+nav.legacy-tabs{display:none}
+#advanced-nav{margin:4px 0}
+#advanced-nav .actions{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
+#advanced-nav summary{font-size:13px;padding:4px 0;cursor:pointer;color:var(--accent);font-weight:600}
+
+/* Analytical Table */
+.table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--edge);border-radius:10px;background:var(--surface)}
+table.intel-table{width:100%;border-collapse:collapse;font-size:13px;min-width:740px}
+table.intel-table th{position:sticky;top:0;background:var(--surface-2);color:var(--muted);font-family:var(--font-mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);white-space:nowrap}
+table.intel-table td{padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:middle}
+table.intel-table tr:last-child td{border-bottom:0}
+table.intel-table tr:hover td{background:var(--surface-low)}
+table.intel-table th.num,table.intel-table td.num{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.sticky-col{position:sticky;left:0;background:var(--surface);z-index:2;border-right:1px solid var(--edge)}
+table.intel-table th.sticky-col{background:var(--surface-2);z-index:3}
+.table-spark{width:88px;height:28px;display:block;margin-left:auto;color:var(--positive)}
+
+/* Token & Ranking Cards */
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cards>*{content-visibility:auto}
 .titleline,.actions,.range{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.mint{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:6px 0}
-.risk{font-size:12px;color:var(--warning);border:1px solid var(--edge-strong);background:var(--surface-2);border-radius:8px;padding:4px 8px;font-weight:600}
-.price{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;margin:10px 0 2px;letter-spacing:-0.02em}
-.spark{width:100%;height:66px;display:block;color:var(--positive)}
-.actions{justify-content:flex-start;margin-top:10px}
-.actions>*{flex:1 1 110px;font-size:13px}
-header .actions{margin-top:0}
-header .actions>*{flex:0 1 auto;font-size:13px;padding:8px 12px}
-.detail{border-top:1px solid var(--edge);margin-top:12px;padding-top:12px;overflow-wrap:anywhere}
-.detail p{font-size:13px;margin:5px 0}
-summary{cursor:pointer;color:var(--accent);padding:10px 0;font-weight:600}
+.mint{font-family:var(--font-mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:4px 0}
+.risk{font-size:12px;color:var(--warning);border:1px solid var(--edge-strong);background:var(--surface-2);border-radius:6px;padding:3px 8px;font-weight:600}
+.price{font-family:var(--font-mono);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin:6px 0 2px;letter-spacing:-0.02em}
+.spark{width:100%;height:64px;display:block;color:var(--positive)}
+.actions{justify-content:flex-start;margin-top:8px}
+.actions>*{flex:1 1 110px;font-size:12px}
+.detail{border-top:1px solid var(--edge);margin-top:10px;padding-top:10px;overflow-wrap:anywhere}
+.detail p{font-size:13px;margin:4px 0}
+summary{cursor:pointer;color:var(--accent);padding:8px 0;font-weight:600;display:flex;align-items:center}
 .range{align-items:flex-start}
 .range>div{min-width:0;flex:1;overflow-wrap:anywhere}
-.bar{height:8px;background:var(--surface-2);border-radius:8px;overflow:hidden;margin:6px 0;border:1px solid var(--edge)}
+.bar{height:7px;background:var(--surface-2);border-radius:6px;overflow:hidden;margin:5px 0;border:1px solid var(--edge);position:relative}
 .bar>span{display:block;height:100%;background:var(--accent)}
-.notice{padding:12px 14px;border:1px solid var(--edge);background:var(--surface-2);border-radius:12px;margin:10px 0;color:var(--muted);font-size:13px}
-footer{color:var(--muted);font-size:12px;margin-top:24px;padding-top:14px;border-top:1px solid var(--edge)}
-#bottom{display:none}
+.bar-tick{position:absolute;top:0;bottom:0;width:2px;background:var(--warning);opacity:.85}
+.notice{padding:11px 14px;border:1px solid var(--edge);background:var(--surface-2);border-radius:10px;margin:4px 0;color:var(--muted);font-size:13px}
+.notice[data-tone="warn"]{background:var(--warning-bg);color:var(--warning-ink);border-color:transparent}
+.notice[data-tone="bad"]{background:var(--danger-bg);color:var(--danger-ink);border-color:transparent}
 .positive{color:var(--positive);font-weight:600}
-.warn{color:var(--warning)}
+.warn{color:var(--warning);font-weight:600}
 .tokenhead{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
-.avatar{display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid var(--edge);border-radius:10px;color:var(--accent);font-weight:700;background:var(--surface-2)}
-.missing{color:var(--warning);font-size:13px;margin:8px 0}
-.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
-.toolbar label{font-size:13px;color:var(--muted);font-weight:500}
+.avatar{display:grid;place-items:center;width:36px;height:36px;flex:none;border:1px solid var(--edge);border-radius:8px;color:var(--accent);font-family:var(--font-display);font-weight:700;background:var(--surface-2)}
+.missing{color:var(--warning);font-size:13px;margin:6px 0}
+
+/* Top10 Rank Shell */
 .rank-shell{display:grid;gap:12px}
-.rank-shell h2{font-size:22px}
-.rank-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.rank-kpi{background:var(--surface-2);border:1px solid var(--edge);border-radius:12px;padding:12px;min-width:0}
-.rank-kpi strong{display:block;font-size:23px;font-variant-numeric:tabular-nums}
+.rank-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rank-kpi{background:var(--surface-2);border:1px solid var(--edge);border-radius:10px;padding:12px;min-width:0}
+.rank-kpi strong{display:block;font-family:var(--font-display);font-size:22px;font-variant-numeric:tabular-nums}
 .rank-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.rank-filters button{font-size:13px;padding:8px 6px;min-width:0;white-space:normal}
-.rank-card{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.rank-filters.chain-picker{display:inline-grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:460px;background:var(--surface-2);padding:4px;border-radius:10px;border:1px solid var(--edge)}
+.rank-filters.chain-picker button{min-height:36px;border:0;background:transparent;padding:6px 10px;font-size:12px}
+.rank-filters.chain-picker button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.rank-filters button{font-size:12px;padding:8px 6px;min-width:0;white-space:normal}
+.rank-card{display:flex;flex-direction:column;gap:9px;padding:15px;min-width:0;overflow-wrap:anywhere}
 .rank-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .rank-title>div{flex:1;min-width:0}
-.rank-title h3{font-size:18px;overflow-wrap:anywhere}
-.rank-num{font-weight:750;font-variant-numeric:tabular-nums;color:var(--accent);background:var(--surface-2);border:1px solid var(--edge);border-radius:9px;min-width:43px;text-align:center;padding:8px}
-.rank-score{font-size:23px;font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums;flex:0 0 auto}
-.rank-score small{font-size:13px}
-.rank-card .price{display:block;font-size:26px;margin:0;overflow-wrap:anywhere}
-.rank-card .muted{display:block}
-.rank-market{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);padding:12px 0}
-.rank-market small{display:block;line-height:1.45}
-.rank-market strong{display:block}
-.rank-risk{color:var(--warning);font-size:13px;line-height:1.4;font-weight:500}
-.rank-why{background:var(--surface-2);border:1px solid var(--edge);border-radius:11px;padding:12px;display:grid;gap:5px;overflow-wrap:anywhere}
-.rank-why p{font-size:14px;overflow-wrap:anywhere}
-.rank-evidence{display:grid;gap:12px}
-.rank-evidence .bar{margin:4px 0}
+.rank-title h3{font-size:17px;overflow-wrap:anywhere}
+.rank-num{font-family:var(--font-mono);font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent);background:var(--surface-2);border:1px solid var(--edge);border-radius:8px;min-width:42px;text-align:center;padding:7px}
+.rank-score{font-family:var(--font-mono);font-size:21px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;flex:0 0 auto}
+.rank-score small{font-size:12px;color:var(--muted)}
+.rank-card .price{display:block;font-size:22px;margin:0;overflow-wrap:anywhere}
+.rank-market{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);padding:10px 0}
+.rank-risk{color:var(--warning);font-size:12px;line-height:1.4;font-weight:600}
+.rank-why{background:var(--surface-2);border:1px solid var(--edge);border-radius:10px;padding:11px;display:grid;gap:4px;overflow-wrap:anywhere}
+.rank-why p{font-size:13px;overflow-wrap:anywhere}
+.rank-evidence{display:grid;gap:10px}
 .rank-social{display:flex;gap:6px;flex-wrap:wrap}
-.rank-social>*{flex:1 1 92px}
-.rank-social .absent{border:1px dashed var(--edge);border-radius:9px;padding:10px;text-align:center;color:var(--muted);font-size:13px}
+.rank-social>*{flex:1 1 90px}
+.rank-social .absent{border:1px dashed var(--edge);border-radius:8px;padding:8px;text-align:center;color:var(--muted);font-size:12px}
 .rank-card details{border-top:1px solid var(--edge);padding-top:4px}
 .rank-card details p{font-size:13px;margin:4px 0}
-.rank-card details summary{font-weight:650}
-.rank-meta{font-size:12px;color:var(--muted);line-height:1.5}
-.rank-empty{grid-column:1/-1}
-.rank-shell .notice,.rank-shell .actions,.rank-shell .rank-overview{margin:0}
-.rank-shell .rank-overview small{display:block}
-.rank-card .mint{margin:0}
+.rank-meta{font-size:12px;color:var(--muted);line-height:1.45}
 .rank-contract{display:flex;gap:8px;align-items:center}
 .rank-contract .mint{flex:1;min-width:0}
-.rank-contract button{flex:none;font-size:12px;padding:8px 10px}
+.rank-contract button{flex:none;font-size:12px;padding:7px 10px}
 .rank-history-row{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
 .rank-toplabel{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .rank-summary{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
-.v5-coverage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
-.v5-chain{display:flex;flex-direction:column;gap:5px;min-width:0;border:1px solid var(--edge);border-radius:11px;background:var(--surface-2);padding:10px;overflow-wrap:anywhere;text-align:left}
-.v5-chain strong{font-size:14px}
-.v5-chain small{font-size:11px}
+.v5-coverage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0}
+.v5-chain{display:flex;flex-direction:column;gap:4px;min-width:0;border:1px solid var(--edge);border-radius:10px;background:var(--surface-2);padding:10px;overflow-wrap:anywhere;text-align:left;white-space:normal;align-items:flex-start}
+.v5-chain strong{font-family:var(--font-display);font-size:14px}
+.v5-chain small{font-size:11px;white-space:normal}
 .v5-chain[data-state="observed"] .v5-state{color:var(--positive);font-weight:600}
 .v5-chain:not([data-state="observed"]) .v5-state{color:var(--warning);font-weight:600}
-.v5-help{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.v5-help{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}
 .v5-help button{flex:1 1 130px;font-size:13px}
 .v5-ledger{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.v5-ledger>div{min-width:0;padding:8px;background:var(--surface-2);border:1px solid var(--edge);border-radius:9px}
+.v5-ledger>div{min-width:0;padding:8px;background:var(--surface-2);border:1px solid var(--edge);border-radius:8px}
 .v5-ledger small{display:block}
 .matrix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
-.matrix-card{border:1px solid var(--edge);background:var(--surface-2);border-radius:11px;padding:12px;display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.matrix-card{border:1px solid var(--edge);background:var(--surface-2);border-radius:10px;padding:12px;display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .matrix-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
-.matrix-state{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:0.04em}
+.matrix-state{font-family:var(--font-mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em}
 .matrix-state[data-ok="true"]{color:var(--positive)}
 .matrix-state[data-ok="false"]{color:var(--warning)}
-body[data-ranking="true"] #tabs,body[data-ranking="true"] .hero,body[data-ranking="true"] #stats,body[data-ranking="true"] #network-toolbar,body[data-ranking="true"] #filter-toolbar,body[data-ranking="true"] #fresh{display:none}
-body[data-ranking="true"] #advanced-nav{margin:6px 0}
-body[data-ranking="true"] #search{margin:4px 0 10px}
-body[data-ranking="true"] header{margin-bottom:6px}
-#advanced-nav{margin:8px 0}
-#advanced-nav .actions{margin-top:4px}
-#advanced-nav summary{font-size:13px;padding:4px 0}
-[hidden]{display:none!important}
-@media(max-width:980px){
-  body{padding:12px 12px 84px}
-  .stats,.metrics,.matrix-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .cards{grid-template-columns:1fr}
-  header h1{font-size:22px}
-  nav{flex-wrap:nowrap;overflow:auto;padding-bottom:4px}
-  nav button{flex:none}
-  #bottom{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:var(--glass);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);border-top:1px solid var(--edge);padding:4px 6px max(6px,env(safe-area-inset-bottom));z-index:20;overflow-x:auto}
-  #bottom button{border:0;background:transparent;font-size:12px;padding:6px 8px;flex:1 0 auto;min-width:68px;min-height:44px;white-space:nowrap}
-  #bottom button[aria-pressed=true]{background:transparent;color:var(--accent);font-weight:700}
+
+/* Loading Skeletons */
+.skeleton-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1}
+.skel-card{border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:16px;display:grid;gap:10px}
+.skel-line{height:14px;border-radius:6px;background:var(--surface-2);animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+
+/* Responsive Visibility Flags */
+body[data-ranking="true"] #network-toolbar,body[data-ranking="true"] #filter-toolbar,body[data-ranking="true"] #fresh,body[data-ranking="true"] #stats,body[data-ranking="true"] .hero-bar{display:none}
+#bottom{display:none}
+.more-sheet{display:none}
+footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--edge)}
+
+/* Tablet & Laptop Breakpoints */
+@media(max-width:1279px){
+  .main-split[data-inspector="open"]{grid-template-columns:minmax(0,1fr)}
+  .inspector-pane{position:fixed;top:0;right:0;bottom:0;width:min(380px,94vw);max-height:100vh;max-height:100dvh;border-radius:12px 0 0 12px;z-index:50;margin:0}
+  .inspector-backdrop{display:block;position:fixed;inset:0;background:rgba(9,11,18,0.55);z-index:45}
 }
-@media(max-width:640px){
-  .matrix-grid{grid-template-columns:1fr}
+@media(max-width:1023px){
+  .app-shell{grid-template-columns:minmax(0,1fr)}
+  .sidebar{display:none;position:fixed;left:0;top:0;bottom:0;width:260px;z-index:60}
+  body[data-drawer="open"] .sidebar{display:flex}
+  body[data-drawer="open"] .drawer-backdrop{display:block}
+  .menu-btn{display:inline-flex}
+  .stats,.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.drawer-backdrop{display:none;position:fixed;inset:0;background:rgba(9,11,18,0.52);z-index:55}
+
+/* Mobile Breakpoints */
+@media(max-width:767px){
+  .topbar{padding:8px 12px}
+  .topbar-left{flex:1 1 100%}
+  .topbar-search{max-width:none}
+  .main-stage{padding:12px 12px 92px}
+  .cards,.matrix-grid,.skeleton-grid{grid-template-columns:1fr}
+  .rank-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rank-filters.chain-picker{display:grid;max-width:none}
+  #bottom{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:var(--surface);border-top:1px solid var(--edge);padding:4px 4px max(6px,env(safe-area-inset-bottom));z-index:40}
+  #bottom button{border:0;background:transparent;font-size:11px;padding:6px 4px;flex:1 1 0;min-width:0;min-height:46px;white-space:nowrap;border-radius:6px}
+  #bottom button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-soft-ink);font-weight:700}
+  .more-sheet{display:grid;position:fixed;left:10px;right:10px;bottom:64px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:12px;gap:8px;z-index:45;box-shadow:0 12px 32px rgba(0,0,0,0.32)}
 }
 @media(max-width:480px){
-  body{padding:10px 10px 80px}
-  .rank-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .rank-filters.chain-picker{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .rank-kpi{padding:9px}
-  .rank-kpi strong{font-size:20px}
+  .rank-overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .rank-kpi{padding:8px}
+  .rank-kpi strong{font-size:18px}
   .rank-kpi small{font-size:11px}
-  .rank-card{padding:12px}
-  .rank-title h3{font-size:17px}
-  .rank-score{font-size:20px}
-  .rank-card .price{font-size:24px}
-  .rank-market{gap:9px}
-  header .actions{gap:6px}
-  header .actions>*{padding:6px 10px;font-size:13px}
-  h1{font-size:20px}
   .v5-chain{padding:8px}
   .v5-chain small{font-size:10px}
 }
 @media(pointer:coarse){
-  body{font-size:16px;max-width:760px}
-  .cards{grid-template-columns:1fr}
-  .stats,.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .actions>*{font-size:14px;min-height:48px}
-  .detail p,small,.muted{font-size:14px}
-  #bottom button{min-height:46px;font-size:13px}
+  button,a.action,select,summary{min-height:46px}
+  .actions>*{min-height:46px;font-size:13px}
+  #bottom button{min-height:48px;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
@@ -230,65 +345,116 @@ body[data-ranking="true"] header{margin-bottom:6px}
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <small class="brand-kicker">PAWANSATOSHI · V8 · SOL · BNB · ETH</small>
-    <h1>◈ GemRadar AI</h1>
-    <small id="miniapp-note" class="miniapp-line">Standalone web session · read-only research</small>
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<div class="inspector-backdrop" id="inspector-backdrop" hidden></div>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+    <div>
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 22 12 12 22 2 12 12 2"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-kicker">PAWANSATOSHI · V8 · READ-ONLY</span>
+          <strong>GemRadar AI</strong>
+        </div>
+      </div>
+      <nav class="nav-rail" id="rail-nav" aria-label="Workspace sections"></nav>
+    </div>
+    <div class="heartbeat-box" id="heartbeat-box">
+      <div class="hb-title">Live Chain Heartbeat</div>
+      <div id="hb-rows"></div>
+      <small id="hb-next" class="muted">Next check pending</small>
+      <a class="action" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Open Telegram Bot</a>
+    </div>
+  </aside>
+
+  <div class="workspace-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menu-toggle" class="menu-btn" type="button" aria-label="Open navigation menu">☰ Menu</button>
+        <div>
+          <h1>GemRadar AI</h1>
+          <small id="miniapp-note" class="miniapp-line">Standalone web session · read-only research</small>
+        </div>
+        <div class="topbar-search">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="search" placeholder="Search name or contract address" aria-label="Search token name or contract">
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
+        <button id="lang" type="button" aria-label="Change language">हिन्दी</button>
+        <button id="refresh" type="button" aria-label="Refresh research">↻ Refresh</button>
+        <button id="help" type="button" aria-label="Open beginner guide">How to use</button>
+        <a class="action" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram</a>
+      </div>
+    </header>
+
+    <main class="main-stage">
+      <section class="hero-bar">
+        <div>
+          <h2 id="headline">Discover. Research. Verify.</h2>
+          <p id="intro">Read-only intelligence for newly launched tokens across Solana, BNB Chain, and Ethereum. Sampled coverage; no trading.</p>
+        </div>
+      </section>
+      <div id="stats" class="stats"></div>
+      <p id="fresh" class="muted" aria-live="polite">Loading live observations…</p>
+      <div class="toolbar" id="network-toolbar">
+        <label for="network">Network</label>
+        <select id="network">
+          <option value="solana">Solana</option>
+          <option value="bsc">BNB Chain</option>
+          <option value="ethereum">Ethereum</option>
+        </select>
+        <span id="chain-note" class="muted"></span>
+      </div>
+      <nav id="tabs" class="legacy-tabs" aria-label="Research categories"></nav>
+      <details id="advanced-nav"></details>
+      <div class="toolbar" id="filter-toolbar">
+        <label for="filter">Show</label>
+        <select id="filter">
+          <option value="all">All observations</option>
+          <option value="priced">Price available</option>
+          <option value="fresh">Fresh research</option>
+          <option value="qualified">Qualified momentum</option>
+        </select>
+        <label for="sort">Sort</label>
+        <select id="sort">
+          <option value="recent">Newest first</option>
+          <option value="evidence">Most evidence</option>
+          <option value="value">Highest observed value</option>
+        </select>
+      </div>
+
+      <div class="main-split" id="main-split" data-inspector="closed">
+        <div id="list" class="cards content-pane"></div>
+        <aside id="inspector" class="inspector-pane" aria-label="Token research dossier" hidden></aside>
+      </div>
+
+      <footer>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody or trades. Website watchlist is local to this browser; Telegram watchlist is separate.</footer>
+    </main>
   </div>
-  <div class="actions">
-    <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
-    <button id="help" type="button" aria-label="Open beginner guide">How to use</button>
-    <button id="refresh" type="button" aria-label="Refresh research">↻ Refresh</button>
-    <button id="lang" type="button" aria-label="Change language">हिन्दी</button>
-    <a class="action" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram</a>
-  </div>
-</header>
-<section class="hero">
-  <h2 id="headline">Discover. Research. Verify.</h2>
-  <p id="intro">Read-only intelligence for newly launched tokens. Observations are sampled, not investment recommendations.</p>
-</section>
-<div id="stats" class="stats"></div>
-<p id="fresh" class="muted" aria-live="polite">Loading live observations…</p>
-<div class="toolbar" id="network-toolbar">
-  <label for="network">Network</label>
-  <select id="network">
-    <option value="solana">Solana</option>
-    <option value="bsc">BNB Chain</option>
-    <option value="ethereum">Ethereum</option>
-  </select>
-  <span id="chain-note" class="muted"></span>
 </div>
-<nav id="tabs" aria-label="Research categories"></nav>
-<details id="advanced-nav"></details>
-<input id="search" placeholder="Search name or contract address" aria-label="Search token name or contract">
-<div class="toolbar" id="filter-toolbar">
-  <label for="filter">Show</label>
-  <select id="filter">
-    <option value="all">All observations</option>
-    <option value="priced">Price available</option>
-    <option value="fresh">Fresh research</option>
-    <option value="qualified">Qualified momentum</option>
-  </select>
-  <label for="sort">Sort</label>
-  <select id="sort">
-    <option value="recent">Newest first</option>
-    <option value="evidence">Most evidence</option>
-    <option value="value">Highest observed value</option>
-  </select>
-</div>
-<div id="list" class="cards"></div>
-<footer>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody or trades. Website watchlist is local to this browser; Telegram watchlist is separate.</footer>
+
+<div id="more-sheet" class="more-sheet" hidden aria-label="More views"></div>
 <div id="bottom" aria-label="Mobile navigation"></div>
+
 <script>
 const $=id=>document.getElementById(id),node=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x};
 const valid=m=>typeof m==="string"&&(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)||/^0x[0-9a-fA-F]{40}$/.test(m)),num=x=>typeof x==="number"&&Number.isFinite(x),money=x=>num(x)?"$"+x.toLocaleString("en-US",{maximumFractionDigits:2}):"Unknown",price=x=>num(x)&&x>0?"$"+x.toLocaleString("en-US",{useGrouping:false,maximumSignificantDigits:7,maximumFractionDigits:20}):"Unknown",pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
-let data=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[];
-try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum):0x[0-9a-fA-F]{40}$/.test(m));lang=localStorage.getItem("gemradar-lang")==="hi"?"hi":"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
+let data=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false;
+try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));lang=localStorage.getItem("gemradar-lang")==="hi"?"hi":"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
+
 function applyTheme(){
   const btn=$("theme");
-  const resolved=themePref==="auto"?(tg&&tg.colorScheme==="light"||tg&&tg.colorScheme==="dark"?tg.colorScheme:null):themePref;
+  const resolved=themePref==="auto"?(tg&&(tg.colorScheme==="light"||tg.colorScheme==="dark")?tg.colorScheme:null):themePref;
   if(resolved==="light"||resolved==="dark")document.documentElement.dataset.theme=resolved;
   else delete document.documentElement.dataset.theme;
   if(btn)btn.textContent=themePref==="light"?"Light":themePref==="dark"?"Dark":"Auto";
@@ -326,38 +492,203 @@ if(tg){
     if(typeof tg.expand==="function")tg.expand();
     if(typeof tg.onEvent==="function")tg.onEvent("themeChanged",applyTheme);
     if(tg.BackButton&&typeof tg.BackButton.onClick==="function"){
-      tg.BackButton.onClick(()=>{if(tab!=="AI Top 10"||rankView!=="live"||rankChain!=="all"){tab="AI Top 10";changeView("live","all");}});
+      tg.BackButton.onClick(()=>{
+        if(selectedKey){closeDossier();return;}
+        if(tab!=="AI Top 10"||rankView!=="live"||rankChain!=="all"){tab="AI Top 10";changeView("live","all");}
+      });
+    }
+    if(tg.MainButton){
+      tg.MainButton.setText("Refresh Intelligence");
+      tg.MainButton.onClick(()=>load());
     }
   }catch{}
 }
+
 const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Help:"कैसे इस्तेमाल करें"};
+const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Help","Help & Guide","सहायता व गाइड"]];
 const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health"],t=(en,hi)=>lang==="hi"?hi:en;
+
 function syncTelegramBackButton(){
   if(!tg||!tg.BackButton)return;
   try{
-    if(tab!=="AI Top 10"||rankView!=="live"||rankChain!=="all")tg.BackButton.show();
+    if(selectedKey||tab!=="AI Top 10"||rankView!=="live"||rankChain!=="all")tg.BackButton.show();
     else tg.BackButton.hide();
   }catch{}
 }
-function setTab(v){if(v==="Gems"){tab="AI Top 10";rankView="qualified";}else if(v==="Momentum"){tab="AI Top 10";rankView="momentum";}else if(v==="Research Lab"||v==="System Health"){tab="AI Top 10";rankView=v==="Research Lab"?"lab":"health";}else if(v==="AI Top 10"){tab=v;rankView="live";}else tab=v;if(tab==="AI Top 10")changeView(rankView,rankChain);else render();window.scrollTo({top:0,behavior:"auto"});}
+function closeDrawer(){delete document.body.dataset.drawer;}
+function toggleDrawer(){if(document.body.dataset.drawer==="open")closeDrawer();else document.body.dataset.drawer="open";}
+function setTab(v){
+  moreOpen=false;closeDrawer();
+  if(v==="Gems"){tab="AI Top 10";rankView="qualified";}
+  else if(v==="Momentum"){tab="AI Top 10";rankView="momentum";}
+  else if(v==="Research Lab"||v==="System Health"){tab="AI Top 10";rankView=v==="Research Lab"?"lab":"health";}
+  else if(v==="AI Top 10"){tab=v;rankView="live";}
+  else tab=v;
+  if(tab==="AI Top 10")changeView(rankView,rankChain);else render();
+  window.scrollTo({top:0,behavior:"auto"});
+}
 function button(label,fn,selected){const b=node("button",label);b.type="button";b.onclick=fn;if(selected!==undefined)b.setAttribute("aria-pressed",String(selected));return b;}
 function link(label,url){if(typeof url!=="string")return null;try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return null;const a=node("a",label,"action");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";return a;}catch{return null}}
 function appendLinks(parent,links){for(const [label,url] of links){const a=link(label,url);if(a)parent.append(a)}}
 function stat(label,value){const a=node("div",undefined,"stat");a.append(node("small",label),node("strong",value));return a;}
 function metric(label,value){const a=node("div",undefined,"metric");a.append(node("small",label),node("strong",value));return a;}
-function note(text){const a=node("div",text,"notice");a.style.gridColumn="1/-1";return a;}
-function toggle(m){if(!valid(m)&&!/^(bsc|ethereum):0x[0-9a-fA-F]{40}$/.test(m))return;watch=watch.includes(m)?watch.filter(x=>x!==m):[m,...watch].slice(0,50);try{localStorage.setItem("gemradar-watch",JSON.stringify(watch))}catch{}render()}
+function note(text,tone){const a=node("div",text,"notice");a.style.gridColumn="1/-1";if(tone)a.dataset.tone=tone;return a;}
+function watchId(e){return (e.network||"solana")+":"+e.mint;}
+function isWatched(e){const id=watchId(e);return watch.includes(id)||watch.includes(e.mint);}
+function toggle(m){
+  if(!valid(m)&&!/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m))return;
+  watch=watch.includes(m)?watch.filter(x=>x!==m):[m,...watch].slice(0,50);
+  try{localStorage.setItem("gemradar-watch",JSON.stringify(watch))}catch{}
+  render();
+}
 async function copy(m,b){try{await navigator.clipboard.writeText(m);b.textContent="Copied"}catch{b.textContent="Select contract above"}}
 function date(x){if(!x)return "Unknown";const d=new Date(x);return Number.isFinite(+d)?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST":"Unknown"}
-function chart(h){if(!h||!(h.points&&h.points.length>=2))return null;const vals=h.points.map(x=>x.price).filter(x=>num(x)&&x>0);if(vals.length<2)return null;const lo=Math.min(...vals),hi=Math.max(...vals),ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 320 66");svg.setAttribute("class","spark");svg.setAttribute("role","img");svg.setAttribute("aria-label","Sampled price history");const line=document.createElementNS(ns,"polyline");line.setAttribute("points",vals.map((v,i)=>[i*320/(vals.length-1),hi===lo?33:60-54*(v-lo)/(hi-lo)].join(",")).join(" "));line.setAttribute("fill","none");line.setAttribute("stroke","currentColor");line.setAttribute("stroke-width","2");svg.append(line);return svg;}
+function shortAddr(a){return typeof a==="string"&&a.length>12?a.slice(0,6)+"…"+a.slice(-4):(a||"Unknown");}
+
+function chart(h,compact){
+  const pts=(h&&h.points)?h.points:Array.isArray(h)?h:[];
+  const vals=pts.map(x=>typeof x==="number"?x:x&&x.price).filter(x=>num(x)&&x>0);
+  if(vals.length<2)return null;
+  const lo=Math.min(...vals),hi=Math.max(...vals),ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  const w=compact?88:320,ht=compact?28:72;
+  svg.setAttribute("viewBox","0 0 "+w+" "+ht);
+  svg.setAttribute("class",compact?"table-spark":"spark");
+  svg.setAttribute("role","img");svg.setAttribute("aria-label","Sampled price history");
+  if(vals[vals.length-1]<vals[0])svg.style.color="var(--danger)";
+  const line=document.createElementNS(ns,"polyline");
+  line.setAttribute("points",vals.map((v,i)=>[4+(w-8)*i/(vals.length-1),hi===lo?ht/2:(ht-6)-(ht-12)*(v-lo)/(hi-lo)].join(",")).join(" "));
+  line.setAttribute("fill","none");line.setAttribute("stroke","currentColor");line.setAttribute("stroke-width",compact?"1.8":"2");
+  svg.append(line);return svg;
+}
+
+function resolveCandidateByKey(k){
+  if(!k||!data)return null;
+  const r=data.top10;
+  if(r){
+    const pools=[...(r.allCandidates||[]),...(r.live||[]),...(r.overall||[]),...(r.pending||[]),...(r.refresh||[]),...Object.values(r.views||{}).flatMap(v=>[...(v.live||[]),...(v.gems||[]),...(v.momentum||[])])];
+    const hit=pools.find(x=>(x.key||watchId(x))===k||x.mint===k);
+    if(hit)return hit;
+  }
+  const ev=[...(data.events||[]),...(data.evmEvents||[])].find(x=>watchId(x)===k||x.mint===k);
+  return ev||null;
+}
+
+function openDossier(k){selectedKey=k;renderDossier();syncTelegramBackButton();}
+function closeDossier(){selectedKey=null;renderDossier();syncTelegramBackButton();}
+
+function renderDossier(){
+  const split=$("main-split"),pane=$("inspector"),backdrop=$("inspector-backdrop");
+  if(!split||!pane||!backdrop)return;
+  const item=resolveCandidateByKey(selectedKey);
+  if(!item){
+    split.dataset.inspector="closed";
+    pane.hidden=true;
+    backdrop.hidden=true;
+    return;
+  }
+  split.dataset.inspector="open";
+  pane.hidden=false;
+  backdrop.hidden=false;
+  pane.replaceChildren();
+  const isRank=Boolean(item.alpha||(item.score!=null&&item.breakdown));
+  const chain=chainLabel(item.network);
+  const name=item.name||item.symbol||shortAddr(item.mint);
+  const hd=node("div",undefined,"dossier-head");
+  const titleBox=node("div");
+  titleBox.append(node("small",chain+" · "+t("Token Research Dossier","टोकन रिसर्च डोज़ियर"),"brand-kicker"),node("h3",name+(item.symbol&&item.symbol!==name?" · "+item.symbol:"")));
+  const closeBtn=button("✕ Close",closeDossier);closeBtn.style.minHeight="36px";
+  hd.append(titleBox,closeBtn);
+  pane.append(hd);
+
+  const badge=node("span",item.qualified?t("Strict checks passed · high risk","जांच पास · फिर भी जोखिम"):item.riskState||item.riskLabel||t("Unverified / research only","असत्यापित · केवल रिसर्च"),"pill-badge");
+  badge.dataset.tone=item.qualified?"ok":String(item.riskState||"").includes("Quarantined")?"bad":"warn";
+  pane.append(badge);
+
+  const cbox=node("div",undefined,"rank-contract"),cp=button("Copy CA",()=>copy(item.mint,cp));
+  cbox.append(node("p",item.mint,"mint"),cp);
+  pane.append(cbox);
+
+  const pVal=isRank?item.priceUsd:((item.displayPrice&&item.displayPrice.usd!=null)?item.displayPrice.usd:(item.market&&item.market.priceUsd));
+  const pAt=isRank?item.priceAt:(item.displayPrice&&item.displayPrice.at)||item.checkedAt;
+  const pBlock=node("div");
+  pBlock.append(node("div",price(pVal),"price"),node("small",t("Observed ","दर्ज ")+date(pAt),"muted"));
+  pane.append(pBlock);
+
+  const spark=chart((item.alpha&&item.alpha.priceHistory)||item.priceRange,false);
+  if(spark)pane.append(spark);
+
+  const m=item.market||{};
+  const mGrid=node("div",undefined,"rank-market");
+  mGrid.append(
+    metric(t("Liquidity","लिक्विडिटी"),money(isRank?item.liquidityUsd:m.liquidityUsd)),
+    metric(t("Market Cap / FDV","मार्केट कैप"),money(isRank?(item.marketCap!=null?item.marketCap:item.impliedValue):(m.marketCap!=null?m.marketCap:m.fdv))),
+    metric(t("5m Change","5m बदलाव"),pct(item.alpha&&item.alpha.market?item.alpha.market.change5m:m.change5m)),
+    metric(t("Sell Check","बिक्री जांच"),item.sellState||(item.sellability&&item.sellability.state)||"unknown")
+  );
+  pane.append(mGrid);
+
+  if(item.alpha&&item.alpha.scores){
+    const gates=[["growth","Growth",30],["entry","Entry",30],["confidence","Confidence",40],["security","Security",null]];
+    const sb=node("div",undefined,"rank-evidence");
+    sb.append(node("strong",t("Four-Pillar Gate Audit (30/30/40)","चार-स्तरीय जांच स्कोर (30/30/40)")));
+    for(const [k,lbl,minGate] of gates){
+      const sc=item.alpha.scores[k];if(!sc)continue;
+      const row=node("div"),top=node("div",undefined,"titleline"),bar=node("div",undefined,"bar"),fill=node("span");
+      top.append(node("small",lbl+(minGate?" (min "+minGate+")":"")),node("small",sc.score+"/100"));
+      fill.style.width=Math.max(0,Math.min(100,sc.score))+"%";
+      if(minGate&&sc.score<minGate)fill.style.background="var(--warning)";
+      bar.append(fill);
+      if(minGate){const tick=node("i");tick.className="bar-tick";tick.style.left=minGate+"%";bar.append(tick);}
+      row.append(top,bar);sb.append(row);
+    }
+    pane.append(sb);
+  }
+
+  if(item.decision){
+    const rat=node("div",undefined,"rank-why");
+    rat.append(node("strong",t("Entry & Research Rationale","एंट्री व रिसर्च निष्कर्ष")),node("p",[item.decision.reason,item.decision.next,item.decision.kol].filter(Boolean).join(" · ")));
+    pane.append(rat);
+  }
+
+  const sp=item.socials||item.socialProfile||item.socialEvidence||{};
+  const socBox=node("div");
+  socBox.append(node("small",t("Claimed social links · unverified","सामाजिक लिंक · असत्यापित दावे"),"rank-meta"));
+  const socBtns=node("div",undefined,"rank-social");
+  for(const [k,lbl] of [["website","Website"],["x","X"],["telegram","Telegram"],["discord","Discord"]]){
+    const a=link(lbl+" ↗",sp[k]);
+    socBtns.append(a||node("span",lbl+" · missing","absent"));
+  }
+  socBox.append(socBtns);pane.append(socBox);
+
+  const actRow=node("div",undefined,"actions");
+  const wId=watchId(item),watched=isWatched(item);
+  actRow.append(button(watched?t("★ Saved (Browser)","★ सेव्ड (ब्राउज़र)"):t("☆ Save to Browser Watchlist","☆ ब्राउज़र वॉचलिस्ट में जोड़ें"),()=>toggle(wId),watched));
+  appendLinks(actRow,[["DEX Screener ↗",item.links&&item.links.dex],["Explorer ↗",item.links&&item.links.explorer],["RugCheck ↗",item.links&&item.links.rug]]);
+  pane.append(actRow);
+}
+
+function renderHeartbeat(){
+  const box=$("hb-rows"),nextEl=$("hb-next");if(!box)return;
+  box.replaceChildren();
+  for(const [c,lbl] of [["solana","SOL"],["bsc","BNB"],["ethereum","ETH"]]){
+    const di=data&&data.discoveryIntelligence&&data.discoveryIntelligence[c];
+    const st=apiStale?"stale":((di&&di.state)||"pending");
+    const row=node("div",undefined,"hb-row"),left=node("span"),dot=node("span",undefined,"hb-dot");
+    dot.dataset.state=st;left.append(dot,document.createTextNode(lbl));
+    const right=node("small",st==="observed"?"Observed":st==="degraded"?"Degraded":st==="stale"?"Stale":"Pending");
+    row.append(left,right);box.append(row);
+  }
+  if(nextEl)nextEl.textContent=data&&data.nextAlarm?(t("Next check · ","अगली जांच · ")+date(data.nextAlarm)):(data&&data.previewMode?t("Preview · cron paused","प्रीव्यू · क्रॉन रुका है"):t("Live polling active","लाइव पोलिंग चालू"));
+}
+
 function token(e){
   const a=node("article"),m=e.market||{},v=e.curveValue||{},h=e.priceRange,head=node("div",undefined,"titleline");
   const name=e.name||e.symbol||("Token "+e.mint.slice(0,6)+"…"),identity=node("div",undefined,"tokenhead");
   identity.append(node("span",name.slice(0,1).toUpperCase(),"avatar"),node("h3",name));
-  head.append(identity,node("span",e.riskLabel||"Unknown / stale","risk"),button(watch.includes(e.network?e.network+":"+e.mint:e.mint)?"★":"☆",()=>toggle(e.network?e.network+":"+e.mint:e.mint),watch.includes(e.network?e.network+":"+e.mint:e.mint)));
+  head.append(identity,node("span",e.riskLabel||"Unknown / stale","risk"),button(isWatched(e)?"★":"☆",()=>toggle(watchId(e)),isWatched(e)));
   a.append(head,node("small",e.network==="bsc"?"BNB Chain":e.network==="ethereum"?"Ethereum":"Solana"),node("p",e.mint,"mint"));
   const p=(e.displayPrice&&e.displayPrice.usd!=null)?e.displayPrice.usd:(num(m.priceUsd)&&m.priceUsd>0?m.priceUsd:v.priceUsd);
-  a.append(node("div",price(p),"price"),node("small",num(p)?t("Last recorded price · ","आखिरी दर्ज भाव · ")+date((e.displayPrice&&e.displayPrice.at)|| (m.priceUsd!=null?e.checkedAt:v.checkedAt))+(e.displayPrice&&e.displayPrice.cached?" (cached observation)":""):t("Price research pending / provider data unavailable","भाव की जांच बाकी है")));
+  a.append(node("div",price(p),"price"),node("small",num(p)?t("Last recorded price · ","आखिरी दर्ज भाव · ")+date((e.displayPrice&&e.displayPrice.at)||(m.priceUsd!=null?e.checkedAt:v.checkedAt))+(e.displayPrice&&e.displayPrice.cached?" (cached observation)":""):t("Price research pending / provider data unavailable","भाव की जांच बाकी है")));
   if(e.researchState)a.append(node("p",e.researchState,"muted"));
   if(e.missingEvidence&&e.missingEvidence.length)a.append(node("p",e.missingEvidence.slice(0,2).join(" · "),"missing"));
   const spark=chart(h);if(spark)a.append(spark);
@@ -373,7 +704,7 @@ function token(e){
   if(e.sellability&&e.sellability.checkedAt)a.append(node("small","Sell check time: "+date(e.sellability.checkedAt)+" · Not a guarantee of execution"));
   if(e.jupiterAudit)a.append(node("small","Jupiter organic score: "+(e.jupiterAudit.organicScore!=null?e.jupiterAudit.organicScore:"Unknown")+" · Verified: "+String(e.jupiterAudit.verified!=null?e.jupiterAudit.verified:"Unknown")));
   if(e.network)a.append(node("small","Pool created: "+date(e.poolCreatedAt)+" · Not token launch time · FDV: "+money(m.fdv)+" · Liquidity: "+money(m.liquidityUsd)+" · Sell tax: "+pct(e.sellability&&e.sellability.sellTax)));
-  const acts=node("div",undefined,"actions"),cp=button("Copy contract",()=>copy(e.mint,cp));acts.append(cp);
+  const acts=node("div",undefined,"actions"),cp=button("Copy contract",()=>copy(e.mint,cp));acts.append(button(t("Inspect dossier","डोज़ियर देखें"),()=>openDossier(watchId(e))),cp);
   appendLinks(acts,[["Bitget ↗",e.links&&e.links.bitget],["Pump.fun ↗",e.links&&e.links.pump],["DEX ↗",e.links&&e.links.dex],["Explorer ↗",e.links&&e.links.explorer]]);
   a.append(acts);
   const sp=e.socialProfile||e.socialEvidence||{},social=node("div",undefined,"actions");
@@ -391,7 +722,8 @@ function token(e){
   const links=node("div",undefined,"actions");appendLinks(links,[["RugCheck ↗",e.links&&e.links.rug],["Solscan ↗",e.links&&e.links.explorer],["X claim ↗",e.socialEvidence&&e.socialEvidence.x],["Telegram claim ↗",e.socialEvidence&&e.socialEvidence.telegram],["Website claim ↗",e.socialEvidence&&e.socialEvidence.website]]);
   detail.append(links);a.append(detail);return a;
 }
-const guideTopics={"start":{"title":"Start here / कैसे इस्तेमाल करें","body":"1. Open New Tokens to see raw discoveries. These are NOT recommendations.\n2. Open Momentum for candidates that passed the preliminary research filter. Find Gems is the stricter independently corroborated utility list.\n3. Tap View, then Refresh research if data is old. Check the exact mint, price timestamp, liquidity, holder concentration and risk flags.\n4. Add to Watchlist and compare repeated observations. No result is a valid outcome; do not force a trade.\n5. Open Settings > Test notification to test delivery. Automatic alerts are enabled only when allowed by your settings and a candidate qualifies."},"best":{"title":"How candidates qualify / पहचान कैसे होती है","body":"Pre-DEX: confirmed event within 60 minutes; mint and freeze authorities revoked; reconciled top 10 owner addresses <=20% of supply; creator <=5%; estimated value $3k-$20k; curve 10-85%; real reserves >=$500; observed curve momentum >=10%; no recorded material risk flag. Fresh evidence required.\nDEX: observed cap $5k-$150k; liquidity >=$5k; 5m volume >=$2k; >=20 buys; buys at least 1.5x sells (minimum denominator 1); price change >=5%, plus the common chain/holder gates.\nRanking is a rule-based screening heuristic, NOT a probability of profit. Insider, sniper, bundler and identity evidence can remain unknown. Strict utility alerts require independent verification, which is not yet supplied automatically."},"risk":{"title":"Security / जोखिम कैसे जांचें","body":"Verify the exact mint using Solscan and the official project sources, not its name. Check mint/freeze authorities, owner holdings, creator holdings, liquidity and risk flags. A green check covers only that specific check. Unknown or stale means not verified. Evidence coverage measures information completeness, not safety. Even a qualified candidate can lose its entire value. Beware fake social accounts, price manipulation and thin liquidity. Never share a seed phrase or private key."},"trade":{"title":"Trade workflow / ट्रेड कैसे समझें","body":"GemRadar does NOT place trades. For educational paper-trade practice, record a hypothetical entry, target exit, adverse exit and maximum acceptable loss. Use the calculator to compare scenarios. For any independent manual transaction, inspect the exact mint in your own wallet, review a fresh executable quote including fees, slippage and price impact, and verify the receiving asset before signing. Bitget, Pump.fun and DEX links open external services; links are not endorsements. A quoted target or historical high may never be reached. Stop orders may fail in illiquid markets."},"profit":{"title":"Profit & loss / मुनाफा कैसे निकालें","body":"Gross change = (exit price / entry price - 1) × 100. Net P/L = estimated sale proceeds minus initial budget, after estimated buy/sell costs. Use the calculator with your own hypothetical prices and costs. Example: $20 budget, entry $0.000010, exit $0.000012, no costs = $4 gross gain. With $0.20 buy cost and $0.20 sell cost, estimated net gain is $3.56. Actual realized results require executed fills, network fees, taxes and price impact; a loss is also possible."},"history":{"title":"Price history / Low, High और Growth","body":"Observed low/high come only from stored comparable venue samples. Two or more samples are required; they are not lifetime ATL/ATH. Growth from low = (last / low - 1) × 100. Below high = (1 - last / high) × 100. Neither measures your personal P/L. Cached price is historical, not an executable quote. A previous high does not predict a recovery."},"alerts":{"title":"Alerts & troubleshooting / अलर्ट","body":"Settings: Alerts on/off, pause/resume, Verified only or Qualified research. Qualified research includes high-risk preliminary momentum; strict utility needs independent evidence. Test notification verifies a test message only, not live candidate delivery. When no candidate qualifies, silence is intentional. Alerts are capped at 3 per hour with duplicate protection. Check Status for last scan, queue and provider health. Refresh queues research for known active mints; it is not an instant live quote. Coverage is sampled."}};
+
+const guideTopics={"start":{"title":"Start here / कैसे इस्तेमाल करें","body":"1. Open New Launches to see raw discoveries. These are NOT recommendations.\n2. Open Momentum for candidates that passed preliminary filters (30 Growth / 30 Entry / 40 Confidence). Elite Gems is the stricter independently corroborated list.\n3. Tap Inspect Dossier, then Refresh if data is old. Check the exact CA, price timestamp, liquidity, holder concentration and risk flags.\n4. Save to Browser Watchlist (local to this browser) or use the Telegram Bot /watch command (separate Telegram list).\n5. Configure Telegram bot alerts safely; silence is intentional when no candidate passes all mandatory gates."},"best":{"title":"How candidates qualify / पहचान कैसे होती है","body":"Pre-DEX: confirmed event within 60 minutes; mint and freeze authorities revoked; reconciled top 10 owner addresses <=20% of supply; creator <=5%; estimated value $3k-$20k; curve 10-85%; real reserves >=$500; observed curve momentum >=10%; no recorded material risk flag. Fresh evidence required.\nDEX: observed cap $5k-$150k; liquidity >=$5k; 5m volume >=$2k; >=20 buys; buys at least 1.5x sells; price change >=5%, plus chain/holder gates.\nRanking is a rule-based screening heuristic, NOT a probability of profit."},"risk":{"title":"Security / जोखिम कैसे जांचें","body":"Verify the exact contract address using Solscan/BscScan/Etherscan and official project sources, not its name. Evidence coverage measures information completeness, not safety. Even a qualified candidate can lose its entire value. Never share a seed phrase or private key."},"trade":{"title":"Trade workflow / ट्रेड कैसे समझें","body":"GemRadar does NOT place trades or hold custody. For any independent manual action, inspect the exact contract in your own wallet, review a fresh executable quote including fees and slippage, and beware thin liquidity."},"profit":{"title":"Profit & loss / मुनाफा कैसे निकालें","body":"Gross change = (exit price / entry price - 1) × 100. Net P/L = estimated sale proceeds minus initial budget, after estimated buy/sell costs. Actual execution depends on fills, fees, slippage, and taxes."},"history":{"title":"Price history / Low, High और Growth","body":"Observed low/high come only from stored comparable venue samples (2+ samples required); they are not lifetime ATL/ATH. Cached prices are historical, not executable quotes."},"alerts":{"title":"Alerts & troubleshooting / अलर्ट","body":"Telegram bot alerts activate only when credentials are configured in Cloudflare/GitHub and production mode is enabled. Check System Health to inspect Helius, Alchemy, Bitget Web3, GoPlus, and Telegram status."}};
 function calculatePlan(budget,entry,exit,buyCost=0,sellCost=0){
   const a=[budget,entry,exit,buyCost,sellCost];if(a.some(x=>typeof x!=="number"||!Number.isFinite(x))||budget<=0||entry<=0||exit<0||buyCost<0||sellCost<0||buyCost>=budget)return null;
   const units=(budget-buyCost)/entry,proceeds=units*exit-sellCost,net=proceeds-budget,breakEven=(budget+sellCost)/units;
@@ -400,14 +732,19 @@ function calculatePlan(budget,entry,exit,buyCost=0,sellCost=0){
 }
 let plan={budget:"20",entry:"0.000010",exit:"0.000012",buyCost:"0.20",sellCost:"0.20"};
 function guideScreen(list){
-  const intro=node("article");intro.append(node("h2","Start here · Beginner guide"),node("p","GemRadar is a research tool, not a trading bot. Learn each step below. No guaranteed profit."));list.append(intro);
+  const intro=node("article");intro.style.gridColumn="1/-1";
+  intro.append(node("h2",t("Help & Onboarding · Beginner guide","सहायता व शुरुआत · गाइड")),node("p",t("GemRadar is a read-only on-chain intelligence dashboard, not a trading bot. Follow these four steps before acting on any discovery.","GemRadar केवल रिसर्च डैशबोर्ड है, ट्रेडिंग बॉट नहीं। किसी भी टोकन से पहले ये चार चरण समझें।")));
+  const steps=node("div",undefined,"stats");steps.style.marginTop="12px";
+  for(const [k,v] of [[t("Step 1 · Multi-Chain Discovery","चरण 1 · खोज"),t("SOL, BNB & ETH sampled pools","SOL, BNB व ETH सैंपल पूल")],[t("Step 2 · 30/30/40 Gates","चरण 2 · 30/30/40 गेट"),t("Growth, Entry & Confidence minimums","ग्रोथ, एंट्री व कॉन्फिडेंस मानक")],[t("Step 3 · Security vs Coverage","चरण 3 · सुरक्षा बनाम कवरेज"),t("Coverage != Safety guarantee","कवरेज का अर्थ सुरक्षा गारंटी नहीं")],[t("Step 4 · Watchlist & Telegram","चरण 4 · वॉचलिस्ट व टेलीग्राम"),t("Browser list separate from Telegram","ब्राउज़र सूची टेलीग्राम से अलग")]])steps.append(stat(k,v));
+  intro.append(steps);list.append(intro);
   for(const item of Object.values(guideTopics)){const a=node("article"),d=node("details");d.append(node("summary",item.title));const p=node("p",item.body);p.style.whiteSpace="pre-line";d.append(p);a.append(d);list.append(a);}
-  const a=node("article");a.append(node("h2","Paper-trade P/L calculator"),node("p","Enter hypothetical USD prices and costs. Try both a gain and a loss scenario."));
-  const out=node("p");
+  const a=node("article");a.append(node("h2",t("Paper-trade P/L calculator","पेपर-ट्रेड P/L कैलकुलेटर")),node("p",t("Enter hypothetical USD prices and costs. Illustrative arithmetic only.","काल्पनिक USD भाव और लागत दर्ज करें।")));
+  const out=node("p");out.style.margin="8px 0";
   function update(){const r=calculatePlan(...["budget","entry","exit","buyCost","sellCost"].map(k=>plan[k].trim()===""?NaN:Number(plan[k])));out.textContent=r?"Estimated net P/L: $"+r.net.toFixed(2)+" ("+r.returnPct.toFixed(2)+"%) · Net proceeds: $"+r.proceeds.toFixed(2)+" · Break-even: $"+r.breakEven.toLocaleString("en-US",{maximumSignificantDigits:8,useGrouping:false}):"Enter valid positive budget and entry, nonnegative exit and costs; buy cost must be less than budget.";}
   for(const [k,label] of [["budget","Total budget (USD)"],["entry","Entry price (USD)"],["exit","Exit price (USD)"],["buyCost","Buy costs (USD)"],["sellCost","Sell costs (USD)"]]){const l=node("label",label),i=node("input");i.type="text";i.inputMode="decimal";i.value=plan[k];i.setAttribute("aria-label",label);i.oninput=()=>{plan[k]=i.value;update()};l.append(i);a.append(l);}
   out.setAttribute("aria-live","polite");a.append(out,node("small","Illustrative arithmetic only. Actual execution, slippage and taxes may differ."));update();list.append(a);
 }
+
 let rankChain="all",rankView="live",historyView="live";const rankOpen=new Set();
 const chainLabel=c=>c==="bsc"?"BNB Chain":c==="ethereum"?"Ethereum":"Solana";
 function rankDetail(key,label,content){const d=node("details");d.open=rankOpen.has(key);d.append(node("summary",label));d.ontoggle=()=>{if(d.open)rankOpen.add(key);else rankOpen.delete(key)};d.append(content);return d;}
@@ -428,6 +765,34 @@ function renderProviderMatrixCard(){
   wrap.append(grid);
   return wrap;
 }
+
+function renderIntelTable(rows,list){
+  const wrap=node("div",undefined,"table-wrap");wrap.style.gridColumn="1/-1";
+  const tbl=document.createElement("table");tbl.className="intel-table";
+  const thead=document.createElement("thead"),hr=document.createElement("tr");
+  for(const [lbl,cls] of [["#",""],["Token / Chain","sticky-col"],["CA",""],["Price","num"],["5m Δ","num"],["Liquidity","num"],["MCap / Value","num"],["Trend","num"],["Score","num"],["Risk",""],["",""]]){
+    const th=node("th",lbl,cls);hr.append(th);
+  }
+  thead.append(hr);tbl.append(thead);
+  const tbody=document.createElement("tbody");
+  for(const e of rows){
+    const tr=document.createElement("tr");
+    tr.append(node("td",e.rank?"#"+e.rank:"—","rank-meta"));
+    const tdTok=node("td",undefined,"sticky-col");
+    tdTok.append(node("strong",e.name+(e.symbol?" · "+e.symbol:"")),node("small"," "+chainLabel(e.network),"muted"));
+    tr.append(tdTok);
+    const tdCa=node("td");tdCa.append(node("span",shortAddr(e.mint),"mint"));tr.append(tdCa);
+    tr.append(node("td",price(e.priceUsd),"num"),node("td",pct(e.alpha&&e.alpha.market?e.alpha.market.change5m:e.momentumPct),"num"),node("td",money(e.liquidityUsd),"num"),node("td",money(e.marketCap!=null?e.marketCap:e.impliedValue),"num"));
+    const tdSp=node("td",undefined,"num");const sp=chart(e.alpha&&e.alpha.priceHistory,true);tdSp.append(sp||node("small","—","muted"));tr.append(tdSp);
+    const sc=num(e.alpha&&e.alpha.rankScore)?e.alpha.rankScore:e.score;
+    tr.append(node("td",(sc!=null?sc+"/100":"—"),"num"));
+    const tdRisk=node("td");const pill=node("span",e.qualified?"Verified":"High Risk","pill-badge");pill.dataset.tone=e.qualified?"ok":String(e.riskState||"").includes("Quarantined")?"bad":"warn";tdRisk.append(pill);tr.append(tdRisk);
+    const tdAct=node("td");const b=button("Inspect",()=>openDossier(e.key||watchId(e)));b.style.minHeight="34px";b.style.padding="4px 8px";tdAct.append(b);tr.append(tdAct);
+    tbody.append(tr);
+  }
+  tbl.append(tbody);wrap.append(tbl);list.append(wrap);
+}
+
 function rankCard(e,verified){
   const a=node("article",undefined,"rank-card"),title=node("div",undefined,"rank-title"),name=node("div"),score=node("div",undefined,"rank-score");
   name.append(node("h3",e.name+(e.symbol?" · "+e.symbol:"")),node("small",chainLabel(e.network)+(e.tied?" · tied rank":"")+(e.newEntry?" · New entry":e.previousRank!=null?" · Previous #"+e.previousRank:""),"muted"));
@@ -449,7 +814,7 @@ function rankCard(e,verified){
     a.append(rankDetail(e.key+":alpha","Four-score breakdown",breakdown));
     for(const reason of (e.alpha.critical||[]))a.append(node("p","Adverse: "+reason,"missing"));
     const samples=e.alpha.priceHistory||[];
-    if(samples.length>=2){const prices=samples.map(x=>x.price).filter(x=>Number.isFinite(x)&&x>0);if(prices.length>=2){const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 300 90");svg.setAttribute("width","100%");svg.setAttribute("class","spark");svg.setAttribute("role","img");svg.setAttribute("aria-label","Observed comparable price history");const lo=Math.min(...prices),hi=Math.max(...prices),line=document.createElementNS(svg.namespaceURI,"polyline");line.setAttribute("points",prices.map((v,i)=>(5+290*i/(prices.length-1))+","+(85-80*(v-lo)/(hi-lo||1))).join(" "));line.setAttribute("fill","none");line.setAttribute("stroke","currentColor");line.setAttribute("stroke-width","2");svg.append(line);a.append(svg);}}
+    if(samples.length>=2){const svg=chart(samples,false);if(svg)a.append(svg);}
     const scenario=node("div"),amount=node("input"),multiple=node("select"),result=node("p");
     amount.type="number";amount.min="0";amount.value="20";amount.setAttribute("aria-label","Hypothetical position USD");multiple.setAttribute("aria-label","Hypothetical valuation multiple");
     for(const m of [2,5,10,25,50,100,201]){const opt=node("option",m+"x");opt.value=String(m);multiple.append(opt);}
@@ -481,8 +846,11 @@ function rankCard(e,verified){
   a.append(rankDetail(e.key+":checks","Full research & missing checks",checks));
   const contract=node("div",undefined,"rank-contract"),cp=button("Copy",()=>copy(e.mint,cp));contract.append(node("p",e.mint,"mint"),cp);
   a.append(contract,node("small",e.discoverySource||"Stored observation","rank-meta"));
-  const links=node("div",undefined,"actions");appendLinks(links,[["DEX Screener",e.links&&e.links.dex],["Explorer",e.links&&e.links.explorer],["Pump.fun",e.links&&e.links.pump],["Bitget",e.links&&e.links.bitget]]);a.append(links);return a;
+  const links=node("div",undefined,"actions");
+  links.append(button(t("Inspect dossier","डोज़ियर देखें"),()=>openDossier(e.key||watchId(e))),button(isWatched(e)?"★ Watch":"☆ Watch",()=>toggle(e.key||watchId(e)),isWatched(e)));
+  appendLinks(links,[["DEX Screener",e.links&&e.links.dex],["Explorer",e.links&&e.links.explorer],["Pump.fun",e.links&&e.links.pump],["Bitget",e.links&&e.links.bitget]]);a.append(links);return a;
 }
+
 function changeView(view,chain){
   rankView=view;rankChain=chain;
   const u=new URL(location.href);u.searchParams.set("section",view);u.searchParams.set("network",chain);u.searchParams.set("view","top10");
@@ -494,19 +862,31 @@ function restoreView(){
   rankChain=["solana","bsc","ethereum"].includes(c)?c:"all";
 }
 window.addEventListener("popstate",()=>{restoreView();tab="AI Top 10";render()});
+
 function top10Screen(list){
   const r=data&&data.top10,head=node("article",undefined,"rank-shell");head.style.gridColumn="1/-1";
-  head.append(node("h2","GemRadar Intelligence V8"),node("small","Live research shortlist · read-only · updated "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
+  const topMeta=node("div",undefined,"titleline");
+  const titleSide=node("div");
+  titleSide.append(node("h2","GemRadar Intelligence V8"),node("small","Live research shortlist · read-only · updated "+date((r&&r.registry&&r.registry.lastCycle&&r.registry.lastCycle.at)||(r&&r.at)),"rank-meta"));
+  const toolbar=node("div",undefined,"rank-filters chain-picker");toolbar.setAttribute("role","tablist");
+  for(const [k,label] of [["all","All chains"],["solana","SOL"],["bsc","BNB"],["ethereum","ETH"]]){
+    const btn=button(label,()=>{changeView(rankView,k)},rankChain===k);
+    btn.setAttribute("role","tab");btn.setAttribute("aria-selected",String(rankChain===k));
+    toolbar.append(btn);
+  }
+  topMeta.append(titleSide,toolbar);
+  head.append(topMeta);
+
   const c=rankChain==="all"?null:(r&&r.countsByChain&&r.countsByChain[rankChain]),tracked=c?Object.values(c).reduce((s,n)=>s+n,0):((r&&r.registry&&r.registry.active)!=null?r.registry.active:(r&&r.evaluated)),watchCount=c?c.WATCHLIST_ELIGIBLE:Object.values((r&&r.countsByChain)||{}).reduce((n,x)=>n+x.WATCHLIST_ELIGIBLE,0),elite=c?c.ELITE_ELIGIBLE:(r&&r.qualified);
-  const kpis=node("div",undefined,"rank-overview");
-  for(const [label,value] of [["Eligible",(apiStale||!(r&&r.views))?"—":(elite!=null?elite:"—")],["Under review",watchCount!=null?watchCount:"—"],["Tracked",tracked!=null?tracked:"—"]]){const b=node("div",undefined,"rank-kpi");b.append(node("strong",value),node("small",label));kpis.append(b);}
+  const cohort=r&&r.summary&&r.summary[rankChain];
+  const kpis=node("div",undefined,"stats");
+  for(const [label,value] of [[t("Eligible","योग्य"),(apiStale||!(r&&r.views))?"—":(elite!=null?elite:"—")],[t("Under review","समीक्षाधीन"),watchCount!=null?watchCount:"—"],[t("Tracked","ट्रैक किए गए"),tracked!=null?tracked:"—"],[t("Fresh evidence","ताज़ा डेटा"),cohort?(cohort.freshMarket+" / "+cohort.tracked):"—"]]){kpis.append(stat(label,String(value)));}
   head.append(kpis);
-  const toolbar=node("div",undefined,"rank-filters chain-picker");
-  for(const [k,label] of [["all","All chains"],["solana","SOL"],["bsc","BNB"],["ethereum","ETH"]])toolbar.append(button(label,()=>{changeView(rankView,k)},rankChain===k));
-  head.append(toolbar);
+
   const modes=node("div",undefined,"rank-filters");
   for(const [k,label] of [["live","Top 10"],["qualified","Elite Gems"],["momentum","Momentum"],["pending","Queue"],["history","History"],["health","System Health"],["lab","Research Lab"],["refresh","Refresh Pending"]])modes.append(button(label,()=>{changeView(k,rankChain)},rankView===k));
   head.append(modes);
+
   const coverage=node("div",undefined,"v5-coverage");
   for(const k of ["solana","bsc","ethereum"]){
     const v=data&&data.discoveryIntelligence&&data.discoveryIntelligence[k],state=apiStale?"stale":((v&&v.state)||"pending"),b=node("button",undefined,"v5-chain");
@@ -517,7 +897,6 @@ function top10Screen(list){
     coverage.append(b);
   }
   head.append(coverage,node("small","Latency is sampled: SOL confirmed creations; BNB/ETH pool creation, not token birth.","rank-meta"));
-  const cohort=r&&r.summary&&r.summary[rankChain];
   if(cohort){const f=node("div",undefined,"rank-market");f.append(metric("Fresh market evidence",cohort.freshMarket+" / "+cohort.tracked),metric("Awaiting refresh / missing",cohort.marketMissing));head.append(f);}
   if(data&&data.nextAlarm&&data.infrastructure&&data.infrastructure.mode!=="normal")head.append(node("small","Next scheduled check · "+date(data.nextAlarm),"rank-meta"));
   if(r&&r.intelligence&&r.intelligence.reviewCount===0)head.append(node("p","No independent project reviews on file. Every live rank requires one.","missing"));
@@ -595,7 +974,7 @@ function top10Screen(list){
   if(infra){
     const box=node("div"),metrics=node("div",undefined,"metrics");
     metrics.append(metric("Mode",infra.mode||"Unknown"),metric("Conservative budget used",(infra.spentUnits!=null?infra.spentUnits:"—")+" / "+(infra.researchLimit!=null?infra.researchLimit:"—")),metric("Reserved units",infra.reservedUnits!=null?infra.reservedUnits:"—"),metric("SQL rows this instance",infra.reportedSqlRowsThisInstance!=null?infra.reportedSqlRowsThisInstance:"—"));
-    box.append(metrics,node("p","Daily reset: "+date(infra.resetAt)),node("p","Minimum interval: "+((infra.alarmMs||0)/1000)+" sec · ranking interval: "+((infra.rankingMs||0)/1000)+" sec"),node("small","Local conservative budget, not the Cloudflare account meter. Confirmed idle checkpoints release unused reservation; a crashed reservation is not reclaimed. Discovery speed may decrease in conservation mode."));
+    box.append(metrics,node("p","Daily reset: "+date(infra.resetAt)),node("p","Minimum interval: "+((infra.alarmMs||0)/1000)+" sec · ranking interval: "+((infra.rankingMs||0)/1000)+" sec"),node("small","Local conservative budget, not the Cloudflare account meter. Confirmed idle checkpoints release unused reservation; a crashed reservation is not reclaimed."));
     if(infra.mode==="paced")box.append(note("Optional research deferred. Limited checks run as capacity permits."));
     if(infra.mode==="recovery-only"||infra.overrun)box.append(note("Only maintenance and commands can use the remaining reserve. Full research resumes after UTC reset if capacity permits."));
     if(num(r&&r.registry&&r.registry.exactRefreshBacklog))box.append(metric("Due without fresh venue",r.registry.exactRefreshBacklog));
@@ -626,7 +1005,7 @@ function top10Screen(list){
   if(["refresh","pending","history","lab","health"].includes(rankView))details.open=true;
   const addAdvanced=()=>list.append(details);
 
-  if(data&&data.previewMode)list.append(note("Preview mode: scheduled background jobs and Telegram delivery are disabled. Production secrets remain in GitHub Actions and Cloudflare; unavailable live data is shown honestly without fabrication."));
+  if(data&&data.previewMode)list.append(note("Preview mode: scheduled background jobs and Telegram delivery are disabled. Production secrets remain in GitHub Actions and Cloudflare; unavailable live data is shown honestly without fabrication.","warn"));
   if(rankView==="lab"||rankView==="health"){
     const title=node("article",undefined,"rank-shell");title.style.gridColumn="1/-1";
     title.append(node("h2",rankView==="lab"?"Research Lab":"System Health"),node("small",rankView==="lab"?"Prospective outcomes, calibrated predictions and delayed paper research.":"Current chain coverage, provider adapters and coordinated telemetry."));
@@ -636,7 +1015,7 @@ function top10Screen(list){
     return;
   }
   if(!r){list.append(note("Ranking data unavailable."));addAdvanced();return;}
-  if(apiStale){list.append(note("Live API unavailable or stale. Cached ranking hidden; refresh to recover."));if(!["history","refresh"].includes(rankView)){addAdvanced();return;}}
+  if(apiStale){list.append(note("Live API unavailable or stale. Cached ranking hidden; refresh to recover.","warn"));if(!["history","refresh"].includes(rankView)){addAdvanced();return;}}
   if(["refresh","pending","history"].includes(rankView))addAdvanced();
   if(rankView==="history"&&!(r.decisions&&r.decisions.length)){list.append(note("No ranking decisions recorded yet."));return;}
   if(rankView==="history"&&r.decisions&&r.decisions.length){
@@ -657,7 +1036,7 @@ function top10Screen(list){
   const snapshot=r.views&&r.views[rankChain];
   const kind=rankView==="qualified"?"gems":rankView;
   let rows=rankView==="refresh"?(rankChain==="all"?r.refresh:(r.refreshByChain&&r.refreshByChain[rankChain])):rankView==="pending"?(rankChain==="all"?r.pending:(r.pendingByChain&&r.pendingByChain[rankChain])):((snapshot&&snapshot[kind])||[]).filter(e=>e.qualified&&e.decision&&e.decision.state==="eligible"&&e.decision.expires>Date.now());
-  if(!snapshot)list.append(note("Verified snapshot unavailable. Rankings hidden until the service recovers."));
+  if(!snapshot)list.append(note("Verified snapshot unavailable. Rankings hidden until the service recovers.","warn"));
   const query=$("search").value.trim().toLowerCase();rows=(rows||[]).filter(e=>!query||[e.name,e.mint].some(x=>String(x!=null?x:"").toLowerCase().includes(query)));
   const heading=node("div",undefined,"rank-toplabel");heading.append(node("h2",rankView==="live"?"Top ranked candidates":rankView==="momentum"?"Momentum opportunities":rankView==="qualified"?"Elite Gems":rankView==="refresh"?"Refresh pending":"Research queue"),node("small",rows.length+" shown"));
   list.append(heading);
@@ -684,6 +1063,7 @@ function top10Screen(list){
     if(!["refresh","pending","history"].includes(rankView))addAdvanced();
     return;
   }
+  if(["live","qualified","momentum"].includes(rankView))renderIntelTable(rows,list);
   for(const e of rows){
     const card=rankCard(e,e.qualified===true);
     if(rankView==="momentum")card.prepend(node("p","Observed 5m change: "+pct(e.momentumPct),"positive"));
@@ -692,24 +1072,73 @@ function top10Screen(list){
   }
   if(!["refresh","pending","history"].includes(rankView))addAdvanced();
 }
+
+function renderSkeletons(list){
+  const wrap=node("div",undefined,"skeleton-grid");
+  for(let i=0;i<4;i++){
+    const c=node("div",undefined,"skel-card");
+    const l1=node("div",undefined,"skel-line");l1.style.width="48%";
+    const l2=node("div",undefined,"skel-line");l2.style.width="82%";
+    const l3=node("div",undefined,"skel-line");l3.style.width="64%";
+    c.append(l1,l2,l3);wrap.append(c);
+  }
+  list.append(wrap);
+}
+
+function renderNavControls(){
+  const activeTab=tab==="AI Top 10"&&rankView==="qualified"?"Gems":tab==="AI Top 10"&&rankView==="momentum"?"Momentum":tab==="AI Top 10"&&rankView==="lab"?"Research Lab":tab==="AI Top 10"&&rankView==="health"?"System Health":tab;
+  const rail=$("rail-nav");
+  if(rail){
+    rail.replaceChildren(...railItems.map(([key,enLabel,hiLabel])=>{
+      const b=button(t(enLabel,hiLabel),()=>setTab(key));
+      b.className="nav-item";
+      if(activeTab===key)b.setAttribute("aria-current","page");
+      return b;
+    }));
+  }
+  $("tabs").replaceChildren(...tabs.map(k=>button(t(k,names[k]),()=>setTab(k),activeTab===k)));
+  const bottomBtns=["AI Top 10","New","Watchlist","System Health"].map(k=>button(t(k==="AI Top 10"?"Top 10":k,names[k]),()=>setTab(k),activeTab===k));
+  bottomBtns[0].textContent=t("Dashboard","डैशबोर्ड");
+  bottomBtns.push(button(t("More","अधिक"),()=>{moreOpen=!moreOpen;renderMoreSheet();},moreOpen));
+  $("bottom").replaceChildren(...bottomBtns);
+  renderMoreSheet();
+  const advancedNav=$("advanced-nav");const open=advancedNav.open;
+  advancedNav.replaceChildren(node("summary",t("More research tools","अतिरिक्त रिसर्च टूल्स")));
+  const extra=node("div",undefined,"actions");
+  for(const k of ["New","Watchlist","Security","Research","Migration","Utility","Alerts","Status","Help"])extra.append(button(t(k,names[k]),()=>setTab(k),tab===k));
+  advancedNav.append(extra);advancedNav.open=open;
+}
+
+function renderMoreSheet(){
+  const sheet=$("more-sheet");if(!sheet)return;
+  if(!moreOpen){sheet.hidden=true;return;}
+  sheet.hidden=false;
+  sheet.replaceChildren(node("strong",t("Additional Views","अन्य सेक्शन")));
+  const grid=node("div",undefined,"actions");
+  for(const k of ["Gems","Momentum","Research Lab","Help"])grid.append(button(t(k,names[k]),()=>setTab(k),false));
+  sheet.append(grid);
+}
+
 function render(){
   applyTheme();
   updateMiniAppNote();
   syncTelegramBackButton();
+  renderHeartbeat();
   $("lang").textContent=lang==="hi"?"English":"हिन्दी";
   $("headline").textContent=t("Discover. Research. Verify.","खोजें। जांचें। समझें।");
   $("intro").textContent=t("Read-only token research. Sampled coverage; no trading.","नए टोकन की जांच। सीमित सैंपल; कोई ट्रेड नहीं।");
-  const activeTab=tab==="AI Top 10"&&rankView==="qualified"?"Gems":tab==="AI Top 10"&&rankView==="momentum"?"Momentum":tab==="AI Top 10"&&rankView==="lab"?"Research Lab":tab==="AI Top 10"&&rankView==="health"?"System Health":tab;
   document.body.dataset.ranking=String(tab==="AI Top 10");
-  $("tabs").replaceChildren(...tabs.map(k=>button(t(k,names[k]),()=>setTab(k),activeTab===k)));
-  $("bottom").replaceChildren(...["AI Top 10","New","Watchlist","System Health"].map(k=>button(t(k,names[k]),()=>setTab(k),activeTab===k)));
-  const advancedNav=$("advanced-nav");const open=advancedNav.open;
-  advancedNav.replaceChildren(node("summary","More research tools"));
-  const extra=node("div",undefined,"actions");
-  for(const k of ["New","Watchlist","Security","Research","Migration","Utility","Alerts","Status","Help"])extra.append(button(t(k,names[k]),()=>setTab(k),tab===k));
-  advancedNav.append(extra);advancedNav.open=open;
-  if(tab==="Help"){const list=$("list");list.replaceChildren();guideScreen(list);return;}
-  if(!data){const list=$("list");list.replaceChildren(note(apiStale?"Cannot reach the research service. Retry with Refresh.":"Loading observations…"));list.setAttribute("role","status");return;}
+  renderNavControls();
+
+  if(tab==="Help"){const list=$("list");list.replaceChildren();guideScreen(list);renderDossier();return;}
+  if(!data){
+    const list=$("list");list.replaceChildren();
+    list.append(note(apiStale?"Cannot reach the research service. Retry with Refresh.":"Loading live observations…",apiStale?"warn":undefined));
+    if(!apiStale)renderSkeletons(list);
+    list.setAttribute("role","status");
+    renderDossier();
+    return;
+  }
   $("list").removeAttribute("role");
   const network=$("network").value,evm=network!=="solana";
   $("chain-note").textContent=evm?"New DEX pools only · no qualified alerts yet":"Launch and curve research · sampled";
@@ -721,19 +1150,21 @@ function render(){
   const scanner=(data.status&&data.status.state)==="preview"?"Preview (paused)":(data.status&&data.status.state)==="sampling"?"Scanning…":(data.status&&data.status.state)==="ok"&&age>=0&&age<180000?"Online":(data.status&&data.status.state)==="ok"?"Stale":(data.status&&data.status.state)==="degraded"?"Recovering":((data.status&&data.status.state)||"Unknown");
   $("stats").replaceChildren(stat("Scanner",evm?((data.networkStatus&&data.networkStatus[network]&&data.networkStatus[network].state)||"pending"):scanner),stat("Recent tokens",rows.length),stat("Verified gems",gems.length),stat("Alerts sent",evm?"Not enabled":(data.alerts||[]).filter(a=>a.state==="sent").length));
   $("fresh").textContent=evm?"Last network scan: "+date(data.networkStatus&&data.networkStatus[network]&&data.networkStatus[network].at)+" · GeckoTerminal · "+((data.networkStatus&&data.networkStatus[network]&&data.networkStatus[network].reason)||"New DEX pools; sampled coverage"):"Last scan: "+date(data.status&&data.status.finished)+" · "+((data.status&&data.status.source)||"Unknown source")+" · Last successful scan: "+date(data.status&&data.status.lastSuccessfulScan)+" · "+((data.status&&data.status.reason)||"")+" · Alert mode: "+(data.alertMode||"unknown")+" · SOL "+(data.solQuote&&Date.now()-Date.parse(data.solQuote.checkedAt)<300000?money(data.solQuote.usd):"unknown");
+
   const list=$("list");list.replaceChildren();
-  if(tab==="AI Top 10"){top10Screen(list);return;}
-  if(data&&data.previewMode)list.append(note("Preview mode: scheduled background jobs and Telegram delivery are disabled. Production secrets remain in GitHub Actions and Cloudflare; unavailable live data is shown honestly without fabrication."));
+  if(tab==="AI Top 10"){top10Screen(list);renderDossier();return;}
+  if(data&&data.previewMode)list.append(note("Preview mode: scheduled background jobs and Telegram delivery are disabled. Production secrets remain in GitHub Actions and Cloudflare; unavailable live data is shown honestly without fabrication.","warn"));
   if(tab==="Status"){
     const a=node("article");
     a.append(node("h3","Agent health"),node("p","Scanner: "+scanner),node("p","Last completed scan: "+date(data.status&&data.status.finished)),node("p","Last successful scan: "+date(data.status&&data.status.lastSuccessfulScan)),node("p","Discovery source: "+((data.status&&data.status.source)||"Unavailable")),node("p","Telegram: "+((data.telegram&&data.telegram.state)||"unknown")),node("p","Last reply latency: "+((data.telegram&&data.telegram.lastReplyDelaySeconds!=null)?data.telegram.lastReplyDelaySeconds:"unknown")+" sec"),node("p","Research queue: "+(data.queueDepth!=null?data.queueDepth:"unknown")),node("p","Estimated credits: "+((data.estimatedCreditBudget&&data.estimatedCreditBudget.used!=null)?data.estimatedCreditBudget.used:"unknown")+" / 20,000"),node("p",data.coverage||"Sampled coverage"));
     list.append(a);
     const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
+    renderDossier();
     return;
   }
-  if(tab==="Research"){const r=data.research,a=node("article");a.append(node("h3","Historical evaluation"),node("p",r?"Matured: "+r.counts.matured+" · Missing: "+r.counts.missing:"Waiting for observations"),node("p",r?"Shadow model: "+r.model.status+" · Training "+r.model.train+" · Testing "+r.model.test:"No evaluated model yet"),node("p",(r&&r.warning)||"No profitability claim."));list.append(a);return;}
-  if(tab==="Alerts"){const alerts=data.alerts||[];if(!alerts.length)list.append(note("No alert attempts recorded."));for(const x of alerts){const a=node("article");a.append(node("h3",x.state),node("p",x.kind),node("p",x.mint,"mint"),node("small",date(x.at)));list.append(a);}return;}
-  let chosen=tab==="Gems"?gems:tab==="Momentum"?rows.filter(e=>fresh(e)&&e.signal):tab==="Migration"?rows.filter(e=>e.kind==="migration"):tab==="Utility"?rows.filter(e=>(e.socialEvidence&&e.socialEvidence.website)||(e.socialEvidence&&e.socialEvidence.x)):tab==="Watchlist"?watch.filter(m=>evm?m.startsWith(network+":"):valid(m)&&!m.startsWith("0x")).map(m=>rows.find(e=>(e.network?e.network+":"+e.mint:e.mint)===m)||{mint:evm?m.split(":")[1]:m,network:evm?network:undefined,name:"Not in recent feed",riskLabel:"Unknown"}):tab==="Security"?rows:rows.filter(e=>e.kind==="create"||e.kind==="new-pool");
+  if(tab==="Research"){const r=data.research,a=node("article");a.append(node("h3","Historical evaluation"),node("p",r?"Matured: "+r.counts.matured+" · Missing: "+r.counts.missing:"Waiting for observations"),node("p",r?"Shadow model: "+r.model.status+" · Training "+r.model.train+" · Testing "+r.model.test:"No evaluated model yet"),node("p",(r&&r.warning)||"No profitability claim."));list.append(a);renderDossier();return;}
+  if(tab==="Alerts"){const alerts=data.alerts||[];if(!alerts.length)list.append(note("No alert attempts recorded."));for(const x of alerts){const a=node("article");a.append(node("h3",x.state),node("p",x.kind),node("p",x.mint,"mint"),node("small",date(x.at)));list.append(a);}renderDossier();return;}
+  let chosen=tab==="Gems"?gems:tab==="Momentum"?rows.filter(e=>fresh(e)&&e.signal):tab==="Migration"?rows.filter(e=>e.kind==="migration"):tab==="Utility"?rows.filter(e=>(e.socialEvidence&&e.socialEvidence.website)||(e.socialEvidence&&e.socialEvidence.x)):tab==="Watchlist"?watch.filter(m=>evm?m.startsWith(network+":"):(valid(m)&&!m.startsWith("0x"))||m.startsWith("solana:")).map(m=>{const rawMint=m.includes(":")?m.split(":")[1]:m;return rows.find(e=>e.mint===rawMint)||{mint:rawMint,network:evm?network:undefined,name:"Not in recent feed",riskLabel:"Unknown"};}):tab==="Security"?rows:rows.filter(e=>e.kind==="create"||e.kind==="new-pool");
   const filter=$("filter").value,sort=$("sort").value;
   if(filter==="priced")chosen=chosen.filter(e=>num(e.displayPrice&&e.displayPrice.usd)||num(e.market&&e.market.priceUsd)||num(e.curveValue&&e.curveValue.priceUsd));
   if(filter==="fresh")chosen=chosen.filter(fresh);
@@ -743,11 +1174,21 @@ function render(){
   const q=$("search").value.trim().toLowerCase();
   if(q)chosen=chosen.filter(e=>[e.name,e.symbol,e.mint].some(x=>String(x!=null?x:"").toLowerCase().includes(q)));
   if(tab==="Security")list.append(note(evm?"Search a contract to inspect stored pool and simulation evidence. Full EVM owner controls are not verified.":"Search a mint to inspect stored security evidence. For a fresh RPC check use the owner Telegram bot."));
-  if(tab==="Watchlist")list.append(note("Saved on this browser only. A token outside the recent feed may have no current data."));
+  if(tab==="Watchlist"){
+    list.append(note(t("Saved on this browser only · Separate from Telegram bot /watchlist. A token outside the recent feed may have no current data.","केवल इस ब्राउज़र में सहेजा गया · टेलीग्राम /watchlist से अलग।")));
+    const hist=data.top10History||[];
+    if(hist.length){
+      const ha=node("article");ha.style.gridColumn="1/-1";ha.append(node("h3",t("Recent Strict Ranking Transitions","हालिया रैंकिंग बदलाव")));
+      for(const x of hist.slice(0,5))ha.append(node("p",date(x.at)+" · Entered: "+(x.entered.map(e=>e.name).join(", ")||"None")+" · Removed: "+(x.removed.map(e=>e.name).join(", ")||"None")));
+      list.append(ha);
+    }
+  }
   if(!chosen.length)list.append(note(tab==="Gems"?"No fresh token meets the independent verification gate.":"No matching stored observations."));
   for(const e of chosen)list.append(token(e));
+  renderDossier();
 }
-let apiStale=false,loadSequence=0;
+
+let apiStale=false,loadSequence=0,searchTimer=null;
 async function load(){
   const seq=++loadSequence;
   try{
@@ -769,20 +1210,29 @@ async function load(){
     $("fresh").textContent="Live API unavailable. Existing data may be stale.";
   }
 }
+
 $("theme").onclick=cycleTheme;
 $("help").onclick=()=>setTab("Help");
+$("menu-toggle").onclick=toggleDrawer;
+$("drawer-backdrop").onclick=closeDrawer;
+$("inspector-backdrop").onclick=closeDossier;
 $("network").onchange=()=>{tab="New";$("search").value="";render()};
 $("filter").onchange=render;
 $("sort").onchange=render;
 $("refresh").onclick=()=>load();
-$("search").oninput=render;
+$("search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(render,200);};
 $("lang").onclick=()=>{lang=lang==="hi"?"en":"hi";try{localStorage.setItem("gemradar-lang",lang)}catch{}render()};
+document.addEventListener("keydown",ev=>{
+  if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==="k"){ev.preventDefault();$("search").focus();}
+  if(ev.key==="Escape"){closeDrawer();moreOpen=false;closeDossier();renderMoreSheet();}
+});
+
 if(new URLSearchParams(location.search).get("view")==="help")tab="Help";
 if(new URLSearchParams(location.search).get("view")==="top10")tab="AI Top 10";
 const requestedNetwork=new URLSearchParams(location.search).get("network");
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
 const initial=new URLSearchParams(location.search).get("mint");
-if(valid(initial)){$("search").value=initial;tab="Security"}
+if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
 restoreView();applyTheme();render();verifyMiniAppSession();load();setInterval(load,30000);
 setInterval(()=>{if(!apiStale&&data&&data.top10&&data.top10.views){
   const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];

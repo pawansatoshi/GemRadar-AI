@@ -160,14 +160,15 @@ export async function alchemyTokenMetadata(chain, env, address, opts = {}) {
 }
 
 // ── 3. Bitget Web3 (bopenapi.bgwapi.io) Signed API Adapter ──────────────────
-// Canonical signing per Bitget Wallet OpenAPI spec (tob-api-sdk-ts):
-// Sort top-level keys of { apiPath, body?, ...query, "x-api-key", "x-api-timestamp" },
+// Canonical signing per official @bitget-wallet/api buildSignPayload():
+// Sort top-level keys of { apiPath, body: bodyStr ("" when empty), ...query, "x-api-key", "x-api-timestamp" },
 // JSON-serialize without spaces, sign HMAC-SHA256(apiSecret), encode Base64.
 export async function signBitgetRequest({ apiKey, apiSecret, apiPath, query = null, body = undefined, timestamp = Date.now() }) {
   const ts = String(timestamp);
+  const bodyStr = body === undefined || body === null ? "" : typeof body === "string" ? body : JSON.stringify(body);
   const content = {
     apiPath,
-    ...(body !== undefined ? { body } : {}),
+    body: bodyStr,
     ...(query && typeof query === "object" ? query : {}),
     "x-api-key": apiKey,
     "x-api-timestamp": ts,
@@ -178,6 +179,7 @@ export async function signBitgetRequest({ apiKey, apiSecret, apiPath, query = nu
   const sig = await hmacSha256Raw(apiSecret, canonical);
   return {
     timestamp: ts,
+    bodyStr,
     canonical,
     headers: {
       "x-api-key": apiKey,
@@ -189,7 +191,7 @@ export async function signBitgetRequest({ apiKey, apiSecret, apiPath, query = nu
   };
 }
 
-export async function bitgetRequest(apiPath, body = {}, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, timeout = 9000, query = null } = {}) {
+export async function bitgetRequest(apiPath, body = undefined, env = {}, { fetcher = (...a) => globalThis.fetch(...a), now = Date.now(), prior = null, timeout = 9000, query = null } = {}) {
   if (env?.PREVIEW_MODE) return { ok: false, state: "preview-disabled", reason: "Disabled in preview mode", at: new Date(now).toISOString(), data: null };
   const apiKey = typeof env?.BITGET_WEB3_API_KEY === "string" ? env.BITGET_WEB3_API_KEY.trim() : "";
   const apiSecret = typeof env?.BITGET_WEB3_API_SECRET === "string" ? env.BITGET_WEB3_API_SECRET.trim() : "";
@@ -200,13 +202,13 @@ export async function bitgetRequest(apiPath, body = {}, env = {}, { fetcher = (.
   const started = Date.now();
   const base = { at: new Date(now).toISOString(), source: "Bitget Web3 API" };
   try {
-    const qs = query ? "?" + new URLSearchParams(query).toString() : "";
+    const qs = query && Object.keys(query).length ? "?" + new URLSearchParams(query).toString() : "";
     const signed = await signBitgetRequest({ apiKey, apiSecret, apiPath, query, body, timestamp: now });
     const res = await fetcher("https://bopenapi.bgwapi.io" + apiPath + qs, {
       method: "POST",
       redirect: "manual",
       headers: signed.headers,
-      body: JSON.stringify(body),
+      body: signed.bodyStr || undefined,
       signal: AbortSignal.timeout(timeout),
     });
     if (!res.ok) {
@@ -238,26 +240,35 @@ export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   const contract = typeof raw.contract === "string" ? raw.contract : typeof raw.address === "string" ? raw.address : null;
   if (!contract) return null;
-  const priceUsd = posNum(raw.price ?? raw.priceUsd);
-  const liquidityUsd = finNum(raw.liquidity ?? raw.liquidityUsd ?? raw.tvl);
+  const m = raw.market && typeof raw.market === "object" ? raw.market : {};
+  const priceUsd = posNum(m.price ?? raw.price ?? raw.priceUsd);
+  const liquidityUsd = finNum(m.liquidity ?? raw.liquidity ?? raw.liquidityUsd ?? raw.tvl);
   if (priceUsd === null) return null;
+  const firstPair = Array.isArray(m.pairs) ? m.pairs[0] : null;
+  const socialLinks = [raw.website, raw.twitter, raw.telegram, raw.discord].filter((u) => typeof u === "string" && u.trim());
   return {
     network: chain,
     mint: chain === "solana" ? contract : contract.toLowerCase(),
     name: typeof raw.name === "string" ? raw.name.slice(0, 80) : null,
     symbol: typeof raw.symbol === "string" ? raw.symbol.slice(0, 24) : null,
+    top10HolderPct: finNum(raw.top10_holder_percent),
+    insiderPct: finNum(raw.insider_holder_percent),
+    sniperPct: finNum(raw.sniper_holder_percent),
+    devHolderPct: finNum(raw.dev_holder_percent),
     liveMarket: {
       priceUsd,
       liquidityUsd: liquidityUsd !== null && liquidityUsd >= 0 ? liquidityUsd : null,
-      marketCap: posNum(raw.marketCap ?? raw.market_cap),
-      fdv: posNum(raw.fdv),
-      volume24h: finNum(raw.volume24h ?? raw.turnover24h),
-      change5m: finNum(raw.change5m),
-      change24h: finNum(raw.change24h),
+      marketCap: posNum(m.market_cap ?? raw.marketCap ?? raw.market_cap),
+      fdv: posNum(m.fdv ?? raw.fdv),
+      volume5m: finNum(m.volume_usd_5m ?? raw.volume5m),
+      volume24h: finNum(m.volume_usd_24h ?? raw.volume24h ?? raw.turnover24h),
+      change5m: finNum(m.change_5m ?? raw.change5m),
+      change24h: finNum(m.change_24h ?? raw.change24h),
       holders: Number.isInteger(raw.holders) ? raw.holders : finNum(raw.holders),
-      pairAddress: typeof raw.pairAddress === "string" ? raw.pairAddress : `bitget:${chain}:${contract.toLowerCase()}`,
+      pairAddress: typeof (firstPair?.pair_address ?? raw.pairAddress) === "string" ? (firstPair?.pair_address ?? raw.pairAddress) : `bitget:${chain}:${contract.toLowerCase()}`,
       checkedAt: new Date(now).toISOString(),
       source: "Bitget Web3 authenticated market feed",
+      ...(socialLinks.length ? { socialClaims: { websites: raw.website ? [{ url: raw.website }] : [], socials: [raw.twitter && { type: "twitter", url: raw.twitter }, raw.telegram && { type: "telegram", url: raw.telegram }, raw.discord && { type: "discord", url: raw.discord }].filter(Boolean) } } : {}),
     },
   };
 }
@@ -282,12 +293,14 @@ export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) 
   if (!bgwChain || typeof contract !== "string" || !contract.trim()) {
     return { ok: false, state: "invalid-input", reason: "Unsupported chain or contract", risk: null };
   }
-  const res = await bitgetRequest("/bgw-pro/token/security", { chain: bgwChain, contract: contract.trim() }, env, opts);
+  const res = await bitgetRequest("/bgw-pro/market/v3/coin/batchGetFullInfo", { list: [{ chain: bgwChain, contract: contract.trim() }] }, env, opts);
   if (!res.ok) return { ...res, risk: null };
-  const d = Array.isArray(res.data) ? res.data[0] : res.data;
+  const rawList = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data) ? res.data : [res.data];
+  const d = rawList[0];
   if (!d || typeof d !== "object") return { ...res, ok: false, state: "degraded", reason: "invalid-schema", risk: null };
-  const isHoneypot = d.isHoneypot === true || d.is_honeypot === "1" || d.honeypot === true;
-  const highRisk = isHoneypot || d.highRisk === true || Number(d.riskCount) > 0;
+  const sec = d.security && typeof d.security === "object" ? d.security : d;
+  const isHoneypot = sec.isHoneypot === true || sec.is_honeypot === "1" || sec.honeypot === true;
+  const highRisk = isHoneypot || sec.highRisk === true || Number(sec.riskCount) > 0;
   return {
     ...res,
     risk: {
@@ -295,11 +308,16 @@ export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) 
       checkedAt: res.at,
       isHoneypot,
       highRisk,
-      buyTax: finNum(d.buyTax ?? d.buy_tax),
-      sellTax: finNum(d.sellTax ?? d.sell_tax),
-      openSource: typeof d.openSource === "boolean" ? d.openSource : d.is_open_source === "1" ? true : d.is_open_source === "0" ? false : null,
-      freezeAuth: typeof d.freezeAuth === "boolean" ? d.freezeAuth : null,
-      mintAuth: typeof d.mintAuth === "boolean" ? d.mintAuth : null,
+      buyTax: finNum(sec.buyTax ?? sec.buy_tax),
+      sellTax: finNum(sec.sellTax ?? sec.sell_tax),
+      riskCount: finNum(sec.riskCount),
+      warnCount: finNum(sec.warnCount),
+      lpLock: typeof sec.lpLock === "boolean" ? sec.lpLock : null,
+      openSource: typeof sec.openSource === "boolean" ? sec.openSource : sec.is_open_source === "1" ? true : sec.is_open_source === "0" ? false : null,
+      freezeAuth: typeof sec.freezeAuth === "boolean" ? sec.freezeAuth : null,
+      mintAuth: typeof sec.mintAuth === "boolean" ? sec.mintAuth : null,
+      top10HolderPct: finNum(d.top10_holder_percent),
+      holders: finNum(d.holders),
     },
   };
 }

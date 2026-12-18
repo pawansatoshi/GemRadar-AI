@@ -15,7 +15,7 @@ import {HORIZONS,marketSample,horizonOutcome,exactDexOutcome,retainAdverseSell,a
 import {V4,V4_CONFIG,validCandidate,mergeCandidate,refreshFromPairs,refreshSelection,evictionPlan,competitiveRank,decisionEvents} from "./competitive-alpha.mjs";
 import {researchPriority,priorityBatch,riskDue,priorityCounts,PRIORITY_POLICY} from "./research-priority.mjs";
 import {REVIEWED_PROJECTS} from "./reviewed-projects.mjs";
-import {CHAINS,poolObservations,honeypotEvidence,tokenAudit,sellAmount,solQuoteEvidence,solAlertGate,evmDisplay,evmBrief,evmKeyboard,SOL as EXIT_SOL} from "./multichain.mjs";
+import {CHAINS,poolObservations,evmLinks,honeypotEvidence,tokenAudit,sellAmount,solQuoteEvidence,solAlertGate,evmDisplay,evmBrief,evmKeyboard,SOL as EXIT_SOL} from "./multichain.mjs";
 import {socialProfile} from "./social.mjs";
 import {languages,langOf,tr,languageKeyboard,localKeyboard,localBrief,localLine,localTopic,localCalc,localAlert,localMode,localState} from "./locale.mjs";
 import {TOPICS,calculatePlan,helpKeyboard,calcText} from "./guide.mjs";
@@ -39,6 +39,8 @@ import {PUMP,parsePumpTransaction,decodeCurve} from "./chain.mjs";
 import {SOL,holderEvidence,solQuote,curveValuation,assess,reserveBudget} from "./evidence.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const isEvmAddr = x => typeof x === "string" && /^0x[0-9a-fA-F]{40}$/.test(x.trim());
+const isContractAddr = x => isMint(x) || isEvmAddr(x);
 export function normalize(raw, now = Date.now()) {
   if (!raw || typeof raw !== "object" || !["create","migration","migrate"].includes(raw.txType)) return null;
   if (typeof raw.mint !== "string" || raw.mint.length < 32 || raw.mint.length > 44 || !BASE58.test(raw.mint)) return null;
@@ -586,7 +588,28 @@ export class Radar {
       }
       const lines=material(settings,changes,riskAlerts,at);
       if(lines.length)await this.sendReport("ranking:"+next.at,"top10-change",["GemRadar AI | Top 10 research update",...lines,"Evidence ranking only"].join("\n"));
-      else if(settings.digest&&allowed(settings,null,"digest",at)&&new Date(at).getUTCHours()>=12){
+      const allByKey=new Map((next.allCandidates??[]).map(x=>[x.key,x]));
+      const watchSet=new Set((this.get("watchlist")??[]).map(x=>isEvmAddr(x)?x.toLowerCase():x));
+      const dayKey=new Date(at).toISOString().slice(0,10);
+      for(const d of riskAlerts){
+        const e=allByKey.get(d.key);
+        if(e&&allowed(settings,e.network,"risk",at))await this.sendReport("risk:"+e.key+":"+d.code,"risk-alert",rankDetailReport(e),{html:true,replyMarkup:rankingDetailKeyboard(e)});
+      }
+      for(const e of next.allCandidates??[]){
+        const prevLife=before[e.key]?.lifecycle??null;
+        if(e.lifecycle==="ELITE_ELIGIBLE"&&prevLife!=="ELITE_ELIGIBLE"&&allowed(settings,e.network,"entry",at)){
+          await this.sendReport("elite:"+e.key,"elite-eligible",rankDetailReport(e),{html:true,replyMarkup:rankingDetailKeyboard(e)});
+        }else if(settings.alertMode==="qualified-research"&&e.lifecycle==="WATCHLIST_ELIGIBLE"&&prevLife!=="WATCHLIST_ELIGIBLE"&&allowed(settings,e.network,"entry",at)){
+          await this.sendReport("live:"+e.key,"live-eligible",rankDetailReport(e),{html:true,replyMarkup:rankingDetailKeyboard(e)});
+        }
+        if((e.lifecycle==="ELITE_ELIGIBLE"||(settings.alertMode==="qualified-research"&&e.lifecycle==="WATCHLIST_ELIGIBLE"))&&Number.isFinite(e.alpha?.market?.change5m)&&e.alpha.market.change5m>=15&&allowed(settings,e.network,"movement",at)){
+          await this.sendReport("surge:"+e.key+":"+dayKey,"momentum-surge",rankDetailReport(e),{html:true,replyMarkup:rankingDetailKeyboard(e)});
+        }
+        if((watchSet.has(e.mint)||watchSet.has(e.key))&&prevLife&&prevLife!==e.lifecycle&&allowed(settings,e.network,"discovery",at)){
+          await this.sendReport("watch:"+e.key+":"+e.lifecycle,"watchlist-update",rankDetailReport(e),{html:true,replyMarkup:rankingDetailKeyboard(e)});
+        }
+      }
+      if(!lines.length&&settings.digest&&allowed(settings,null,"digest",at)&&new Date(at).getUTCHours()>=12){
         const id="digest:"+next.at.slice(0,10);
         if(![...this.sql.exec("SELECT 1 FROM alerts WHERE mint=? AND kind=?",id,"digest")].length)
           await this.sendReport(id,"digest",digest(settings,next,history,this.alphaOutcomeSummary(),this.recoveryState(),at));
@@ -949,16 +972,17 @@ export class Radar {
       ...Object.entries(rank.intelligence.coverage).map(([c,v])=>c+" · "+v.fresh+"/"+v.tracked+" fresh venue observations"),
       "Service test only. No trade or investment recommendation."].join("\n"));
   }
-  async sendReport(id,kind,text){
+  async sendReport(id,kind,text,opts={}){
     if(this.env?.PREVIEW_MODE)return "disabled";
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
     if(!token||!/^\d+$/.test(chat??"")||!this.telegramReady())return;
     const cutoff=new Date(Date.now()-3600000).toISOString();
     if([...this.sql.exec("SELECT COUNT(*) AS n FROM alerts WHERE at>=?",cutoff)][0].n>=3)return;
     if(!this.sql.exec("INSERT OR IGNORE INTO alerts VALUES(?,?,?,?)",id,kind,new Date().toISOString(),"attempted").rowsWritten)return;
+    const {html=false,replyMarkup=null}=opts??{};
     let state="unknown";
     try{
-      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:plainReport(text),parse_mode:"HTML",link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
+      const r=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chat,text:html?text:plainReport(text),parse_mode:"HTML",...(replyMarkup?{reply_markup:replyMarkup}:{}),link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(8000)});
       const reply=await boundedJSON(r);
       state=this.telegramResult(r,reply);
       if(kind==="release-check"&&state==="sent"&&
@@ -1006,16 +1030,19 @@ export class Radar {
         if(m.callbackId){try{await api("answerCallbackQuery",{callback_query_id:m.callbackId});}catch{}}
         else if(!m.date||Date.now()-m.date*1000>15*60000)continue;
         let input=m.text.trim();
-        if(isMint(input)){const pending=this.get("bot_input");input=(pending?.cmd==="/whales"?"/whales":"/check")+" "+input;this.put("bot_input",null);}
+        if(isContractAddr(input)){const pending=this.get("bot_input");input=(pending?.cmd==="/whales"?"/whales":"/check")+" "+input;this.put("bot_input",null);}
         const cmd=input.split(/\s+/)[0].split("@")[0].toLowerCase();
         const status=this.get("status")??{state:"not yet scanned"};
         const count=[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n;
         const args=input.split(/\s+/).slice(1);
         let language=langOf(this.get("bot_language"));const t=k=>tr(language,k);let keyboard=homeKeyboard();let localized=false;
-        let lookup=mint=>{const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;};
+        let lookup=addr=>{
+          if(isEvmAddr(addr)){const row=[...this.sql.exec("SELECT network,payload FROM evm_pools WHERE mint=? ORDER BY observed DESC LIMIT 1",addr.trim().toLowerCase())][0];return row?evmDisplay(this.withPublicSocial(JSON.parse(row.payload))):null;}
+          const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",addr)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;
+        };
         let reply,htmlReply=null;
-        if(limited&&["/check","/whales","/refresh","/watch","/unwatch","/lang"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
-        else if(cmd==="/lang"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma";keyboard=languageKeyboard();}localized=true;}
+        if(limited&&["/check","/whales","/refresh","/watch","/unwatch","/lang","/language"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
+        else if(cmd==="/lang"||cmd==="/language"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma";keyboard=languageKeyboard();}localized=true;}
         else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();localized=true;}
         else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=localCalc(language,r);keyboard=helpKeyboard();localized=true;}
         else if(cmd==="/start"||cmd==="/menu"){
@@ -1024,20 +1051,21 @@ export class Radar {
         }
         else if(cmd==="/watch"||cmd==="/unwatch"||cmd==="/watchlist"){
           let watch=this.get("watchlist")??[];
-          if(cmd!=="/watchlist"&&isMint(args[0])){watch=cmd==="/watch"?[...new Set([args[0],...watch])].slice(0,25):watch.filter(x=>x!==args[0]);this.put("watchlist",watch);}
-          const chosen=watch.slice(0,5).map(mint=>lookup(mint)??{mint,name:"Waiting for observations"});
-          htmlReply=tokenListReport(t("watchlist")+" ("+watch.length+"/25)",chosen,{lastScan:status.finished??status.started,empty:t("noWatch"),note:t("sampled")});
-          keyboard=listKeyboard(chosen);
+          const rawArg=args[0],normArg=isEvmAddr(rawArg)?rawArg.trim().toLowerCase():rawArg;
+          if(cmd!=="/watchlist"&&isContractAddr(rawArg)){watch=cmd==="/watch"?[...new Set([normArg,...watch])].slice(0,25):watch.filter(x=>x!==normArg);this.put("watchlist",watch);}
+          const chosen=watch.slice(0,5).map(mint=>lookup(mint)??{mint,network:isEvmAddr(mint)?"ethereum":"solana",name:"Waiting for observations"});
+          htmlReply=tokenListReport(t("watchlist")+" ("+watch.length+"/25)",chosen,{network:"all",lastScan:status.finished??status.started,empty:t("noWatch"),note:t("sampled")});
+          keyboard={inline_keyboard:[...chosen.filter(e=>isContractAddr(e.mint)).map(e=>[{text:"View "+String(e.name||e.symbol||e.mint.slice(0,10)).slice(0,35),callback_data:isEvmAddr(e.mint)?("/evm "+(e.network==="bsc"?"b":"e")+" "+e.mint):("/detail "+e.mint)}]),[{text:"📱 Mini App",web_app:{url:"https://gemradar-ai.vercel.app/?view=top10"}},{text:"Website",url:"https://gemradar-ai.vercel.app"}],[{text:"Home",callback_data:"/start"}]]};
         }
         else if((cmd==="/detail"||cmd==="/refresh")&&isMint(args[0])){
           const e=lookup(args[0])??{mint:args[0]};if(cmd==="/refresh"){const row=[...this.sql.exec("SELECT mint FROM research_queue WHERE mint=?",args[0])][0];if(row){this.sql.exec("UPDATE research_queue SET next=? WHERE mint=?",new Date(0).toISOString(),args[0]);reply=t("refreshQueued")+"\n\n"+localBrief(e,language);localized=true;}else {reply=t("empty")+"\n\n"+localBrief(e,language);localized=true;}}else {reply=localBrief(e,language);localized=true;}keyboard=tokenKeyboard(e);
         }
-        else if(cmd==="/rank"){
-          const chain={s:"solana",b:"bsc",e:"ethereum"}[args[0]],mint=args[1],rank=this.top10();
+        else if(cmd==="/rank"||cmd==="/rankhi"){
+          const chain={s:"solana",b:"bsc",e:"ethereum"}[args[0]],mint=args[1],rank=this.top10(),reportLang=cmd==="/rankhi"?"hi":"en";
           const rows=[...(rank.overall??[]),...(rank.live??[]),...Object.values(rank.chains??{}).flat(),...Object.values(rank.liveByChain??{}).flat(),...Object.values(rank.pendingByChain??{}).flat(),...Object.values(rank.refreshByChain??{}).flat(),...(rank.allCandidates??[])];
           const e=rows.find(x=>x.network===chain&&x.mint===mint);
           if(!e){reply="Research observation expired or not in current shortlist. Reopen Top 10 for fresh evidence.";keyboard=rankingKeyboard();}
-          else{htmlReply=rankDetailReport(e);keyboard=rankingDetailKeyboard(e);}
+          else{htmlReply=rankDetailReport(e,reportLang);keyboard=rankingDetailKeyboard(e,reportLang);}
         }
         else if(["/best","/sol","/bnb","/eth","/gems","/momentum","/health"].includes(cmd)){
           const rank=this.top10(),view=({"/sol":"solana","/bnb":"bsc","/eth":"ethereum"})[cmd]??"all";
@@ -1058,10 +1086,18 @@ export class Radar {
         else if(cmd==="/evm"&&["b","e"].includes(args[0])&&/^0x[0-9a-fA-F]{40}$/.test(args[1]??"")){const chain=args[0]==="b"?"bsc":"ethereum",row=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,args[1].toLowerCase())][0];if(row){const e=evmDisplay(this.withPublicSocial(JSON.parse(row.payload)));reply=evmBrief(e);keyboard=evmKeyboard(e);}else reply="No stored pool for this chain and contract.";}
         else if(cmd==="/testalert"){reply="🔔 GemRadar AI\n"+t("testOnly");localized=true;}
         else if(cmd==="/status"){reply="GemRadar AI | "+t("status")+"\n"+t("scanner")+": "+localState(language,status.state)+"\n"+t("lastScan")+": "+ist(status.finished??status.started)+"\n"+t("stored")+": "+count+"\n"+t("sampled")+"\n"+t("mode")+": "+localMode(language,this.settings().alertMode)+"\n"+t("latency")+": "+(this.get("telegram_status")?.lastReplyDelaySeconds??t("unknown"))+" s";localized=true;}
-        else if(cmd==="/scan"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
-          const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
-          const chosen=(cmd==="/migration"?rows.filter(e=>e.kind==="migration").slice(0,5):selectCommand(rows,cmd)).map(e=>this.enrichDisplay(e));keyboard=listKeyboard(chosen);
-          htmlReply=tokenListReport(t(cmd==="/gems"?"gems":cmd==="/trending"?"highMomentum":cmd==="/migration"?"migration":"scan"),chosen,{lastScan:status.finished??status.started,empty:t(cmd==="/gems"?"noGems":"empty"),note:t("sampled")});
+        else if(cmd==="/scan"||cmd==="/new"||cmd==="/gems"||cmd==="/trending"||cmd==="/migration"){
+          if(cmd==="/new"){
+            const solRows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 15")].map(r=>this.enrichDisplay(JSON.parse(r.payload)));
+            const evmRows=[...this.sql.exec("SELECT payload FROM evm_pools ORDER BY observed DESC LIMIT 15")].map(r=>evmDisplay(this.withPublicSocial(JSON.parse(r.payload))));
+            const chosen=[...solRows,...evmRows].sort((a,b)=>Date.parse(b.observedAt??b.poolCreatedAt??"")-Date.parse(a.observedAt??a.poolCreatedAt??"")).slice(0,6);
+            htmlReply=tokenListReport(t("scan"),chosen,{network:"all",lastScan:status.finished??status.started,empty:t("empty"),note:t("sampled")});
+            keyboard={inline_keyboard:[...chosen.filter(e=>isContractAddr(e.mint)).slice(0,5).map(e=>[{text:"View "+String(e.name||e.symbol||e.mint.slice(0,10)).slice(0,35),callback_data:isEvmAddr(e.mint)?("/evm "+(e.network==="bsc"?"b":"e")+" "+e.mint):("/detail "+e.mint)}]),[{text:"📱 Mini App",web_app:{url:"https://gemradar-ai.vercel.app/?view=live"}},{text:"Website",url:"https://gemradar-ai.vercel.app"}],[{text:"Home",callback_data:"/start"}]]};
+          }else{
+            const rows=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 30")].map(r=>JSON.parse(r.payload));
+            const chosen=(cmd==="/migration"?rows.filter(e=>e.kind==="migration").slice(0,5):selectCommand(rows,cmd)).map(e=>this.enrichDisplay(e));keyboard=listKeyboard(chosen);
+            htmlReply=tokenListReport(t(cmd==="/gems"?"gems":cmd==="/trending"?"highMomentum":cmd==="/migration"?"migration":"scan"),chosen,{lastScan:status.finished??status.started,empty:t(cmd==="/gems"?"noGems":"empty"),note:t("sampled")});
+          }
         }else if(cmd==="/alerts"){
           const rows=[...this.sql.exec("SELECT mint,kind,state FROM alerts ORDER BY at DESC LIMIT 5")];
           reply=t("alerts")+":\n"+(rows.length?rows.map(e=>e.mint+" | "+e.kind+" | "+e.state).join("\n"):t("empty"));localized=true;
@@ -1070,8 +1106,23 @@ export class Radar {
           reply="Utility watch | Claimed social links only; no independently verified product/team.\n"+(rows.length?rows.map(e=>(e.name||e.mint)+" | "+e.mint+"\n"+e.socialEvidence.x+"\n"+e.socialEvidence.telegram+"\n"+e.socialEvidence.website).join("\n"):"No matching social claims in stored observations.");
         }else if(cmd==="/check"||cmd==="/whales"){
           const mint=args[0];
-          if(!isMint(mint)){this.put("bot_input",{cmd,at:Date.now()});reply="Paste a Solana token contract address. I will show "+(cmd==="/whales"?"largest token accounts":"security evidence")+"."; }
-          else{
+          if(!isContractAddr(mint)){this.put("bot_input",{cmd,at:Date.now()});reply="Paste a Solana or EVM (Ethereum/BSC) token contract address. I will show "+(cmd==="/whales"?"largest token accounts":"security evidence")+"."; }
+          else if(isEvmAddr(mint)){
+            const normMint=mint.trim().toLowerCase();
+            const storedRow=[...this.sql.exec("SELECT network,payload FROM evm_pools WHERE mint=? ORDER BY observed DESC LIMIT 1",normMint)][0];
+            const chain=storedRow?.network??(["bsc","ethereum"].includes(args[1])?args[1]:"ethereum");
+            let e=storedRow?evmDisplay(this.withPublicSocial(JSON.parse(storedRow.payload))):{network:chain,mint:normMint,market:{},sellability:{state:"unknown"},links:evmLinks(chain,normMint)};
+            if(cmd==="/check"&&!this.env?.PREVIEW_MODE){
+              try{
+                const gp=await this.auditGoPlus(chain,normMint);
+                if(gp){e={...e,sellability:retainAdverseSell(e.sellability,gp.sellability),evmContractAudit:gp.evmContractAudit??e.evmContractAudit,thirdPartyRisk:gp.thirdPartyRisk??e.thirdPartyRisk};}
+              }catch{}
+              if((!e.name||!e.symbol)&&this.env?.ALCHEMY_API_KEY){
+                try{const md=await this.runAdapter("alchemy-"+chain,(chain==="bsc"?"bnb-mainnet.g.alchemy.com":"eth-mainnet.g.alchemy.com"),({now:aNow,prior})=>alchemyTokenMetadata(chain,this.env,normMint,{now:aNow,prior}));if(md.ok&&md.data)e={...e,name:e.name??md.data.name,symbol:e.symbol??md.data.symbol};}catch{}
+              }
+            }
+            reply=evmBrief(e);keyboard=evmKeyboard(e);
+          }else{
             const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];
             const e=row?JSON.parse(row.payload):{mint,observedAt:"not in sampled feed"};
             try{const [account,largest,supply]=await Promise.all([this.read("getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTokenLargestAccounts",[mint]),this.read("getTokenSupply",[mint])]);e.authorities=mintEvidence(account);e.top10TokenAccountsPct=accountConcentration(largest,supply);e.largestAccounts=largest?.value?.slice(0,5); }catch{e.liveCheckError=true;}

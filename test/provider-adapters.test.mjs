@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   heliusRpc,
@@ -11,6 +12,7 @@ import {
   signBitgetRequest,
   bitgetBatchBaseInfo,
   bitgetTokenSecurity,
+  normalizeBitgetMarketItem,
   goplusSignature,
   goplusAccessToken,
   normalizeGoPlusSecurity,
@@ -22,6 +24,8 @@ import { selectEventProvider, scanFinalizedPairs } from "../src/evm-events.mjs";
 import { Radar } from "../src/worker.mjs";
 import worker from "../src/worker.mjs";
 import { page } from "../src/dashboard.mjs";
+import { rankDetailReport } from "../src/professional-report.mjs";
+import { rankingDetailKeyboard } from "../src/ranking.mjs";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
 const SECRET_ENV = {
@@ -131,30 +135,42 @@ test("Alchemy multi-chain RPC & Token API validate chain IDs and never leak endp
   assert.equal(md.data.decimals, 6);
 });
 
-test("Bitget Web3 signs sorted canonical JSON with HMAC-SHA256 Base64 and normalizes market & security", async () => {
+test("Bitget Web3 matches official @bitget-wallet/api canonical string body signing and normalizes market & batchGetFullInfo security", async () => {
+  const payload = { list: [{ chain: "sol", contract: "Mint1" }] };
   const s1 = await signBitgetRequest({
     apiKey: "k1",
     apiSecret: "s1",
     apiPath: "/bgw-pro/market/v3/coin/batchGetBaseInfo",
-    body: { list: [{ chain: "sol", contract: "Mint1" }] },
+    body: payload,
     timestamp: 1700000000000,
   });
-  const s2 = await signBitgetRequest({
+  const officialBodyStr = JSON.stringify(payload);
+  const officialCanonical = JSON.stringify({
+    apiPath: "/bgw-pro/market/v3/coin/batchGetBaseInfo",
+    body: officialBodyStr,
+    "x-api-key": "k1",
+    "x-api-timestamp": "1700000000000",
+  });
+  const expectedSig = crypto.createHmac("sha256", "s1").update(officialCanonical).digest("base64");
+  assert.equal(s1.bodyStr, officialBodyStr);
+  assert.equal(s1.canonical, officialCanonical);
+  assert.equal(s1.headers["x-api-signature"], expectedSig);
+  assert.equal(typeof JSON.parse(s1.canonical).body, "string");
+
+  const emptySig = await signBitgetRequest({
     apiKey: "k1",
     apiSecret: "s1",
-    apiPath: "/bgw-pro/market/v3/coin/batchGetBaseInfo",
-    body: { list: [{ chain: "sol", contract: "Mint1" }] },
+    apiPath: "/bgw-pro/market/v3/coin/getBaseInfo",
     timestamp: 1700000000000,
   });
-  assert.equal(s1.headers["x-api-signature"], s2.headers["x-api-signature"]);
-  assert.ok(s1.canonical.indexOf("apiPath") < s1.canonical.indexOf("body"));
-  assert.ok(s1.canonical.indexOf("x-api-key") < s1.canonical.indexOf("x-api-timestamp"));
+  assert.equal(JSON.parse(emptySig.canonical).body, "");
 
   const batch = await bitgetBatchBaseInfo("bsc", ["0x" + "1".repeat(40), "0x" + "2".repeat(40)], SECRET_ENV, {
     now,
     fetcher: async (url, init) => {
       assert.ok(url.endsWith("/bgw-pro/market/v3/coin/batchGetBaseInfo"));
       assert.ok(init.headers["x-api-signature"]);
+      assert.equal(typeof init.body, "string");
       return new Response(
         JSON.stringify({
           status: 0,
@@ -172,13 +188,78 @@ test("Bitget Web3 signs sorted canonical JSON with HMAC-SHA256 Base64 and normal
   assert.equal(batch.items[0].liveMarket.liquidityUsd, 45000);
   assert.equal(batch.items[0].liveMarket.source, "Bitget Web3 authenticated market feed");
 
+  const fullItem = normalizeBitgetMarketItem(
+    {
+      contract: "MintFull",
+      name: "FullInfo",
+      symbol: "FULL",
+      holders: 450,
+      top10_holder_percent: 12.5,
+      twitter: "https://x.com/fullinfo",
+      market: {
+        price: 0.04,
+        liquidity: 65000,
+        market_cap: 40000,
+        fdv: 80000,
+        volume_usd_5m: 3200,
+        change_5m: 18.2,
+        pairs: [{ pair_address: "pair_full_1" }],
+      },
+    },
+    "solana",
+    now
+  );
+  assert.equal(fullItem.liveMarket.marketCap, 40000);
+  assert.equal(fullItem.liveMarket.fdv, 80000);
+  assert.equal(fullItem.liveMarket.volume5m, 3200);
+  assert.equal(fullItem.liveMarket.change5m, 18.2);
+  assert.equal(fullItem.liveMarket.pairAddress, "pair_full_1");
+  assert.equal(fullItem.top10HolderPct, 12.5);
+
   const sec = await bitgetTokenSecurity("solana", "A".repeat(44), SECRET_ENV, {
     now,
-    fetcher: async () => new Response(JSON.stringify({ status: 0, data: { isHoneypot: true, sellTax: 99, highRisk: true } }), { status: 200 }),
+    fetcher: async (url) => {
+      assert.ok(url.endsWith("/bgw-pro/market/v3/coin/batchGetFullInfo"));
+      return new Response(
+        JSON.stringify({
+          status: 0,
+          data: {
+            list: [
+              {
+                contract: "A".repeat(44),
+                holders: 110,
+                top10_holder_percent: 14,
+                security: { isHoneypot: false, sellTax: 2, buyTax: 1, highRisk: false, riskCount: 0, warnCount: 1, lpLock: true },
+              },
+            ],
+          },
+        }),
+        { status: 200 }
+      );
+    },
   });
   assert.equal(sec.ok, true);
-  assert.equal(sec.risk.isHoneypot, true);
-  assert.equal(sec.risk.highRisk, true);
+  assert.equal(sec.risk.isHoneypot, false);
+  assert.equal(sec.risk.highRisk, false);
+  assert.equal(sec.risk.lpLock, true);
+  assert.equal(sec.risk.top10HolderPct, 14);
+});
+
+test("Bitget HTTP 403 triggers cooldown isolation without breaking Radar or failover", async () => {
+  const { radar } = makeRadar();
+  const res = await radar.runAdapter("bitget-web3", "bopenapi.bgwapi.io", ({ now: tNow, prior }) =>
+    bitgetBatchBaseInfo("solana", ["So11111111111111111111111111111111111111112"], SECRET_ENV, {
+      now: tNow,
+      prior,
+      fetcher: async () => new Response(JSON.stringify({ status: 403, msg: "Forbidden" }), { status: 403 }),
+    })
+  );
+  assert.equal(res.ok, false);
+  assert.equal(res.http, 403);
+  assert.ok(res.retryAt > Date.now());
+  assert.equal(radar.get("provider_health_bitget-web3").state, "degraded");
+  const cooled = await radar.runAdapter("bitget-web3", "bopenapi.bgwapi.io", async () => assert.fail("should be in cooldown"));
+  assert.equal(cooled.state, "cooldown");
 });
 
 test("GoPlus OAuth2 SHA-1 token caches properly and normalizes EVM + Solana security checks", async () => {
@@ -477,4 +558,145 @@ test("buildProviderMatrix & V8 dashboard expose adaptive themes, Mini App SDK, a
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.doesNotThrow(() => new Function(script));
   assert.ok(typeof worker.fetch === "function");
+});
+
+test("Radar sends rich HTML private owner alert on newly ELITE_ELIGIBLE candidate without duplicates and handles /language /new /check EVM", async () => {
+  const origFetch = globalThis.fetch;
+  const { radar } = makeRadar();
+  const liveNow = Date.now();
+  const freshIso = new Date(liveNow - 30000).toISOString();
+  const evmAddr = "0x" + "e".repeat(40);
+  const sentMessages = [];
+  let updateId = 1;
+
+  try {
+    // Seed an eligible watchlist candidate with 2 comparable market samples for growth >= 30 & WATCHLIST_ELIGIBLE transition
+    const solMint = "D".repeat(44);
+    const earlierIso = new Date(liveNow - 120000).toISOString();
+    radar.ingestCompetitive(
+      [
+        {
+          network: "solana",
+          mint: solMint,
+          name: "AlphaGem",
+          symbol: "AGEM",
+          observedAt: earlierIso,
+          checkedAt: earlierIso,
+          chainBlockTime: earlierIso,
+          poolCreatedAt: earlierIso,
+          transactionConfirmed: true,
+          authorities: { mintRevoked: true, freezeRevoked: true },
+          holders: { complete: true, top10OwnerPct: 11 },
+          creatorHoldingPct: 1.5,
+          assessment: { flags: [] },
+          sellability: { state: "route-quoted", checkedAt: earlierIso, priceImpactPct: 1.2 },
+          jupiterAudit: { checkedAt: earlierIso, organicScore: 84, suspicious: false },
+          market: {
+            pairAddress: "P".repeat(44),
+            priceUsd: 0.012,
+            marketCap: 20000,
+            fdv: 40000,
+            liquidityUsd: 8000,
+            change5m: 5.0,
+            checkedAt: earlierIso,
+            source: "DEX Screener",
+          },
+          socialEvidence: { website: "https://alphagem.example", x: "https://x.com/alphagem", telegram: "https://t.me/alphagem" },
+        },
+      ],
+      liveNow - 100000
+    );
+    radar.ingestCompetitive(
+      [
+        {
+          network: "solana",
+          mint: solMint,
+          name: "AlphaGem",
+          symbol: "AGEM",
+          observedAt: freshIso,
+          checkedAt: freshIso,
+          chainBlockTime: earlierIso,
+          poolCreatedAt: earlierIso,
+          transactionConfirmed: true,
+          authorities: { mintRevoked: true, freezeRevoked: true },
+          holders: { complete: true, top10OwnerPct: 11 },
+          creatorHoldingPct: 1.5,
+          assessment: { flags: [] },
+          sellability: { state: "route-quoted", checkedAt: freshIso, priceImpactPct: 1.2 },
+          jupiterAudit: { checkedAt: freshIso, organicScore: 84, suspicious: false },
+          market: {
+            pairAddress: "P".repeat(44),
+            priceUsd: 0.015,
+            marketCap: 25000,
+            fdv: 50000,
+            liquidityUsd: 14000,
+            change5m: 22.5,
+            checkedAt: freshIso,
+            source: "DEX Screener",
+          },
+          socialEvidence: { website: "https://alphagem.example", x: "https://x.com/alphagem", telegram: "https://t.me/alphagem" },
+        },
+      ],
+      liveNow
+    );
+    radar.put("settings", { paused: false, alerts: true, alertMode: "qualified-research", policyRevision: 2 });
+
+    const rank = radar.top10();
+    const candidateRow = rank.allCandidates.find((x) => x.mint === solMint);
+    assert.ok(candidateRow);
+    const reportHtml = rankDetailReport(candidateRow);
+    assert.ok(reportHtml.includes("Market cap"));
+    assert.ok(reportHtml.includes("FDV/Implied"));
+    assert.ok(reportHtml.includes("+22.50%"));
+    assert.ok(reportHtml.includes("https://alphagem.example"));
+    const reportHi = rankDetailReport(candidateRow, "hi");
+    assert.ok(reportHi.includes("टोकन रिसर्च रिपोर्ट"));
+    assert.ok(reportHi.includes("30 / 30 / 40"));
+    const kb = rankingDetailKeyboard(candidateRow);
+    for (const btn of kb.inline_keyboard.flat()) {
+      if (btn.callback_data) assert.ok(new TextEncoder().encode(btn.callback_data).length <= 64);
+    }
+
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes("/sendMessage")) {
+        const body = JSON.parse(init.body);
+        sentMessages.push(body);
+        return new Response(JSON.stringify({ ok: true, result: { message_id: sentMessages.length, chat: { id: 987654321, type: "private" } } }), { status: 200 });
+      }
+      if (u.includes("/getUpdates")) {
+        const updates = [
+          { update_id: updateId++, message: { chat: { id: 987654321, type: "private" }, from: { id: 987654321 }, date: Math.floor(Date.now() / 1000), text: "/language hi" } },
+          { update_id: updateId++, message: { chat: { id: 987654321, type: "private" }, from: { id: 987654321 }, date: Math.floor(Date.now() / 1000), text: "/new" } },
+          { update_id: updateId++, message: { chat: { id: 987654321, type: "private" }, from: { id: 987654321 }, date: Math.floor(Date.now() / 1000), text: `/check ${evmAddr} ethereum` } },
+        ];
+        return new Response(JSON.stringify({ ok: true, result: updates }), { status: 200 });
+      }
+      if (u.includes("api.gopluslabs.io/api/v1/token")) {
+        return new Response(JSON.stringify({ code: 1, result: { access_token: "gp_tok", expires_in: 3600 } }), { status: 200 });
+      }
+      if (u.includes("api.gopluslabs.io/api/v1/token_security/1")) {
+        return new Response(JSON.stringify({ code: 1, result: { [evmAddr]: { is_honeypot: "0", cannot_sell_all: "0", is_open_source: "1", is_mintable: "0", owner_change_balance: "0", sell_tax: "0.01", holder_count: "80" } } }), { status: 200 });
+      }
+      if (u.includes("eth-mainnet.g.alchemy.com")) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { name: "EvmGem", symbol: "EGEM", decimals: 18 } }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+
+    // Trigger updateTop10() directly to verify automatic WATCHLIST_ELIGIBLE + momentum-surge alert emission & idempotency
+    radar.refreshCompetitive = async () => {};
+    await radar.updateTop10();
+    const afterUpdateCount = sentMessages.length;
+    assert.ok(sentMessages.some((m) => m.parse_mode === "HTML" && m.text.includes("AlphaGem") && m.reply_markup?.inline_keyboard?.length > 0));
+    await radar.updateTop10();
+    assert.equal(sentMessages.length, afterUpdateCount, "Idempotent alert keys prevent duplicate alerts on repeat cycles");
+
+    await radar.pollCommands();
+    assert.equal(radar.get("bot_language"), "hi");
+    assert.ok(sentMessages.some((m) => m.text.includes("हिन्दी") || m.text.includes("भाषा")));
+    assert.ok(sentMessages.some((m) => m.text.includes("EvmGem") && m.text.includes(evmAddr)));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
