@@ -51,3 +51,22 @@ test("Radar watchdog never runs an overlapping scan and identical state writes a
  await radar.tick();assert.equal(sets,1);release();await running;
  assert.equal(commands,1);assert.equal(scans,1);assert.equal(rankings,1);assert.equal(sets,2);
 });
+test("idle checkpoint releases only confirmed unused capacity, charges reconciliation and preserves across restart",()=>{
+ const f=fixture(),a=new InfraBudget(f.sql,{clock:f.clock});
+ a.exec("INSERT INTO samples VALUES(?,?)",1,1);const before=a.status();
+ assert.ok(a.checkpoint());const after=a.status();
+ assert.equal(after.reservedUnits,after.spentUnits);assert.equal(after.spentUnits,before.spentUnits+INFRA_POLICY.rowCost);
+ assert.ok(after.reservedUnits<before.reservedUnits);assert.equal(new InfraBudget(f.sql,{clock:f.clock}).status().spentUnits,after.spentUnits);
+});
+test("paced commands can use maintenance headroom but remain separately bounded",()=>{
+ const f=fixture(),a=new InfraBudget(f.sql,{clock:f.clock});a.commandBudget=8;
+ a.exec("INSERT INTO samples VALUES(?,?)",1,1);assert.throws(()=>a.exec("INSERT INTO samples VALUES(?,?)",2,1),BudgetExhausted);
+ a.commandBudget=null;assert.equal(f.sql.exec("SELECT COUNT(*) AS n FROM samples")[0].n,1);
+});
+test("malformed or future ledger never grants a fresh lease",()=>{
+ for(const day of ["bad","2026-12-18","2026-02-31"]){
+  const f=fixture();
+  f.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day,reserved:256}));
+  assert.throws(()=>new InfraBudget(f.sql,{clock:f.clock}).status(),/invalid/);
+ }
+});

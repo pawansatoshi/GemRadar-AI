@@ -1,0 +1,141 @@
+// A bounded maintenance pass on the existing Radar alarm. No second scanner.
+// It never promotes a token, refreshes an audit or changes a risk threshold.
+import {reserveMark} from "./venue-coverage.mjs";
+import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
+import {mergeCandidate,refreshFromPairs,validCandidate} from "./competitive-alpha.mjs";
+import {marketSample} from "./early-alpha.mjs";
+import {poolObservations} from "./multichain.mjs";
+import {policy} from "./core.mjs";
+import {key} from "./ranking.mjs";
+const iso=t=>new Date(t).toISOString();
+const chains=["solana","bsc","ethereum"];
+const time=e=>Date.parse(e?.liveMarket?.checkedAt??e?.curveValue?.checkedAt??"");
+const fresh=(t,now)=>t<=now&&now-t<180000;
+export function applyMark(token,mark,now){
+ if(!mark||key(token)!==key(mark)||!fresh(time(mark),now))return token;
+ if(mark.curveValue&&(!token.transactionConfirmed||mark.curveAddress!==token.curveAddress||token.onChainCurve?.complete===true))return token;
+ if(mark.liveMarket){
+  const prior=[token.liveMarket,token.market].find(m=>m?.pairAddress&&!/aggregate/i.test(m.source));
+  if(prior&&prior.pairAddress!==mark.liveMarket.pairAddress)return token;
+ }
+ // No discovery timestamp or positive security facts may come from a market mark.
+ const next=mergeCandidate(token,{...mark,firstObserved:token.firstObserved??token.observedAt},now);
+ next.lastSeen=token.lastSeen;
+ return next;
+}
+export function coverageSummary(rows,now){
+ return Object.fromEntries(chains.map(chain=>{
+  const group=rows.filter(e=>e.network===chain);
+  const marks=group.map(e=>marketSample(e,now)).filter(m=>m?.venue&&m.source&&!/aggregate/i.test(m.source)&&fresh(Date.parse(m.at),now));
+  const latest=marks.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
+  return [chain,{tracked:group.length,fresh:marks.length,provisional:marks.filter(m=>/provisional/i.test(m.source)).length,
+   latestAt:latest?.at??null,source:latest?.source??null}];
+ }));
+}
+function marketMark(e,m){
+ const {socialClaims,...market}=m;
+ return {network:e.network,mint:e.mint,liveMarket:market};
+}
+async function evm(radar,chain,now,records){
+ const sources=radar.eventSources(chain),provider=selectEventProvider(chain,sources,now);
+ if(!provider)return {state:"cooldown",retryAt:Math.min(...Object.values(sources).map(s=>s.retryAt??Infinity))};
+ const cursor=radar.get("evm_event_cursor_"+chain);
+ const candidate=records.find(e=>e.poolEvent?.pairAddress===e.market?.pairAddress&&e.poolEvent?.pairAddress);
+ const result=await scanFinalizedPairs(chain,cursor,{provider,observe:read=>reserveMark(chain,read,candidate)});
+ const {rows=[],mark,...info}=result;
+ sources[provider]={lastAttempt:now,retryAt:info.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};
+ radar.put("evm_event_sources_"+chain,sources);
+ // Advance a finalized cursor only after the selected event has been durably retained.
+ const event=rows.at(-1);
+ if(event)radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,event.mint,event.observedAt,JSON.stringify(event));
+ if(result.ok)radar.put("evm_event_cursor_"+chain,result.cursor);
+ const status={...info,provider,sources,received:rows.length,sampled:event?1:0,partial:info.partial||rows.length>1,state:result.ok?"ok":"degraded",at:iso(Date.now())};
+ radar.put("evm_event_status_"+chain,status);
+ return {state:status.state,reason:status.reason,at:status.at,received:rows.length,retryAt:info.retryAt,mark,event,candidate};
+}
+async function dex(radar,chain,batch){
+ if(!batch.length)return {state:"empty",marks:[]};
+ const r=await radar.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+batch.map(e=>e.mint).join(","),Array.isArray);
+ const t=Date.parse(r.at);
+ const marks=[];
+ if(r.ok&&fresh(t,Date.now()))for(const e of batch){
+  const m=refreshFromPairs(e,r.data,t)?.liveMarket;
+  if(m&&validCandidate({network:chain,mint:m.pairAddress}))marks.push(marketMark(e,m));
+ }
+ return {chain,state:r.state,reason:r.reason,retryAt:r.retryAt,requested:batch.length,marks};
+}
+async function gecko(radar,chain){
+ const network=chain==="bsc"?"bsc":"eth";
+ const r=await radar.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));
+ const rows=r.ok&&fresh(Date.parse(r.at),Date.now())?poolObservations(r.data,chain,Date.parse(r.at)):[];
+ return {chain,state:r.state,reason:r.reason,retryAt:r.retryAt,rows};
+}
+async function guarded(run){
+ try{return await run();}catch{return {state:"degraded",reason:"Maintenance source unavailable"};}
+}
+export async function maintain(radar,release,now=Date.now()){
+ const previous=radar.get("coverage_v71")??{};
+ if(now-(previous.started??0)<120000||radar.settings().paused)return;
+ const sequence=(previous.sequence??0)+1;
+ const id=policy+"/maintenance/"+sequence;
+ const plan={sequence,started:now,id,policy,state:"started",release};
+ // Retain prior marks if interrupted. A restarted cycle advances the rotation.
+ radar.put("coverage_v71",{...previous,...plan});
+ const raw=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
+ const byKey=new Map(raw.map(r=>[r.k,JSON.parse(r.payload)]));
+ const saved=previous.marks??{},attempts=previous.attempts??{};
+ const ranked=radar.protectedCandidates();
+ const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
+ const records=[...byKey.values()].filter(validCandidate).sort(order);
+ const turn=chains[(sequence-1)%3],network=sequence%2?"bsc":"ethereum";
+ const batch=records.filter(e=>e.network===turn&&!fresh(time(saved[key(e)]),now)).slice(0,30);
+ const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
+
+ const [sol,bsc,ethereum,pairs,pools]=await Promise.all([
+  guarded(()=>radar.maintenanceSol(curves,now)),
+  ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c)))),
+  guarded(()=>dex(radar,turn,batch)),guarded(()=>gecko(radar,network))
+ ]);
+ const marks={},tried={};
+ for(const [k] of byKey){
+  if(saved[k]&&now-time(saved[k])<86400000)marks[k]=saved[k];
+  if(attempts[k])tried[k]=attempts[k];
+ }
+ if(pairs.state==="ok")for(const e of batch)tried[key(e)]=now;
+ if(["observed","no comparable quote"].includes(sol.curveState))for(const e of curves)tried[key(e)]=now;
+ const remember=m=>{
+  const k=key(m);
+  if(!marks[k]||time(m)>time(marks[k]))marks[k]=m;
+ };
+ for(const m of [...(pairs.marks??[]),...(sol.marks??[])])remember(m);
+ const additions=[];
+ for(const [c,source] of [["bsc",bsc],["ethereum",ethereum]]){
+  const found=pools.chain===c?pools.rows?.find(e=>e.market?.priceUsd>0):null;
+  if(source.candidate)tried[key(source.candidate)]=now;
+  const pick=found??source.mark??source.event;
+  if(pick)additions.push(pick);
+  if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
+  if(source.mark)remember(marketMark(source.mark,source.mark.market));
+  const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
+  radar.put("evm_status_"+c,{at:latest?iso(time(latest)):iso(Date.now()),state:latest?"ok":"degraded",
+   received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
+ }
+ if(sol.event)additions.push({...sol.event,network:"solana"});
+ // Keep writes bounded even if a provider returns hundreds of launches.
+ radar.ingestCompetitive(additions,Date.now());
+ radar.trimCompetitive(Date.now(),true);
+ // Durable price-only cache. A full risk job remains due even after a quote.
+ const detail=x=>({state:x.state,reason:x.reason??null,retryAt:x.retryAt??null,received:x.received??null});
+ const at=iso(Date.now());
+ const checkpoint={...plan,at,state:"completed",attempts:tried,marks,
+  sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
+   dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
+ radar.put("coverage_v71",checkpoint);
+ const rank=radar.top10();
+ const summary={id,policy,at,reason:rank.qualified?"STRICT_PASS":"ABSTAIN",eligible:rank.qualified,
+  coverage:rank.intelligence.coverage,reasons:rank.intelligence.groups};
+ radar.put("maintenance_decisions",[summary,...(radar.get("maintenance_decisions")??[])].slice(0,24));
+ radar.lastComputedRank=rank;
+ radar.readSnapshot=null;
+ return summary;
+}

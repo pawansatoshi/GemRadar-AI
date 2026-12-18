@@ -1,3 +1,4 @@
+import {assess,summarize,views} from "./core.mjs";
 // Persistent competitive research. All inputs are existing observed records.
 import {assessPick,key} from "./ranking.mjs";
 import {alphaScores,alphaSnapshot,marketSample,retainAdverseSell} from "./early-alpha.mjs";
@@ -54,7 +55,7 @@ export function refreshFromPairs(e,pairs,now=Date.now()){
  if(!validCandidate(e)||!Array.isArray(pairs))return null;
  const c=e.network??"solana",norm=x=>c==="solana"?x:String(x??"").toLowerCase();
  const old=[e.liveMarket,e.market].filter(x=>x?.pairAddress&&!String(x.source??"").includes("aggregate liquidity")).sort((a,b)=>stamp(b.checkedAt)-stamp(a.checkedAt))[0];
- const usable=pairs.filter(p=>p?.chainId===c&&norm(p.baseToken?.address)===norm(e.mint)&&typeof p.pairAddress==="string"&&(!old||norm(p.pairAddress)===norm(old.pairAddress))&&Number(p.priceUsd)>0&&finite(p.liquidity?.usd)&&p.liquidity.usd>=0);
+ const usable=pairs.filter(p=>p?.chainId===c&&norm(p.baseToken?.address)===norm(e.mint)&&typeof p.pairAddress==="string"&&(!old||norm(p.pairAddress)===norm(old.pairAddress))&&p.pairAddress.length>0&&["string","number"].includes(typeof p.priceUsd)&&Number.isFinite(Number(p.priceUsd))&&Number(p.priceUsd)>0&&(!p.volume||Object.values(p.volume).every(x=>finite(x)&&x>=0))&&finite(p.liquidity?.usd)&&p.liquidity.usd>=0);
  const p=usable.sort((a,b)=>b.liquidity.usd-a.liquidity.usd)[0];if(!p)return null;
  const n=x=>finite(x)?x:null;
  return {...e,liveMarket:{pairAddress:p.pairAddress,source:old&&["DEX Screener","DEX Screener batched market observation"].includes(old.source)?old.source:"DEX Screener batched market observation",checkedAt:iso(now),priceUsd:Number(p.priceUsd),liquidityUsd:p.liquidity.usd,marketCap:n(p.marketCap),fdv:n(p.fdv),change5m:n(p.priceChange?.m5),socialClaims:{websites:p.info?.websites??[],socials:p.info?.socials??[]}},poolCreatedAt:e.poolCreatedAt??(finite(p.pairCreatedAt)&&p.pairCreatedAt<=now?iso(p.pairCreatedAt):null)};
@@ -68,7 +69,13 @@ export function evictionPlan(rows,protectedKeys,now,cfg=V4_CONFIG){
  const active=rows.filter(x=>x.state!=="ARCHIVED"),eligible=active.filter(x=>!protectedKeys.has(x.k)).sort((a,b)=>stamp(a.lastSeen)-stamp(b.lastSeen)),out=[];
  for(const x of eligible)if(now-stamp(x.lastSeen)>cfg.retentionDays*86400000)out.push({k:x.k,reason:"RETENTION_EXPIRED"});
  const seen=new Set(out.map(x=>x.k));let excess=active.length-out.length-cfg.activeCap;
- for(const x of eligible)if(excess>0&&!seen.has(x.k)){out.push({k:x.k,reason:"ARCHIVED_CAPACITY"});excess--;}
+ // Reserve up to 12 active positions per chain for discovery, never for live ranks.
+ const counts=new Map();
+ for(const r of active)if(!seen.has(r.k))counts.set(r.chain,(counts.get(r.chain)??0)+1);
+ const floor=Math.min(12,Math.floor(cfg.activeCap/3));
+ for(const x of eligible)if(excess>0&&!seen.has(x.k)&&(!x.chain||counts.get(x.chain)>floor)){
+  out.push({k:x.k,reason:"ARCHIVED_CAPACITY"});counts.set(x.chain,counts.get(x.chain)-1);excess--;
+ }
  return out;
 }
 const scoresOf=a=>Object.fromEntries(Object.entries(a?.scores??{}).map(([k,v])=>[k,v.score]));
@@ -83,16 +90,20 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
  const a=alphaScores(e,base,{...prior,market:older??prior?.market},now);
  const s=scoresOf(a),critical=a.critical.length>0,liq=m?.venue?.startsWith("curve:")?500:5000,p=socialProfile(e);
  const watch=!!m&&finite(m.liquidity)&&m.liquidity>=liq&&[p.website,p.x,p.telegram,p.discord,p.github].some(Boolean)&&meet(s,cfg.watch)&&!critical;
- const elite=base.qualified&&meet(s,cfg.elite)&&!critical;
+ const eligible=base.qualified&&meet(s,cfg.elite)&&!critical;
+ const decision=assess({base,market:m,critical:a.critical,eligible,now,token:e});
+ const elite=cfg.strict?decision.state==="eligible":eligible;
+ const priorWindow=e.competitiveSamples?.find(x=>m?.venue&&m.venue===x.venue&&x.source===m.source&&stamp(m.at)-stamp(x.at)>=300000&&stamp(m.at)-stamp(x.at)<=360000&&finite(x.change5m));
+ const acceleration=priorWindow&&finite(m.change5m)?m.change5m-priorWindow.change5m:null;
  const lifecycle=critical?"QUARANTINED":elite?"ELITE_ELIGIBLE":watch?"WATCHLIST_ELIGIBLE":!m&&(prior?.market||marketTime(e))?"REFRESH_PENDING":marketTime(e)?"RESEARCH_PENDING":"DISCOVERED";
- const reason=critical?a.critical.join("; "):!m?"Fresh market observation unavailable; refresh scheduled":elite?"All original strict gates and v4 thresholds passed":watch?"Fresh market, liquidity, social claim and v4 thresholds met":"Below threshold or incomplete evidence";
+ const reason=critical?a.critical.join("; "):cfg.strict&&!elite?decision.next:!m?"Fresh market observation unavailable; refresh scheduled":elite?"All original strict gates and v4 thresholds passed":watch?"Fresh market, liquidity, social claim and v4 thresholds met":"Below threshold or incomplete evidence";
  const thresholdReasons=[...Object.entries(cfg.watch).filter(([k,v])=>s[k]<v).map(([k,v])=>k+" "+s[k]+"/"+v+" watchlist minimum"),...(!m?["Fresh market observation missing"]:[])];
  const lastRank=prior?.ranks?.["live:all"]?.rank??prior?.ranks?.["verified:all"]?.rank??prior?.lastRank??null;
- all.push({...base,alpha:{...a,policy:V4},lifecycle,decisionReason:reason,lastRank,previousRank:lastRank,qualified:elite,liveLead:watch&&!elite,priceUsd:m?.price??null,priceAt:m?.at??null,lastKnownPrice:e.liveMarket?.priceUsd??e.market?.priceUsd??e.curveValue?.priceUsd??null,lastKnownPriceAt:e.liveMarket?.checkedAt??e.market?.checkedAt??e.curveValue?.checkedAt??null,liquidityUsd:m?.liquidity??null,marketCap:m?.valuationKind==="market cap"?m.valuation:null,impliedValue:m?.valuationKind!=="market cap"?m?.valuation??null:null,valuationKind:m?.valuationKind??null,firstObserved:e.firstObserved,lastSeen:e.lastSeen,liveReasons:thresholdReasons,reasons:[...new Set([...base.reasons,...thresholdReasons,...a.critical])],riskState:critical?"Quarantined — adverse evidence":base.riskState,symbol:e.symbol??null,socials:{...base.socials,discord:p.discord,github:p.github},socialObservations:p.observations??{},walletIntelligence:e.walletIntelligence??null,creatorIntelligence:e.creatorIntelligence??null});
+ all.push({...base,decision,acceleration,createdAt:e.network==="solana"?e.chainBlockTime:e.tokenCreatedAt,alpha:{...a,policy:V4},lifecycle,decisionReason:reason,lastRank,previousRank:lastRank,qualified:elite,liveLead:!cfg.strict&&watch&&!elite,priceUsd:m?.price??null,priceAt:m?.at??null,lastKnownPrice:e.liveMarket?.priceUsd??e.market?.priceUsd??e.curveValue?.priceUsd??null,lastKnownPriceAt:e.liveMarket?.checkedAt??e.market?.checkedAt??e.curveValue?.checkedAt??null,liquidityUsd:m?.liquidity??null,marketCap:m?.valuationKind==="market cap"?m.valuation:null,impliedValue:m?.valuationKind!=="market cap"?m?.valuation??null:null,valuationKind:m?.valuationKind??null,firstObserved:e.firstObserved,lastSeen:e.lastSeen,liveReasons:thresholdReasons,reasons:[...new Set([...base.reasons,...thresholdReasons,...a.critical])],riskState:critical?"Quarantined — adverse evidence":base.riskState,symbol:e.symbol??null,socials:{...base.socials,discord:p.discord,github:p.github},socialObservations:p.observations??{},walletIntelligence:e.walletIntelligence??null,creatorIntelligence:e.creatorIntelligence??null});
  }
  const streaks={};
  function rank(input,view){
-   const eligible=input.slice().sort(compare),incumbents=eligible.filter(e=>previous[e.key]?.ranks?.[view]).sort(compare).slice(0,10);
+   const eligible=input.slice().sort((a,b)=>compare(a,b)||a.key.localeCompare(b.key)),incumbents=eligible.filter(e=>previous[e.key]?.ranks?.[view]).sort(compare).slice(0,10);
    const selected=[...incumbents];
    for(const ch of eligible.filter(e=>!incumbents.includes(e))){
      if(selected.length<10){selected.push(ch);continue;}
@@ -108,9 +119,16 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
  }
  const live=all.filter(x=>x.liveLead),elite=all.filter(x=>x.qualified),refresh=all.filter(x=>x.lifecycle==="REFRESH_PENDING"),pending=all.filter(x=>!x.liveLead&&!x.qualified&&x.lifecycle!=="REFRESH_PENDING").sort(compare);
  const result={policy:V4,config:cfg,at:iso(now),evaluated:all.length,liveCount:live.length,qualified:elite.length,live:rank(live,"live:all"),overall:rank(elite,"verified:all"),liveByChain:Object.fromEntries(chains.map(c=>[c,rank(live.filter(x=>x.network===c),"live:"+c)])),chains:Object.fromEntries(chains.map(c=>[c,rank(elite.filter(x=>x.network===c),"verified:"+c)])),refresh:refresh.slice(0,30),refreshByChain:Object.fromEntries(chains.map(c=>[c,refresh.filter(x=>x.network===c).slice(0,30)])),pending:pending.slice(0,30),pendingByChain:Object.fromEntries(chains.map(c=>[c,pending.filter(x=>x.network===c).slice(0,30)])),countsByChain:Object.fromEntries(chains.map(c=>[c,Object.fromEntries(["DISCOVERED","RESEARCH_PENDING","WATCHLIST_ELIGIBLE","ELITE_ELIGIBLE","REFRESH_PENDING","QUARANTINED"].map(s=>[s,all.filter(x=>x.network===c&&x.lifecycle===s).length]))])),diagnostics:{},warning:"Unverified research, not investment picks. No guarantee of returns. Elite retains original 24h gate."};
- const snapshots=Object.fromEntries(all.map(e=>[e.key,{...alphaSnapshot(e),policy:V4,lifecycle:e.lifecycle,reason:e.decisionReason,rankScore:e.alpha.rankScore,lastRank:e.lastRank,ranks:{},streaks:streaks[e.key]??{}}]));
+ const snapshots=Object.fromEntries(all.map(e=>[e.key,{...alphaSnapshot(e),decision:e.decision,policy:V4,lifecycle:e.lifecycle,reason:e.decisionReason,rankScore:e.alpha.rankScore,lastRank:e.lastRank,ranks:{},streaks:streaks[e.key]??{}}]));
  for(const [view,list] of [["live:all",result.live],["verified:all",result.overall],...chains.flatMap(c=>[["live:"+c,result.liveByChain[c]],["verified:"+c,result.chains[c]]])])for(const e of list){snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};snapshots[e.key].lastRank=e.rank;}
  for(const e of all)for(const reason of e.liveReasons)result.diagnostics[reason]=(result.diagnostics[reason]??0)+1;
+ if(cfg.strict){
+  result.intelligence=summarize(all);
+  result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now)]));
+  result.live=result.overall;
+  result.liveByChain=result.chains;
+  result.liveCount=result.qualified;
+ }
  Object.defineProperty(result,"alphaObservations",{value:snapshots,enumerable:false});Object.defineProperty(result,"allCandidates",{value:all,enumerable:false});return result;
 }
 export function decisionEvents(before,after,at){
