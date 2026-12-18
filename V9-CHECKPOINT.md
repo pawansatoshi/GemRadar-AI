@@ -27,19 +27,25 @@ Observed before V9 changes:
 - `.github/workflows/connection-check.yml` — Added live 10-block `eth_getLogs` verification for ETH & BSC + Token API checks.
 - `.github/workflows/telegram-setup.yml` — Added `mode: webhook` (default) + `worker_url` webhook setup.
 
-## 3. Local Verification Evidence
-- Unit & integration suite (`npm test`): **223 / 223 passed, 0 failed, 0 skipped** across 42 test files.
-- Dashboard bundle (`npm run build`): `dist/index.html` built cleanly.
-- External boundary in AI Studio container: no `.git`, `GITHUB_TOKEN`, `CLOUDFLARE_API_TOKEN`, or `VERCEL_TOKEN` are present in the container, so live GitHub push and remote Cloudflare/Vercel/Telegram webhook deployments must be executed via the GitHub connection + GitHub Actions workflows.
+## 3. Live Production Audit (`8f362d31`) & V9.1 GoPlus / Solana Slot Fixes
+- **`Deploy discovery MVP` (`50261853053`)**: Succeeded; Cloudflare Worker & Vercel (`gemradar-ai.vercel.app`) both serve `version: "v9"` (`GemRadar Intelligence V9`).
+- **Live Provider Verification (`50261853112` + `/api/events`)**:
+  - `helius`: `ok` (`24ms`)
+  - `alchemy-ethereum` & `alchemy-bsc`: `ok` (10-block `eth_getLogs` verified)
+  - `bitget-web3`: `ok` (`231ms`)
+  - `goplus`: Failed on `Ethereum: signature verification failure` (`code 4012`) because `goplusTokenSecurity()` previously sent `Authorization: Bearer <token>`, whereas official GoPlus OpenAPI / `@goplus/sdk-node@1.1.2` requires the raw `access_token` (`Authorization: <token>`, without `Bearer `). Fixed in `src/provider-adapters.mjs`, along with `[401, 4011, 4012, 4022]` token refresh handling and release-rollout stale cooldown cleanup in `src/worker.mjs`.
+  - `alchemy-solana`: Marked `degraded` on historical Solana slot-pruning (`-32004: Block not available for slot`). Classified `slotUnavailable` alongside `txVersionUnsupported` in `src/provider-adapters.mjs` and `src/worker.mjs` so valid Solana RPC auth stays green.
+  - `evmScan()`: Removed early exit on GeckoTerminal `429` cooldown so Bitget Web3, GoPlus, and Alchemy Token Metadata still enrich tracked `evm_pools`.
+- **Telegram Mode**: Still `polling` (`webhookActive: false`) until `.github/workflows/telegram-setup.yml` (`mode: webhook`) is dispatched on GitHub.
 
-## 4. Production Deployment Runbook (Run After Pushing to GitHub)
-1. Push V9 branch to `https://github.com/pawansatoshi/GemRadar-AI`, open PR, confirm CI passes (`early-alpha-ci.yml`).
-2. Trigger **Connection check** (`.github/workflows/connection-check.yml`) to verify Helius, Alchemy (ETH/BSC 10-block `eth_getLogs` + Token API + SOL), GoPlus OAuth2, Bitget Web3, and Telegram private delivery with repository secrets.
-3. Trigger or merge to `main` to run **Deploy discovery MVP** (`.github/workflows/deploy-mvp.yml`) for Cloudflare Worker + Durable Object deployment + `scripts/verify-runtime.py`.
-4. Trigger **Telegram setup** (`.github/workflows/telegram-setup.yml`) with `mode = webhook` and `worker_url = https://gemradar-ai.pawansatoshi.workers.dev`.
-5. Confirm live `GET https://gemradar-ai.pawansatoshi.workers.dev/health` reports:
+## 4. Production Deployment Runbook (Run After Pushing Latest Fix to GitHub)
+1. Push latest V9 changes to `https://github.com/pawansatoshi/GemRadar-AI` (`main` or PR -> merge).
+2. Run **Connection check** (`.github/workflows/connection-check.yml`) to confirm Helius, Alchemy (ETH/BSC 10-block `eth_getLogs` + Token API + SOL), Bitget Web3, **GoPlus (ETH/BSC/SOL)**, and Telegram all report `PASS`.
+3. Confirm **Deploy discovery MVP** (`.github/workflows/deploy-mvp.yml`) completes cleanly.
+4. Dispatch **Telegram setup** (`.github/workflows/telegram-setup.yml`) with `mode = webhook` and `worker_url = https://gemradar-ai.pawansatoshi.workers.dev` to activate `<500ms` webhook replies.
+5. Verify live `GET https://gemradar-ai.pawansatoshi.workers.dev/health` and `/api/events`:
    - `version === "v9"`
+   - `providersMatrix` shows `helius`, `alchemy` (`ethereum`, `bsc`, `solana`), `bitget-web3`, and `goplus` all `authenticated: true`
    - `telegram.mode === "webhook"` and `telegram.webhookActive === true`
-   - `eventDiscovery` clean (no Alchemy HTTP 400 / tx-version degradation)
-   - `providerHealth.goplus` active and `top10.stageTelemetry` populated
    - `hybridIntelligence.skillCount === 12` and `aiGateway.enabled === false`
+

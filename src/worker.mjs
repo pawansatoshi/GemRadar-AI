@@ -285,22 +285,35 @@ export class Radar {
     finally{this.eventRunning=false;}
   }
   async evmScan(){
-    if(this.evmRunning||this.settings().paused||Date.now()-(this.get("evm_attempt")??0)<90000)return;
-    if((this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)>Date.now())return;
-    this.evmRunning=true;this.put("evm_attempt",Date.now());
+    const geckoReady=(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=Date.now();
+    if(this.evmRunning||this.settings().paused)return;
+    if(geckoReady&&Date.now()-(this.get("evm_attempt")??0)<90000)return;
+    if(!geckoReady&&Date.now()-(this.get("evm_enrich_attempt")??0)<90000)return;
+    this.evmRunning=true;this.put(geckoReady?"evm_attempt":"evm_enrich_attempt",Date.now());
     try{
-      const selectedChain=(this.get("evm_discovery_cursor")??"bsc");this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
+      const selectedChain=(this.get("evm_discovery_cursor")??"bsc");
+      if(geckoReady)this.put("evm_discovery_cursor",selectedChain==="bsc"?"ethereum":"bsc");
       for(const chain of [selectedChain]){
       const key="evm_status_"+chain;try{
-        const network=chain==="ethereum"?"eth":"bsc";const r=await this.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));if(!r.ok){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:r.reason});continue;}let rows=poolObservations(r.data,chain,Date.parse(r.at));
+        let rows=[];
+        if(geckoReady){
+          const network=chain==="ethereum"?"eth":"bsc";const r=await this.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));
+          if(r.ok)rows=poolObservations(r.data,chain,Date.parse(r.at));
+          else if(!this.get(key))this.put(key,{state:"degraded",at:new Date().toISOString(),reason:r.reason});
+        }
+        if(!rows.length){
+          rows=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 12",chain)].map(x=>JSON.parse(x.payload));
+        }
         for(const e of rows){const old=[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? AND mint=?",chain,e.mint)][0];if(old){const prev=JSON.parse(old.payload);if(prev.market?.pairAddress===e.market?.pairAddress)e.firstPoolObserved=prev.firstPoolObserved??prev.observedAt;e.sellability=(["blocked","no-route-returned","high-impact"].includes(prev.sellability?.state)||prev.market?.pairAddress===e.market?.pairAddress)?prev.sellability??e.sellability:e.sellability;e.evmContractAudit=prev.evmContractAudit??null;e.thirdPartyRisk=prev.thirdPartyRisk??null;e.holders=prev.holders??null;e.socialEvidence=prev.socialEvidence??null;e.priceHistory=Array.isArray(prev.priceHistory)?prev.priceHistory.slice(-47):[];e.liveMarket=prev.liveMarket??null;}}
-        const selected=rows.filter(e=>e.market.liquidityUsd>0&&riskDue(this.withPublicSocial(e),Date.now(),{protectedCandidate:this.protectedCandidates().has(chain+":"+e.mint),adverse:["blocked","high-impact","no-route-returned"].includes(e.sellability?.state)})).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
+        const selected=rows.filter(e=>(e.market?.liquidityUsd>0||e.liveMarket?.liquidityUsd>0||e.kind==="provider-pool")&&riskDue(this.withPublicSocial(e),Date.now(),{protectedCandidate:this.protectedCandidates().has(chain+":"+e.mint),adverse:["blocked","high-impact","no-route-returned"].includes(e.sellability?.state)})).sort((a,b)=>Date.parse(a.sellability?.checkedAt??"1970-01-01")-Date.parse(b.sellability?.checkedAt??"1970-01-01"))[0];
         if(selected){
-          try{
-            const p=await this.providerJSON("honeypot-"+chain,"https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id+"&pair="+selected.market.pairAddress,x=>!!x&&typeof x==="object");
-            if(p.ok)selected.sellability=retainAdverseSell(selected.sellability,honeypotEvidence(p.data,chain,selected.mint,Date.now(),selected.market.pairAddress));
-            else if(p.state==="unsupported")selected.sellability=retainAdverseSell(selected.sellability,{state:"unknown",notIndexed:true,source:"Honeypot.is (not indexed)",checkedAt:p.at});
-          }catch{}
+          if(selected.market?.pairAddress){
+            try{
+              const p=await this.providerJSON("honeypot-"+chain,"https://api.honeypot.is/v2/IsHoneypot?address="+selected.mint+"&chainID="+CHAINS[chain].id+"&pair="+selected.market.pairAddress,x=>!!x&&typeof x==="object");
+              if(p.ok)selected.sellability=retainAdverseSell(selected.sellability,honeypotEvidence(p.data,chain,selected.mint,Date.now(),selected.market.pairAddress));
+              else if(p.state==="unsupported")selected.sellability=retainAdverseSell(selected.sellability,{state:"unknown",notIndexed:true,source:"Honeypot.is (not indexed)",checkedAt:p.at});
+            }catch{}
+          }
           try{
             const gp=await this.auditGoPlus(chain,selected.mint);
             if(gp){
@@ -330,8 +343,8 @@ export class Radar {
             }catch{}
           }
         }
-        for(const e of rows){if(e.market.priceUsd>0){e.priceHistory=[...(e.priceHistory??[]),{at:e.market.checkedAt,price:e.market.priceUsd,venue:"dex:"+e.market.pairAddress}].slice(-48);}e.priceRange=priceRange(e.priceHistory??[]);this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));}
-        this.put(key,{state:"ok",at:new Date().toISOString(),received:rows.length});
+        for(const e of rows){if((e.market?.priceUsd??0)>0){e.priceHistory=[...(e.priceHistory??[]),{at:e.market.checkedAt,price:e.market.priceUsd,venue:"dex:"+e.market.pairAddress}].slice(-48);}e.priceRange=priceRange(e.priceHistory??[]);this.sql.exec("INSERT OR REPLACE INTO evm_pools VALUES(?,?,?,?)",chain,e.mint,e.observedAt,JSON.stringify(e));}
+        if(geckoReady||rows.some(e=>e.liveMarket?.priceUsd>0))this.put(key,{state:"ok",at:new Date().toISOString(),received:rows.length});
       }catch(e){this.put(key,{state:"degraded",at:new Date().toISOString(),reason:/^HTTP \d{3}$/.test(e?.message??"")?e.message:"Provider unavailable"});}
     }
       // Refresh market/social observations for a bounded Solana batch without changing security freshness.
@@ -646,6 +659,28 @@ export class Radar {
     this.alarmRunning=true;
     let infra;
     try{
+      const recoveryKey=String(BUILD_RELEASE)+":v9.1-goplus-raw";
+      if(this.get("v9_provider_recovery_key")!==recoveryKey){
+        this.put("v9_provider_recovery_key",recoveryKey);
+        this.put("goplus_token",null);
+        this.put("provider_cooldown_api.gopluslabs.io",null);
+        this.put("provider_429_strikes_api.gopluslabs.io",0);
+        for(const gk of ["provider_health_goplus-bsc","provider_health_goplus-ethereum","provider_health_goplus-solana"]){
+          const gh=this.get(gk);
+          if(gh&&/signature verification failure/i.test(gh.reason??""))this.put(gk,null);
+        }
+        const alSol=this.get("provider_health_alchemy-solana");
+        if(alSol&&/Block not available|was skipped|Transaction version/i.test(alSol.reason??"")){
+          this.put("provider_health_alchemy-solana",{...alSol,ok:true,state:"ok",authState:"authenticated",retryAt:null});
+          this.put("alchemy_solana_retry_at",0);
+        }
+        for(const ch of ["bsc","ethereum"]){
+          const src=this.get("evm_event_sources_"+ch);
+          if(src&&src["alchemy://"+ch]?.reason==="HTTP 400"){
+            this.put("evm_event_sources_"+ch,{...src,["alchemy://"+ch]:{lastAttempt:0,retryAt:0,state:"ok",reason:null}});
+          }
+        }
+      }
       infra=this.infra.status();
       this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+45000};
       if(!this.infra.canResearch()){
@@ -743,11 +778,11 @@ export class Radar {
         const upgraded=upgradeTxParams(params);
         if(upgraded)res=await heliusRpc(this.env,method,upgraded,{now:Date.now()});
       }
-      this.put("provider_health_helius-rpc",{ok:res.ok||Boolean(res.txVersionUnsupported),state:res.txVersionUnsupported?"unsupported-tx-version":res.state,authState:res.authState??(res.ok?"authenticated":null),reason:res.reason??null,retryAt:res.retryAt??null,latencyMs:res.latencyMs??null,at:res.at});
+      this.put("provider_health_helius-rpc",{ok:res.ok||Boolean(res.txVersionUnsupported||res.slotUnavailable),state:res.txVersionUnsupported?"unsupported-tx-version":res.slotUnavailable?"slot-unavailable":res.state,authState:res.authState??(res.ok?"authenticated":null),reason:res.reason??null,retryAt:res.retryAt??null,latencyMs:res.latencyMs??null,at:res.at});
       if(res.ok)return res.result;
       if(res.retryAt&&res.retryAt>now)this.put("helius_retry_at",Math.max(this.get("helius_retry_at")??0,res.retryAt));
-      if(res.txVersionUnsupported&&(!standardMethod||!hasAlchemy||alchemyCooling)){
-        const err=Error(res.reason??"Unsupported transaction version");err.txVersionUnsupported=true;throw err;
+      if((res.txVersionUnsupported||res.slotUnavailable)&&(!standardMethod||!hasAlchemy||alchemyCooling)){
+        const err=Error(res.reason??"Unsupported transaction version or pruned slot");err.txVersionUnsupported=Boolean(res.txVersionUnsupported);err.slotUnavailable=Boolean(res.slotUnavailable);throw err;
       }
       if(!standardMethod||!hasAlchemy||alchemyCooling){
         const error=Error(res.http?"RPC HTTP "+res.http:(res.reason??"RPC returned error"));
@@ -761,11 +796,12 @@ export class Radar {
         const upgraded=upgradeTxParams(params);
         if(upgraded)res=await alchemyRpc("solana",this.env,method,upgraded,{now:Date.now()});
       }
-      this.put("provider_health_alchemy-solana",{ok:res.ok||Boolean(res.txVersionUnsupported),state:res.txVersionUnsupported?"unsupported-tx-version":res.state,authState:res.authState??(res.ok?"authenticated":null),reason:res.reason??null,retryAt:res.retryAt??null,latencyMs:res.latencyMs??null,at:res.at});
+      this.put("provider_health_alchemy-solana",{ok:res.ok||Boolean(res.txVersionUnsupported||res.slotUnavailable),state:res.txVersionUnsupported?"unsupported-tx-version":res.slotUnavailable?"slot-unavailable":res.state,authState:res.authState??(res.ok?"authenticated":null),reason:res.reason??null,retryAt:res.retryAt??null,latencyMs:res.latencyMs??null,at:res.at});
       if(res.ok)return res.result;
       if(res.retryAt&&res.retryAt>now)this.put("alchemy_solana_retry_at",Math.max(this.get("alchemy_solana_retry_at")??0,res.retryAt));
       const error=Error(res.http?"RPC HTTP "+res.http:(res.reason??"Alchemy Solana RPC unavailable"));
       if(res.txVersionUnsupported)error.txVersionUnsupported=true;
+      if(res.slotUnavailable)error.slotUnavailable=true;
       if(res.retryAt)error.retryAt=res.retryAt;
       throw error;
     }
@@ -1252,7 +1288,7 @@ export class Radar {
       const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",addr)][0];return row?this.enrichDisplay(JSON.parse(row.payload)):null;
     };
     let reply,htmlReply=null;
-    if(limited&&["/check","/whales","/refresh","/watch","/unwatch","/lang","/language"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
+    if(limited&&["/whales","/refresh"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
     else if(cmd==="/lang"||cmd==="/language"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma / اختر اللغة / Dil seçin / Pilih bahasa";keyboard=languageKeyboard();}localized=true;}
     else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();localized=true;}
     else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=localCalc(language,r);keyboard=helpKeyboard();localized=true;}
@@ -1334,7 +1370,7 @@ export class Radar {
         const storedRow=[...this.sql.exec("SELECT network,payload FROM evm_pools WHERE mint=? ORDER BY observed DESC LIMIT 1",normMint)][0];
         const chain=storedRow?.network??(["bsc","ethereum"].includes(args[1])?args[1]:"ethereum");
         let e=storedRow?evmDisplay(this.withPublicSocial(JSON.parse(storedRow.payload))):{network:chain,mint:normMint,market:{},sellability:{state:"unknown"},links:evmLinks(chain,normMint)};
-        if(cmd==="/check"&&!this.env?.PREVIEW_MODE){
+        if(cmd==="/check"&&!limited&&!this.env?.PREVIEW_MODE){
           try{
             const [gp,md]=await Promise.race([
               Promise.all([
@@ -1352,7 +1388,7 @@ export class Radar {
         const row=[...this.sql.exec("SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",mint)][0];
         const e=row?JSON.parse(row.payload):{mint,observedAt:"not in sampled feed"};
         const freshCheck=e.checkedAt&&Date.now()-Date.parse(e.checkedAt)<60000&&e.authorities;
-        if(!freshCheck||cmd==="/whales"){
+        if(!limited&&(!freshCheck||cmd==="/whales")){
           try{
             const live=await Promise.race([Promise.all([this.read("getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"confirmed"}]),this.read("getTokenLargestAccounts",[mint]),this.read("getTokenSupply",[mint])]),new Promise((_,rej)=>setTimeout(()=>rej(Error("Fast command budget exceeded")),mode==="webhook"?1500:2200))]);
             const [account,largest,supply]=live;

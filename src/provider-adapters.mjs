@@ -34,6 +34,12 @@ export function isTxVersionError(errPayload) {
   return Number(errPayload?.code) === -32015 || /Transaction version\s*\(\d+\)\s*is not supported/i.test(msg);
 }
 
+export function isSlotUnavailableError(errPayload) {
+  const code = Number(errPayload?.code);
+  const msg = String(errPayload?.message ?? "");
+  return [-32004, -32007, -32009].includes(code) || /Block not available for slot|Slot \d+ was skipped/i.test(msg);
+}
+
 export function alchemyEndpoint(chain, apiKey) {
   const host = ALCHEMY_HOSTS[chain];
   if (!host || typeof apiKey !== "string" || !apiKey.trim()) return null;
@@ -99,6 +105,9 @@ export async function heliusRpc(env, method, params = [], { fetcher = (...a) => 
       if (isTxVersionError(payload?.error)) {
         return { ...base, ok: false, state: "unsupported-tx-version", txVersionUnsupported: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
       }
+      if (isSlotUnavailableError(payload?.error)) {
+        return { ...base, ok: false, state: "slot-unavailable", slotUnavailable: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
+      }
       return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
     }
     return { ...base, ok: true, state: "ok", result: payload.result, latencyMs: Date.now() - started };
@@ -135,6 +144,9 @@ export async function alchemyRpc(chain, env, method, params = [], { fetcher = (.
     if (payload?.error || payload?.id !== 1 || !Object.hasOwn(payload, "result")) {
       if (isTxVersionError(payload?.error)) {
         return { ...base, ok: false, state: "unsupported-tx-version", txVersionUnsupported: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
+      }
+      if (isSlotUnavailableError(payload?.error)) {
+        return { ...base, ok: false, state: "slot-unavailable", slotUnavailable: true, authState: "authenticated", reason: redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]), latencyMs: Date.now() - started, result: null };
       }
       return { ...base, ok: false, state: "degraded", reason: payload?.error?.message ? redactProviderMessage(String(payload.error.message).slice(0, 80), [apiKey]) : "RPC returned error", latencyMs: Date.now() - started, result: null };
     }
@@ -524,11 +536,14 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
     : `https://api.gopluslabs.io/api/v1/token_security/${evmId}?contract_addresses=${encodeURIComponent(target)}`;
   const started = Date.now();
   const base = { at: new Date(now).toISOString(), source: "GoPlus Security API", tokenCache: nextCache };
+  // Official @goplus/sdk-node sends raw access_token in Authorization header (never "Bearer <token>").
+  const rawToken = (tok) => String(tok ?? "").replace(/^Bearer\s+/i, "").trim();
+  const isGoPlusAuthCode = (code) => code === 401 || code === 4011 || code === 4012 || code === 4022;
   try {
     let res = await fetcher(url, {
       method: "GET",
       redirect: "manual",
-      headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
+      headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
       signal: AbortSignal.timeout(timeout),
     });
     if ((res.status === 401 || res.status === 403) && auth.state === "cached") {
@@ -540,7 +555,7 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
       res = await fetcher(url, {
         method: "GET",
         redirect: "manual",
-        headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
+        headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
         signal: AbortSignal.timeout(timeout),
       });
     }
@@ -550,7 +565,7 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
       return { ...base, ok: false, state: "degraded", http: res.status, reason: "HTTP " + res.status, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, normalized: null };
     }
     let payload = await boundedJSON(res);
-    if ((payload?.code === 4012 || payload?.code === 401) && auth.state === "cached") {
+    if (isGoPlusAuthCode(payload?.code) && auth.state === "cached") {
       auth = await goplusAccessToken(env, { fetcher, now, cached: null, timeout });
       if (!auth.ok) return { ...auth, normalized: null, tokenCache: null };
       nextCache = { token: auth.token, expiresAt: auth.expiresAt };
@@ -558,7 +573,7 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
       res = await fetcher(url, {
         method: "GET",
         redirect: "manual",
-        headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": USER_AGENT },
+        headers: { Authorization: rawToken(auth.token), Accept: "application/json", "User-Agent": USER_AGENT },
         signal: AbortSignal.timeout(timeout),
       });
       if (!res.ok) {
@@ -568,7 +583,7 @@ export async function goplusTokenSecurity(chain, address, env = {}, { fetcher = 
       }
       payload = await boundedJSON(res);
     }
-    if (payload?.code === 4012 || payload?.code === 401) {
+    if (isGoPlusAuthCode(payload?.code)) {
       return { ...base, tokenCache: null, ok: false, state: "degraded", reason: typeof payload?.message === "string" ? payload.message.slice(0, 80) : "GoPlus bearer token expired", latencyMs: Date.now() - started, normalized: null };
     }
     if (payload?.code !== 1 || !payload?.result) {
@@ -635,7 +650,7 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
   const aggregateChainHealth = (keys = []) => {
     const entries = keys.map((k) => [k, health[k]]).filter(([, h]) => Boolean(h));
     if (!entries.length) return null;
-    const rank = { ok: 4, "unsupported-tx-version": 3, ready: 3, cooldown: 2, degraded: 1 };
+    const rank = { ok: 4, "unsupported-tx-version": 3, "slot-unavailable": 3, ready: 3, cooldown: 2, degraded: 1 };
     entries.sort(([, a], [, b]) => {
       const ra = rank[a?.state] ?? 0;
       const rb = rank[b?.state] ?? 0;
@@ -643,9 +658,12 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
       return (Date.parse(b?.at ?? 0) || 0) - (Date.parse(a?.at ?? 0) || 0);
     });
     const best = entries[0][1];
-    const chainStates = Object.fromEntries(keys.map((k) => [k.split("-").pop(), health[k]?.state ?? null]));
-    const normalizedBest = best?.state === "unsupported-tx-version"
-      ? { ...best, state: "ok", authState: "authenticated", reason: best.reason ?? "Skipped non-legacy v1 tx" }
+    const chainStates = Object.fromEntries(keys.map((k) => {
+      const s = health[k]?.state ?? null;
+      return [k.split("-").pop(), (s === "unsupported-tx-version" || s === "slot-unavailable") ? "ok" : s];
+    }));
+    const normalizedBest = (best?.state === "unsupported-tx-version" || best?.state === "slot-unavailable")
+      ? { ...best, state: "ok", authState: "authenticated", reason: best.reason ?? "Skipped non-legacy or pruned slot" }
       : best;
     return { ...normalizedBest, chainStates };
   };

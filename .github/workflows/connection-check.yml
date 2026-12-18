@@ -114,14 +114,16 @@ jobs:
             console.error("FAIL Bitget Web3:", e?.message || e);
           }
 
-          // 4. GoPlus SHA-1 OAuth2 + EVM & Solana Token Security
+          // 4. GoPlus SHA-1 OAuth2 + EVM (ETH/BSC) & Solana Token Security
           try {
             const gpEth = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", env);
             assert.equal(gpEth.ok, true, "Ethereum: " + (gpEth.reason || gpEth.state));
-            const gpSol = await goplusTokenSecurity("solana", "So11111111111111111111111111111111111111112", env);
+            const gpBsc = await goplusTokenSecurity("bsc", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", env, { tokenCache: gpEth.tokenCache });
+            assert.equal(gpBsc.ok, true, "BSC: " + (gpBsc.reason || gpBsc.state));
+            const gpSol = await goplusTokenSecurity("solana", "So11111111111111111111111111111111111111112", env, { tokenCache: gpBsc.tokenCache ?? gpEth.tokenCache });
             assert.equal(gpSol.ok, true, "Solana: " + (gpSol.reason || gpSol.state));
             results.goplus = "PASS";
-            console.log("PASS GoPlus OAuth2 token + Ethereum/Solana security audit");
+            console.log("PASS GoPlus OAuth2 token + Ethereum/BSC/Solana security audit");
           } catch (e) {
             results.goplus = "FAIL (" + (e?.message || "error") + ")";
             coreFailures.push("GoPlus: " + (e?.message || "failed"));

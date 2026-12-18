@@ -276,7 +276,7 @@ test("GoPlus OAuth2 SHA-1 token caches properly and normalizes EVM + Solana secu
       return new Response(JSON.stringify({ code: 1, result: { access_token: "gp_bearer_1", expires_in: 3600 } }), { status: 200 });
     }
     if (url.includes("/token_security/56")) {
-      assert.equal(init.headers.Authorization, "Bearer gp_bearer_1");
+      assert.equal(init.headers.Authorization, "gp_bearer_1");
       const addr = "0x" + "b".repeat(40);
       return new Response(
         JSON.stringify({

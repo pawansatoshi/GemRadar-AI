@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { Radar } from "../src/worker.mjs";
 import { scanFinalizedPairs, chunkScanRange } from "../src/evm-events.mjs";
-import { buildProviderMatrix, alchemyRpc } from "../src/provider-adapters.mjs";
+import { buildProviderMatrix, alchemyRpc, goplusTokenSecurity } from "../src/provider-adapters.mjs";
 import { applyMark, maintain } from "../src/maintenance.mjs";
 import {
   HYBRID_SKILLS,
@@ -301,3 +301,46 @@ test("Portable backup export, SHA-256 verification, SQLite restore, and admin ro
   const { radar: prevRadar } = makeRadar({ PREVIEW_MODE: true });
   assert.equal((await prevRadar.fetch(new Request("https://internal/admin/export"))).status, 403);
 });
+
+test("GoPlus sends raw Authorization token without Bearer prefix and Solana slotUnavailable preserves authenticated status", async () => {
+  const seenHeaders = [];
+  let tokenFetches = 0;
+  let secCalls = 0;
+  const gpEnv = { GOPLUS_APP_KEY: "gp_key", GOPLUS_APP_SECRET: "gp_secret" };
+  const fetcher = async (url, init) => {
+    if (String(url).endsWith("/api/v1/token")) {
+      tokenFetches++;
+      return new Response(JSON.stringify({ code: 1, result: { access_token: "raw_tok_" + tokenFetches, expires_in: 3600 } }), { status: 200 });
+    }
+    seenHeaders.push(init.headers.Authorization);
+    secCalls++;
+    if (secCalls === 1) {
+      return new Response(JSON.stringify({ code: 4012, message: "signature verification failure" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ code: 1, result: { "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": { is_honeypot: "0", cannot_sell_all: "0", is_open_source: "1", is_mintable: "0", owner_change_balance: "0", sell_tax: "0" } } }), { status: 200 });
+  };
+
+  // Cached token rejected with 4012 -> refreshes once and sends raw access_token (no Bearer)
+  const res = await goplusTokenSecurity("ethereum", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", gpEnv, {
+    fetcher,
+    now: 1700000000000,
+    tokenCache: { token: "Bearer stale_tok", expiresAt: 1700003600000 },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(seenHeaders[0], "stale_tok");
+  assert.equal(seenHeaders[1], "raw_tok_1");
+  assert.ok(seenHeaders.every((h) => !h.startsWith("Bearer ")));
+
+  // Solana pruned/skipped slot (-32004) keeps Alchemy authenticated
+  const solSlot = await alchemyRpc("solana", { ALCHEMY_API_KEY: "test" }, "getBlock", [482951612], {
+    fetcher: async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32004, message: "Block not available for slot 482951612" } }), { status: 200 }),
+  });
+  assert.equal(solSlot.ok, false);
+  assert.equal(solSlot.slotUnavailable, true);
+  assert.equal(solSlot.authState, "authenticated");
+  const matrix = buildProviderMatrix({ ALCHEMY_API_KEY: "test" }, { "alchemy-solana": solSlot });
+  const al = matrix.find((p) => p.id === "alchemy");
+  assert.equal(al.authenticated, true);
+  assert.equal(al.chainStates.solana, "ok");
+});
+
