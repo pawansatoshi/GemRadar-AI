@@ -59,25 +59,31 @@ jobs:
                   print(part+" API HTTP "+str(exc.code),flush=True)
               except Exception as exc:
                   print(part+" "+type(exc).__name__,flush=True)
+          # Honest identifying User-Agent (never spoofs a browser or disables WAF/bot checks).
           # Safe non-secret probe: expects HTTP 401 when ADMIN_API_TOKEN is bound & valid, 503 when missing/unreadable/too short.
+          diag_ua="GemRadar-Diagnostics/1.0 (+https://github.com/pawansatoshi/GemRadar-AI)"
           for label,url,extra in (
               ("worker_admin_session_probe","https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session",{}),
               ("vercel_admin_session_probe","https://gemradar-ai.vercel.app/api/admin/session",{"Origin":"https://gemradar-ai.vercel.app"}),
           ):
-              headers={"Content-Type":"application/json","X-Requested-With":"GemRadar-Admin","Accept":"application/json",**extra}
+              headers={"Content-Type":"application/json","X-Requested-With":"GemRadar-Admin","Accept":"application/json","User-Agent":diag_ua,**extra}
               req=urllib.request.Request(url,data=b'{"token":"__diagnostics_invalid_probe__"}',headers=headers,method="POST")
               try:
                   with urllib.request.urlopen(req,timeout=15) as response:
-                      print(json.dumps({"check":label,"http":response.status}),flush=True)
+                      print(json.dumps({"check":label,"http":response.status,"layer":"app"}),flush=True)
               except urllib.error.HTTPError as exc:
-                  body=exc.read(512).decode("utf-8","replace")
+                  body=exc.read(2048).decode("utf-8","replace")
+                  low=body.lower()
+                  is_1010=("error code: 1010" in low) or ("error 1010" in low)
+                  is_challenge=(exc.headers.get("cf-mitigated")=="challenge") or ("just a moment" in low)
+                  is_edge_block=is_1010 or is_challenge or (exc.code==403 and "cloudflare" in low and "{" not in body[:4])
                   err_msg=""
                   try: err_msg=str(json.loads(body).get("error",""))[:160]
-                  except Exception: err_msg=body[:120]
-                  print(json.dumps({"check":label,"http":exc.code,"error":err_msg}),flush=True)
+                  except Exception: err_msg="cloudflare_error_1010" if is_1010 else ("cloudflare_challenge" if is_challenge else body[:120])
+                  print(json.dumps({"check":label,"http":exc.code,"layer":"edge" if is_edge_block else "app","error_1010":is_1010,"cf_ray":exc.headers.get("cf-ray"),"error":err_msg}),flush=True)
               except Exception as exc:
                   print(json.dumps({"check":label,"exception":type(exc).__name__}),flush=True)
-          request=urllib.request.Request("https://gemradar-ai.pawansatoshi.workers.dev/api/events",headers={"Accept":"application/json"})
+          request=urllib.request.Request("https://gemradar-ai.pawansatoshi.workers.dev/api/events",headers={"Accept":"application/json","User-Agent":diag_ua})
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           try:
@@ -86,8 +92,8 @@ jobs:
               print(json.dumps({"health":"reachable","release":data.get("release"),"status":data.get("status"),"events":len(data.get("events") or []),"telegram":data.get("telegram")}),flush=True)
           except urllib.error.HTTPError as exc:
               body=exc.read(16384).decode("utf-8","replace").lower()
-              markers={"access_login":"cloudflare access" in body or "cloudflareaccess.com" in body,"challenge":exc.headers.get("cf-mitigated")=="challenge" or "just a moment" in body,"error_1020":"error 1020" in body,"error_1010":"error 1010" in body,"cloudflare_brand":"cloudflare" in body}
-              print(json.dumps({"health_http":exc.code,"cf_ray":exc.headers.get("cf-ray"),"content_type":exc.headers.get("content-type"),"markers":markers}),flush=True)
+              markers={"access_login":"cloudflare access" in body or "cloudflareaccess.com" in body,"challenge":exc.headers.get("cf-mitigated")=="challenge" or "just a moment" in body,"error_1020":"error 1020" in body or "error code: 1020" in body,"error_1010":"error 1010" in body or "error code: 1010" in body,"cloudflare_brand":"cloudflare" in body}
+              print(json.dumps({"health_http":exc.code,"layer":"edge" if any(markers.values()) else "app","cf_ray":exc.headers.get("cf-ray"),"content_type":exc.headers.get("content-type"),"markers":markers}),flush=True)
               raise SystemExit("Health check denied or redirected; no access settings changed.")
           except Exception as exc:
               raise SystemExit("Health check failed: "+type(exc).__name__)

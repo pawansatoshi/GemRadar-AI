@@ -9,16 +9,28 @@ const number=x=>typeof x==="number"&&Number.isFinite(x)?x:typeof x==="string"&&x
 const pos=x=>number(x)>0?number(x):null;
 const stamp=now=>new Date(now).toISOString();
 export function poolObservations(raw,chain,now=Date.now()){
- if(!Object.hasOwn(CHAINS,chain)||!Array.isArray(raw?.data))return [];
- const prefix=chain==="ethereum"?"eth_":"bsc_",included=new Map((Array.isArray(raw.included)?raw.included:[]).filter(x=>x?.type==="token").map(x=>[x.id,x.attributes]));
+ const isSol=chain==="solana";
+ if((!isSol&&!Object.hasOwn(CHAINS,chain))||!Array.isArray(raw?.data))return [];
+ const prefix=isSol?"solana_":chain==="ethereum"?"eth_":"bsc_";
+ const included=new Map((Array.isArray(raw.included)?raw.included:[]).filter(x=>x?.type==="token").map(x=>[x.id,x.attributes]));
  const rows=[];
  for(const p of raw.data.slice(0,20)){
-  const a=p?.attributes??{},base=p?.relationships?.base_token?.data?.id,meta=included.get(base),mint=typeof base==="string"&&base.startsWith(prefix)?base.slice(prefix.length).toLowerCase():null;
-  if(!evm(mint)||!evm(a.address)||String(p.id??"").toLowerCase()!==prefix+a.address.toLowerCase()||meta?.address&&meta.address.toLowerCase()!==mint)continue;
+  const a=p?.attributes??{},base=p?.relationships?.base_token?.data?.id,meta=included.get(base);
+  const rawMint=typeof base==="string"&&base.startsWith(prefix)?base.slice(prefix.length):null;
+  const mint=isSol?rawMint:rawMint?.toLowerCase()??null;
+  const poolAddr=isSol?(typeof a.address==="string"?a.address:null):(typeof a.address==="string"?a.address.toLowerCase():null);
+  if(isSol){
+   if(!sol(mint)||!sol(poolAddr)||String(p.id??"")!==prefix+poolAddr||(meta?.address&&meta.address!==mint))continue;
+  }else{
+   if(!evm(mint)||!evm(poolAddr)||String(p.id??"").toLowerCase()!==prefix+poolAddr||(meta?.address&&meta.address.toLowerCase()!==mint))continue;
+  }
   const born=Date.parse(a.pool_created_at??"");if(!Number.isFinite(born)||born>now||now-born>86400000)continue;
   const price=pos(a.base_token_price_usd),liquidity=pos(a.reserve_in_usd);
-  const market={pairAddress:a.address.toLowerCase(),priceUsd:price,marketCap:pos(a.market_cap_usd),fdv:pos(a.fdv_usd),liquidityUsd:liquidity,volume5m:number(a.volume_usd?.m5),buys5m:number(a.transactions?.m5?.buys),sells5m:number(a.transactions?.m5?.sells),change5m:number(a.price_change_percentage?.m5),checkedAt:stamp(now),source:"GeckoTerminal new pools"};
-  rows.push({network:chain,mint,kind:"new-pool",name:typeof meta?.name==="string"?meta.name.slice(0,80):typeof a.name==="string"?a.name.slice(0,80):null,symbol:typeof meta?.symbol==="string"?meta.symbol.slice(0,24):null,observedAt:stamp(now),poolCreatedAt:new Date(born).toISOString(),checkedAt:stamp(now),market,source:"GeckoTerminal new pools",riskLabel:"Incomplete evidence",sellability:{state:"unknown",source:"Not yet simulated"},utilityVerified:false,links:evmLinks(chain,mint,a.address),missingEvidence:["Pool age is not token launch age","Holder and owner contract controls not independently verified"],researchState:"Pool observation",socialProfile:{verified:false}});
+  const market={pairAddress:poolAddr,priceUsd:price,marketCap:pos(a.market_cap_usd),fdv:pos(a.fdv_usd),liquidityUsd:liquidity,volume5m:number(a.volume_usd?.m5),buys5m:number(a.transactions?.m5?.buys),sells5m:number(a.transactions?.m5?.sells),change5m:number(a.price_change_percentage?.m5),checkedAt:stamp(now),source:"GeckoTerminal new pools"};
+  const links=isSol
+   ?{detail:"https://gemradar-ai.vercel.app/?network=solana&mint="+mint,dex:"https://dexscreener.com/solana/"+poolAddr,explorer:"https://solscan.io/token/"+mint}
+   :evmLinks(chain,mint,poolAddr);
+  rows.push({network:chain,mint,kind:"new-pool",name:typeof meta?.name==="string"?meta.name.slice(0,80):typeof a.name==="string"?a.name.slice(0,80):null,symbol:typeof meta?.symbol==="string"?meta.symbol.slice(0,24):null,observedAt:stamp(now),poolCreatedAt:new Date(born).toISOString(),checkedAt:stamp(now),market,source:"GeckoTerminal new pools",riskLabel:"Incomplete evidence",sellability:{state:"unknown",source:"Not yet simulated"},utilityVerified:false,links,missingEvidence:["Pool age is not token launch age","Holder and owner contract controls not independently verified"],researchState:"Pool observation",socialProfile:{verified:false}});
  }
  // one latest comparable pool per token, prefer the highest known reserves
  const unique=new Map();for(const e of rows){const old=unique.get(e.mint);if(!old||(e.market.liquidityUsd??0)>(old.market.liquidityUsd??0))unique.set(e.mint,e);}

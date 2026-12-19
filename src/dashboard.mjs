@@ -665,6 +665,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
             <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href="mailto:gemradarai.support@gmail.com">gemradarai.support@gmail.com</a>
             <a href="https://gemradar-ai.vercel.app/" target="_blank" rel="noopener noreferrer">gemradar-ai.vercel.app</a>
+            <a href="?view=brand">Media Kit</a>
           </nav>
         </div>
         <small>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody, seed phrases, or trades. Website watchlist is local to this browser; Telegram watchlist is separate. $GRADAR has not launched unless verified on-chain; official token is strictly separated from independent V9 rankings.</small>
@@ -752,6 +753,8 @@ const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems
 const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["News","Official News","आधिकारिक समाचार"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Token","$GRADAR Token","$GRADAR टोकन"],["Brand Kit","Brand Kit","ब्रांड किट"],["Help","Help & Guide","सहायता व गाइड"],["Admin","Admin","एडमिन"]];
 const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","News","Research Lab","System Health","Token","Brand Kit","Admin"];
 const t=(en,hi)=>{if(lang==="hi")return hi||en;if(lang==="en")return en;return (DICT[lang]&&DICT[lang][en])||en;};
+const PLAIN_STATUS={"stale":"Awaiting fresh data","degraded":"Limited market coverage","unknown / stale":"Research pending","unknown/stale":"Research pending","hot cohort":"Priority tokens","recovery-only":"Background recovery","fresh evidence":"Recently updated tokens","insufficient history":"Collecting price history","auto-audited":"Automated research completed","live chain heartbeat":"Network status","eligible":"Qualified opportunities","10080m horizon":"7-day performance"};
+const plainStatus=label=>{const k=String(label||"").trim().toLowerCase();return PLAIN_STATUS[k]||String(label||"");};
 
 function syncTelegramBackButton(){
   if(!tg||!tg.BackButton)return;
@@ -1853,16 +1856,22 @@ function renderTokenScreen(list){
     metric("Network",s.identity.network),
     metric("Launchpad",s.identity.launchpad),
     metric("Proposed Supply",s.identity.proposedSupplyLabel||"1,000,000,000"),
-    metric("Contract Address",s.identity.mintAddress||"Not yet launched"),
-    metric("Price (USD)",s.launched&&s.market&&s.market.priceUsd!=null?price(s.market.priceUsd):"Not yet launched"),
-    metric("Market Cap",s.launched&&s.market&&s.market.marketCapUsd!=null?money(s.market.marketCapUsd):"Unavailable"),
-    metric("FDV",s.launched&&s.market&&s.market.fdvUsd!=null?money(s.market.fdvUsd):"Unavailable"),
-    metric("Liquidity",s.launched&&s.market&&s.market.liquidityUsd!=null?money(s.market.liquidityUsd):"Unavailable"),
-    metric("24h Volume",s.launched&&s.market&&s.market.volume24hUsd!=null?money(s.market.volume24hUsd):"Unavailable"),
-    metric("Holders",s.launched&&s.market&&s.market.holders!=null?String(s.market.holders):"Unavailable"),
-    metric("Bonding Curve",s.launched&&s.market&&s.market.bondingCurveProgressPct!=null?pct(s.market.bondingCurveProgressPct):"Unavailable")
+    metric("Contract Address",s.identity.mintAddress||"Not yet launched")
   );
-  idCard.append(kv);
+  if(s.launched){
+    kv.append(
+      metric("Price (USD)",s.market&&s.market.priceUsd!=null?price(s.market.priceUsd):"Unavailable"),
+      metric("Market Cap",s.market&&s.market.marketCapUsd!=null?money(s.market.marketCapUsd):"Unavailable"),
+      metric("FDV",s.market&&s.market.fdvUsd!=null?money(s.market.fdvUsd):"Unavailable"),
+      metric("Liquidity",s.market&&s.market.liquidityUsd!=null?money(s.market.liquidityUsd):"Unavailable"),
+      metric("24h Volume",s.market&&s.market.volume24hUsd!=null?money(s.market.volume24hUsd):"Unavailable"),
+      metric("Holders",s.market&&s.market.holders!=null?String(s.market.holders):"Unavailable"),
+      metric("Bonding Curve",s.market&&s.market.bondingCurveProgressPct!=null?pct(s.market.bondingCurveProgressPct):"Unavailable")
+    );
+  }else{
+    idCard.append(kv,node("small","Live market metrics (price, market cap, FDV, liquidity, volume, holders, and bonding curve) are intentionally hidden until a verified on-chain launch exists.","muted"));
+  }
+  if(s.launched)idCard.append(kv);
   list.append(idCard);
 
   // Tokenomics (strictly verified on-chain or pending)
@@ -1870,17 +1879,26 @@ function renderTokenScreen(list){
   tokCard.append(node("h3","Tokenomics & On-Chain Verification"));
   const tkv=node("div",undefined,"data-kv");tkv.style.marginTop="10px";
   const tk=s.tokenomics||{};
-  tkv.append(
-    metric("Total Supply (On-Chain)",tk.totalSupply!=null?Number(tk.totalSupply).toLocaleString("en-US"):"Pending launch"),
-    metric("Circulating Supply",tk.circulatingSupply!=null?Number(tk.circulatingSupply).toLocaleString("en-US"):"Pending / Unverified"),
-    metric("Founder Holdings",tk.founderHoldingsPct!=null?pct(tk.founderHoldingsPct):"Pending / Unverified"),
-    metric("Public / Curve Allocation",tk.publicOrCurveAllocationPct!=null?pct(tk.publicOrCurveAllocationPct):"Pending / Unverified"),
-    metric("Mint Authority",tk.mintAuthorityStatus||"unknown"),
-    metric("Freeze Authority",tk.freezeAuthorityStatus||"unknown"),
-    metric("Top 10 Concentration",tk.top10HolderConcentrationPct!=null?pct(tk.top10HolderConcentrationPct):"Pending / Unverified"),
-    metric("Vesting / Locking",tk.vestingProofUrl?"Proof linked":(tk.vestingStatus||"Pending / Unverified"))
-  );
-  tokCard.append(tkv,node("small",tk.note||"No allocations or locking claims are invented prior to on-chain proof.","muted"));
+  if(s.launched){
+    tkv.append(
+      metric("Total Supply (On-Chain)",tk.totalSupply!=null?Number(tk.totalSupply).toLocaleString("en-US"):"Pending launch"),
+      metric("Circulating Supply",tk.circulatingSupply!=null?Number(tk.circulatingSupply).toLocaleString("en-US"):"Pending / Unverified"),
+      metric("Founder Holdings",tk.founderHoldingsPct!=null?pct(tk.founderHoldingsPct):"Pending / Unverified"),
+      metric("Public / Curve Allocation",tk.publicOrCurveAllocationPct!=null?pct(tk.publicOrCurveAllocationPct):"Pending / Unverified"),
+      metric("Mint Authority",tk.mintAuthorityStatus||"unknown"),
+      metric("Freeze Authority",tk.freezeAuthorityStatus||"unknown"),
+      metric("Top 10 Concentration",tk.top10HolderConcentrationPct!=null?pct(tk.top10HolderConcentrationPct):"Pending / Unverified"),
+      metric("Vesting / Locking",tk.vestingProofUrl?"Proof linked":(tk.vestingStatus||"Pending / Unverified"))
+    );
+    tokCard.append(tkv,node("small",tk.note||"No allocations or locking claims are invented prior to on-chain proof.","muted"));
+  }else{
+    tkv.append(
+      metric("Launch Status","Pre-launch (owner approval required)"),
+      metric("On-Chain Deployment","Not deployed"),
+      metric("Independent Ranking Policy","Zero preferential scoring")
+    );
+    tokCard.append(tkv,node("small",tk.note||"No allocations, authorities, circulating supply, or locking claims are published prior to verified on-chain deployment.","muted"));
+  }
   if(tk.vestingProofUrl){const vl=link("View Vesting Proof",tk.vestingProofUrl);if(vl)tokCard.append(vl);}
   list.append(tokCard);
 
@@ -2062,7 +2080,7 @@ function renderNewsScreen(list){
   list.append(head);
   const items=(newsData&&newsData.announcements)||(data&&data.announcementsPublic)||[];
   if(!items.length){
-    list.append(note("No official announcements have been published yet. Future confirmed updates from @GemRadar_AI will appear here automatically."));
+    list.append(note("No announcements published yet. Subscribe to receive official updates via @GemRadarPawanBot (/subscribe). Posts are published manually by the owner—there is no automatic X sync."));
     return;
   }
   for(const item of items){
@@ -2146,9 +2164,9 @@ function renderAdminScreen(list){
   const form=node("form",undefined,"admin-form");
   const titleL=node("label","Announcement Title (3–120 chars)");const titleI=node("input");titleI.maxLength=120;titleI.required=true;titleL.append(titleI);
   const bodyL=node("label","Message Body");const bodyI=node("textarea");bodyI.maxLength=3200;bodyI.required=true;bodyL.append(bodyI);
-  const xL=node("label","Official X Post URL (optional, @GemRadar_AI only)");const xI=node("input");xI.placeholder="https://x.com/GemRadar_AI/status/...";xL.append(xI);
-  const imgL=node("label","Safe Image URL (optional /brand/* or gemradar-ai.vercel.app)");const imgI=node("select");
-  for(const [val,txt] of [["","None"],["/brand/GemRadarAI-OG-Image.webp","OG Banner (/brand/)"],["/brand/GemRadarAI-X-Banner.webp","X Banner (/brand/)"],["/brand/GemRadarAI-Master-Logo.webp","Master Logo (/brand/)"]]){const o=node("option",txt);o.value=val;imgI.append(o);}
+  const xL=node("label","Official X Post URL (optional — leave blank for standalone text or image posts)");const xI=node("input");xI.placeholder="Optional: https://x.com/GemRadar_AI/status/...";xL.append(xI);
+  const imgL=node("label","Image Asset (optional — approved /brand/* assets; no arbitrary remote uploads)");const imgI=node("select");
+  for(const [val,txt] of [["","None (text only)"],["/brand/GemRadarAI-OG-Image.webp","OG Banner (/brand/)"],["/brand/GemRadarAI-X-Banner.webp","X Banner (/brand/)"],["/brand/GemRadarAI-Master-Logo.webp","Master Logo (/brand/)"]]){const o=node("option",txt);o.value=val;imgI.append(o);}
   imgL.append(imgI);
   const row=node("div",undefined,"admin-row");
   const langL=node("label","Language");const langS=node("select");for(const c of ["all","en","hi","es","pt","ar","tr","id"]){const o=node("option",c==="all"?"All languages":c.toUpperCase());o.value=c;langS.append(o);}langL.append(langS);

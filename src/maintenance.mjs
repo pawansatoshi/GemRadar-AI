@@ -124,8 +124,36 @@ async function dex(radar,chain,batch,{skipBitget=false}={}){
  }
  return {chain,state:r.state,reason:r.reason,retryAt:r.retryAt,requested:batch.length,marks};
 }
+export function geckoNetworkId(chain){
+ return chain==="bsc"?"bsc":chain==="solana"?"solana":chain==="ethereum"?"eth":null;
+}
+export function chunkDexAddresses(records,{maxPerRequest=30,maxRequestsPerChain=null}={}){
+ const cap=Math.max(1,Math.min(30,Number(maxPerRequest)||30));
+ const grouped={solana:[],bsc:[],ethereum:[]};
+ const seen={solana:new Set(),bsc:new Set(),ethereum:new Set()};
+ for(const item of Array.isArray(records)?records:[]){
+  const chain=item?.network;
+  if(!grouped[chain]||!validCandidate(item))continue;
+  const norm=chain==="solana"?item.mint:item.mint.toLowerCase();
+  if(seen[chain].has(norm))continue;
+  seen[chain].add(norm);
+  grouped[chain].push(item);
+ }
+ const batches=[];
+ for(const chain of chains){
+  const list=grouped[chain];
+  let count=0;
+  for(let i=0;i<list.length;i+=cap){
+   if(maxRequestsPerChain!=null&&count>=maxRequestsPerChain)break;
+   batches.push({chain,items:list.slice(i,i+cap)});
+   count++;
+  }
+ }
+ return batches;
+}
 async function gecko(radar,chain){
- const network=chain==="bsc"?"bsc":"eth";
+ const network=geckoNetworkId(chain);
+ if(!network)return {chain,state:"unsupported",reason:"Unsupported GeckoTerminal network",rows:[]};
  const r=await radar.providerJSON("gecko-"+chain,"https://api.geckoterminal.com/api/v2/networks/"+network+"/new_pools?include=base_token",x=>Array.isArray(x?.data));
  const rows=r.ok&&fresh(Date.parse(r.at),Date.now())?poolObservations(r.data,chain,Date.parse(r.at)):[];
  return {chain,state:r.state,reason:r.reason,retryAt:r.retryAt,rows};
@@ -181,14 +209,17 @@ export async function maintain(radar,release,now=Date.now()){
    }
   }
   const refreshedByBg=new Set(bitgetRes.marks.map(m=>key(m)));
-  const turn=chains[(scan-1)%3],network=scan%2?"bsc":"ethereum";
+  const turn=chains[(scan-1)%3],geckoChain=chains[(scan-1)%3];
   const dexEligible=c=>{
    const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e));
    return hotBatchForMarket(pool,now,{limit:30,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
   };
   const batch=dexEligible(turn).slice(0,30);
-  const evmCatchupChain=turn==="solana"?network:null;
-  const evmCatchupBatch=evmCatchupChain?dexEligible(evmCatchupChain).slice(0,20):[];
+  const bgUnavailable=!hasBitget||bitgetCooling||bitgetRes.state!=="ok";
+  const secondaryChains=chains.filter(c=>c!==turn);
+  const catchupPlans=bgUnavailable
+   ?secondaryChains.map(c=>({chain:c,items:dexEligible(c).slice(0,20)})).filter(p=>p.items.length)
+   :(turn==="solana"?[{chain:scan%2?"bsc":"ethereum",items:dexEligible(scan%2?"bsc":"ethereum").slice(0,20)}].filter(p=>p.items.length):[]);
   const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
   const skipBgInDex=bitgetAttempted||bitgetCooling;
 
@@ -196,9 +227,11 @@ export async function maintain(radar,release,now=Date.now()){
    guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
    ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
    venueOnly||!batch.length?{state:venueOnly?"deferred":"empty",marks:[]}:guarded(()=>dex(radar,turn,batch,{skipBitget:skipBgInDex})),
-   venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,network))
+   venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,geckoChain))
   ]);
-  const evmCatchupPairs=venueOnly||!evmCatchupBatch.length?{state:"deferred",marks:[]}:await guarded(()=>dex(radar,evmCatchupChain,evmCatchupBatch,{skipBitget:true}));
+  const catchupResults=venueOnly||!catchupPlans.length
+   ?[]
+   :await Promise.all(catchupPlans.map(p=>guarded(()=>dex(radar,p.chain,p.items,{skipBitget:true})).then(res=>({...res,chain:p.chain,requestedItems:p.items}))));
   const marks={},tried={},assetBackoff={};
   for(const [k] of byKey){
    if(saved[k]&&now-time(saved[k])<86400000)marks[k]=saved[k];
@@ -214,9 +247,10 @@ export async function maintain(radar,release,now=Date.now()){
     else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
    }
   }
-  if(evmCatchupPairs?.state==="ok"){
-   const got=new Set((evmCatchupPairs.marks??[]).map(m=>key(m)));
-   for(const e of evmCatchupBatch){
+  for(const cp of catchupResults){
+   if(cp?.state!=="ok")continue;
+   const got=new Set((cp.marks??[]).map(m=>key(m)));
+   for(const e of cp.requestedItems??[]){
     const k=key(e);tried[k]=now;
     if(got.has(k)||refreshedByBg.has(k))delete assetBackoff[k];
     else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
@@ -240,7 +274,8 @@ export async function maintain(radar,release,now=Date.now()){
     marks[k]={...existing,sampleHistory:nextHist};
    }
   };
-  for(const m of [...(bitgetRes.marks??[]),...(pairs.marks??[]),...(evmCatchupPairs?.marks??[]),...(sol.marks??[])])remember(m);
+  const catchupMarks=catchupResults.flatMap(cp=>cp?.marks??[]);
+  for(const m of [...(bitgetRes.marks??[]),...(pairs.marks??[]),...catchupMarks,...(sol.marks??[])])remember(m);
   // Bounded identity resolution on full passes so unnamed tokens resolve cleanly across SOL/BNB/ETH
   if(!venueOnly&&typeof radar.resolveIdentity==="function"){
    const unresolved=[...records.filter(e=>!hasResolvedIdentity(e)&&!e.name&&!marks[key(e)]?.name)].sort((a,b)=>Number(a.network==="solana")-Number(b.network==="solana")).slice(0,3);
@@ -268,6 +303,12 @@ export async function maintain(radar,release,now=Date.now()){
    const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
    radar.put("evm_status_"+c,{at:latest?iso(time(latest)):iso(Date.now()),state:latest?"ok":"degraded",
     received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
+  }
+  if(pools.chain==="solana"){
+   for(const pick of (pools.rows??[]).filter(e=>e.market?.priceUsd>0).slice(0,4)){
+    additions.push(pick);
+    remember(marketMark(pick,pick.market));
+   }
   }
   if(sol.event)additions.push({...sol.event,network:"solana"});
   // Bounded multi-chain automated GoPlus audits on full maintenance passes (up to 3 Hot targets, dirty-written to competitive_candidates).
@@ -312,7 +353,7 @@ export async function maintain(radar,release,now=Date.now()){
    assetBackoff:Object.fromEntries(Object.entries(assetBackoff).filter(([,v])=>v?.retryAt>now||(v?.misses>=1&&now-(v?.at??0)<3600000)).slice(0,300)),
    sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
     bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length},
-    dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
+    dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0,catchup:catchupResults.map(cp=>({chain:cp.chain,state:cp.state,requested:cp.requestedItems?.length??0,refreshed:cp.marks?.length??0}))},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:geckoChain,received:pools.rows?.length??0}}};
   radar.put("coverage_v71",checkpoint);
  }catch(err){
   at=iso(Date.now());
