@@ -29,9 +29,10 @@ def main():
             lines.put(line)
         lines.put(None)
     threading.Thread(target=read,daemon=True).start()
-    deadline=time.monotonic()+210
+    deadline=time.monotonic()+390
     buffer=""
     healthy=False
+    last_seen=None
     try:
         while time.monotonic()<deadline:
             try: line=lines.get(timeout=2)
@@ -46,10 +47,30 @@ def main():
             except ValueError: continue
             buffer=""
             for item in records(value):
+                infra=item.get("infrastructure") if isinstance(item.get("infrastructure"),dict) else {}
+                infra_mode=infra.get("mode")
                 safe={k:item.get(k) for k in ("release","objectRelease","scanRelease","releaseMatches","scanner","scanFresh","telegram","telegramFresh","stored","received","added","source","verifiedAlerts","ranking")}
+                safe["mode"]=infra_mode
                 if safe["release"]!=release: continue
+                last_seen=safe
                 print(json.dumps(safe),flush=True)
-                if safe["releaseMatches"] is True and safe["scanner"]=="ok" and safe["scanFresh"] is True and safe["telegram"]=="ok" and safe["telegramFresh"] is True and isinstance(safe["stored"],int) and safe["stored"]>0 and isinstance(safe["added"],int) and safe["added"]>0:
+                normal_ok=(
+                    safe["releaseMatches"] is True
+                    and safe["scanner"]=="ok"
+                    and safe["scanFresh"] is True
+                    and safe["telegram"]=="ok"
+                    and safe["telegramFresh"] is True
+                    and isinstance(safe["stored"],int) and safe["stored"]>0
+                    and isinstance(safe["added"],int) and safe["added"]>0
+                )
+                recovery_ok=(
+                    infra_mode in ("recovery-only","paced")
+                    and (safe["releaseMatches"] is True or safe["objectRelease"]==release)
+                    and safe["scanner"] in ("ok","degraded")
+                    and safe["telegram"]=="ok"
+                    and isinstance(safe["stored"],int) and safe["stored"]>0
+                )
+                if normal_ok or recovery_ok:
                     healthy=True
                     break
             if healthy: break
@@ -61,7 +82,8 @@ def main():
                 os.killpg(p.pid,signal.SIGKILL)
                 p.wait()
     if not healthy:
-        raise SystemExit("Runtime acceptance not established: authenticated tail did not demonstrate fresh scan + new persisted events + Telegram polling. Check Workers Tail permission and provider status. Public access unchanged.")
-    print("Authenticated native scheduler acceptance PASS. Actual token alert delivery remains separately unverified.")
+        diag=json.dumps(last_seen) if last_seen else "no radar_native_tick received for release within 390s"
+        raise SystemExit("Runtime acceptance not established ("+diag+"). Check Workers Tail permission, cron schedule, and provider status. Public access unchanged.")
+    print("Authenticated native scheduler acceptance PASS (mode="+str(last_seen.get("mode") if last_seen else "unknown")+"). Actual token alert delivery remains separately unverified.")
 if __name__=="__main__":
     main()

@@ -51,7 +51,7 @@ jobs:
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
           python -c 'import json,os,sys; req=("HELIUS_API_KEY","ALCHEMY_API_KEY","BITGET_WEB3_API_KEY","BITGET_WEB3_API_SECRET","GOPLUS_APP_KEY","GOPLUS_APP_SECRET","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID"); opt=("ADMIN_API_TOKEN","TELEGRAM_WEBHOOK_SECRET"); out={k:os.environ[k] for k in req}; out.update({k:os.environ[k].strip() for k in opt if os.environ.get(k,"").strip()}); json.dump(out,open(sys.argv[1],"w")); print("Syncing optional secrets:",[k for k in opt if k in out])' "$file"
-          npx --yes wrangler@4 deploy --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
+          npx --yes wrangler@4 deploy --keep-vars --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
       - name: Verify scheduled runtime through authorized Cloudflare tail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
