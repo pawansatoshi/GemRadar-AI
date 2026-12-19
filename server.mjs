@@ -1,7 +1,89 @@
 import { createServer } from "node:http";
-import { statSync } from "node:fs";
+import { statSync, readFileSync, existsSync } from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker, { Radar } from "./src/worker.mjs";
+
+const BRAND_ROOT = path.resolve("brand-assets");
+const ROOT_ASSET_MAP = new Map([
+  ["/favicon.ico", "favicon.ico"],
+  ["/favicon.svg", "favicon.svg"],
+  ["/favicon-16x16.png", "favicon-16x16.png"],
+  ["/favicon-32x32.png", "favicon-32x32.png"],
+  ["/apple-touch-icon.png", "apple-touch-icon.png"],
+  ["/og-image.png", "og-image.png"],
+  ["/og-image.webp", "og-image.webp"],
+  ["/manifest.webmanifest", "manifest.webmanifest"],
+]);
+const MIME_TYPES = {
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml;charset=utf-8",
+  ".ico": "image/x-icon",
+  ".zip": "application/zip",
+  ".md": "text/markdown;charset=utf-8",
+  ".webmanifest": "application/manifest+json;charset=utf-8",
+};
+function serveBrandAsset(url, isHead, res) {
+  let rel = null;
+  if (ROOT_ASSET_MAP.has(url.pathname)) {
+    rel = ROOT_ASSET_MAP.get(url.pathname);
+  } else if (url.pathname.startsWith("/brand/")) {
+    try {
+      rel = decodeURIComponent(url.pathname.slice("/brand/".length));
+    } catch {
+      res.writeHead(400, { "Content-Type": "text/plain;charset=utf-8" });
+      res.end("Bad request");
+      return true;
+    }
+  } else {
+    return false;
+  }
+  if (!rel || rel.includes("..") || rel.includes("\\") || rel.startsWith("/") || rel.startsWith("_")) {
+    res.writeHead(403, { "Content-Type": "text/plain;charset=utf-8" });
+    res.end("Forbidden");
+    return true;
+  }
+  const full = path.resolve(BRAND_ROOT, rel);
+  if (!full.startsWith(BRAND_ROOT + path.sep) || !existsSync(full)) {
+    res.writeHead(404, { "Content-Type": "text/plain;charset=utf-8" });
+    res.end("Not found");
+    return true;
+  }
+  let st;
+  try {
+    st = statSync(full);
+    if (!st.isFile()) {
+      res.writeHead(404, { "Content-Type": "text/plain;charset=utf-8" });
+      res.end("Not found");
+      return true;
+    }
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain;charset=utf-8" });
+    res.end("Not found");
+    return true;
+  }
+  const ext = path.extname(full).toLowerCase();
+  const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  const baseName = path.basename(full).replace(/[^A-Za-z0-9._-]/g, "_");
+  const wantsDownload = url.searchParams.get("download") === "1" || ext === ".zip";
+  const headers = {
+    "Content-Type": contentType,
+    "Content-Length": String(st.size),
+    "Cache-Control": "public, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (wantsDownload) {
+    headers["Content-Disposition"] = `attachment; filename="${baseName}"`;
+  }
+  res.writeHead(200, headers);
+  if (isHead) {
+    res.end();
+    return true;
+  }
+  res.end(readFileSync(full));
+  return true;
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = "0.0.0.0";
@@ -103,6 +185,9 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", origin);
     const isHead = req.method === "HEAD";
     const method = isHead ? "GET" : req.method || "GET";
+    if (method === "GET" && serveBrandAsset(url, isHead, res)) {
+      return;
+    }
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {

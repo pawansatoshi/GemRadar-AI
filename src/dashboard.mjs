@@ -4,11 +4,30 @@ export const page = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>GemRadar Intelligence V9 · Multi-Chain Alpha &amp; Risk Audit</title>
-<meta name="description" content="Read-only V9 autonomous multi-chain token intelligence across Solana, BNB Chain, and Ethereum using Helius, Alchemy, Bitget Web3, GoPlus, Hybrid Core, and Telegram Mini App.">
+<title>GemRadar AI · Discover. Research. Verify. · Multi-Chain Intelligence</title>
+<meta name="description" content="GemRadar AI delivers autonomous multi-chain token discovery, security verification, and evidence-backed risk research across Solana, BNB Chain, and Ethereum.">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A0B0E">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F5F7">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GemRadar AI">
+<meta property="og:title" content="GemRadar AI — Discover. Research. Verify.">
+<meta property="og:description" content="AI-powered multi-chain token intelligence and security verification across Solana, BNB Chain, and Ethereum.">
+<meta property="og:url" content="https://gemradar-ai.vercel.app/">
+<meta property="og:image" content="https://gemradar-ai.vercel.app/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@GemRadar_AI">
+<meta name="twitter:title" content="GemRadar AI — Discover. Research. Verify.">
+<meta name="twitter:description" content="Autonomous multi-chain token intelligence for Solana, BNB Chain, and Ethereum.">
+<meta name="twitter:image" content="https://gemradar-ai.vercel.app/og-image.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
@@ -134,7 +153,8 @@ select{width:auto;min-width:132px}
 .app-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;min-height:100dvh;background:var(--bg)}
 .sidebar{position:sticky;top:0;height:100vh;height:100dvh;background:var(--surface);border-right:1px solid var(--edge);display:flex;flex-direction:column;justify-content:space-between;padding:16px 12px;z-index:30;overflow-y:auto}
 .brand-row{display:flex;align-items:center;gap:10px;padding:4px 8px 12px;border-bottom:1px solid var(--edge);margin-bottom:12px}
-.brand-mark{width:34px;height:34px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
+.brand-mark{width:36px;height:36px;border-radius:9px;background:#0A0B0E;border:1px solid var(--edge);color:#E8ECF2;display:grid;place-items:center;flex:none;overflow:hidden}
+.brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
 .brand-kicker{display:block;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)}
 .nav-rail{display:grid;gap:4px}
 .nav-item{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left;padding:9px 11px;min-height:42px;color:var(--muted)}
@@ -152,18 +172,78 @@ select{width:auto;min-width:132px}
 .workspace-col{min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:25;background:var(--surface);border-bottom:1px solid var(--edge);padding:8px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .topbar-left{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:0}
-.topbar-search{position:relative;flex:1 1 220px;max-width:340px;min-width:0}
+.topbar-brand{display:flex;align-items:center;gap:8px;min-width:0;flex:0 0 auto}
+.topbar-logo{width:28px;height:28px;border-radius:7px;background:#0A0B0E;border:1px solid var(--edge);flex:none;display:block}
+.topbar-search{position:relative;flex:1 1 200px;max-width:300px;min-width:0}
 .topbar-search input{min-height:40px;padding:8px 12px 8px 34px;background:var(--surface-2);border-color:var(--edge);font-size:13px;margin:0}
 .search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none}
 .topbar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.topbar-actions button,.topbar-actions a.action{min-height:40px;padding:6px 10px;font-size:12px}
+.topbar-actions button,.topbar-actions a.action,.topbar-actions select{min-height:38px;padding:6px 10px;font-size:12px}
+.social-strip{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.social-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:0 8px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-low);color:var(--text);text-decoration:none;font-size:12px;font-weight:500;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
+.social-link:hover{background:var(--surface-2);border-color:var(--edge-strong)}
+.social-link svg{width:15px;height:15px;flex:none}
+.wallet-btn{background:var(--surface-2);border-color:var(--edge-strong);font-family:var(--font-mono);font-size:11px!important}
+.wallet-btn[data-connected="true"]{background:var(--positive-bg);color:var(--positive-ink);border-color:transparent}
 .menu-btn{display:none}
-.miniapp-line{display:block;font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.miniapp-line{display:block;font-family:var(--font-mono);font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
 
 .main-stage{flex:1;width:100%;max-width:1680px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:14px;align-content:start}
 .main-split{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 .main-split[data-inspector="open"]{grid-template-columns:minmax(0,1fr) 360px}
 .content-pane{min-width:0;display:grid;gap:12px;align-content:start}
+
+/* Brand Hero Banner */
+.hero-banner{position:relative;overflow:hidden;border:1px solid #232833;border-radius:14px;background:radial-gradient(circle at 82% 50%,#1B222F 0%,#0E1117 48%,#090B0E 100%);color:#F1F5F9;padding:20px 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
+.hero-banner::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,rgba(16,185,129,0.06) 0%,transparent 38%,transparent 100%)}
+.hero-copy{position:relative;z-index:1;display:grid;gap:8px;min-width:0}
+.hero-kicker{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#34D399}
+.hero-copy h2{font-family:"Plus Jakarta Sans",var(--font-display);font-size:clamp(22px,2.4vw,30px);font-weight:700;letter-spacing:-0.03em;color:#FFFFFF;line-height:1.15}
+.hero-copy p{color:#B8C2D0;font-size:13px;max-width:62ch;line-height:1.5}
+.hero-meta{font-family:var(--font-mono);font-size:11px;color:#8D98A8;letter-spacing:0.03em}
+.hero-ctas{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.hero-btn-primary{background:#F8FAFC!important;color:#0A0B0E!important;border-color:#F8FAFC!important;font-weight:600!important}
+.hero-btn-primary:hover{background:#E2E8F0!important}
+.hero-btn-secondary{background:rgba(255,255,255,0.07)!important;color:#F1F5F9!important;border-color:rgba(255,255,255,0.2)!important}
+.hero-btn-secondary:hover{background:rgba(255,255,255,0.13)!important}
+.hero-art{position:relative;z-index:1;width:132px;height:132px;border-radius:20px;border:1px solid rgba(255,255,255,0.1);background:#0A0B0E;overflow:hidden;flex:none;display:grid;place-items:center}
+.hero-art img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hero-bar p{color:var(--muted);font-size:13px;margin-top:2px}
+
+/* Token & Brand Kit views */
+.token-hero{border:1px solid #232833;border-radius:14px;background:radial-gradient(circle at 80% 45%,#1A212E 0%,#0C0F14 55%,#07080B 100%);color:#F1F5F9;padding:24px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;grid-column:1/-1}
+.token-art-box{display:grid;gap:8px;justify-items:center}
+.token-art-img{width:148px;height:148px;border-radius:20px;border:1px solid rgba(255,255,255,0.14);background:#0A0B0E;object-fit:cover;display:block}
+.token-art-img[data-crop="circle"]{border-radius:50%}
+.token-switch{display:flex;gap:4px}
+.token-switch button{min-height:30px!important;padding:3px 9px!important;font-size:11px!important;background:rgba(255,255,255,0.06)!important;color:#CBD5E1!important;border-color:rgba(255,255,255,0.16)!important}
+.token-switch button[aria-pressed="true"]{background:#10B981!important;color:#052E16!important;border-color:#10B981!important;font-weight:700!important}
+.token-status-line{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#FBBF24}
+.token-status-line[data-live="true"]{color:#34D399}
+.token-hero h2{font-family:"Plus Jakarta Sans",var(--font-display);font-size:28px;color:#FFFFFF;letter-spacing:-0.03em}
+.token-hero p{color:#B8C2D0;font-size:13px;max-width:65ch}
+.token-buy-disabled{background:rgba(255,255,255,0.08)!important;color:#94A3B8!important;border-color:rgba(255,255,255,0.14)!important;cursor:not-allowed!important;opacity:.78}
+.full-span{grid-column:1/-1}
+.data-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px}
+.brand-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;grid-column:1/-1}
+.brand-card{border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:12px;display:grid;gap:10px;align-content:start}
+.brand-preview{height:152px;border-radius:9px;border:1px solid var(--edge);background:#0A0B0E;display:grid;place-items:center;overflow:hidden;padding:10px}
+.brand-preview[data-bg="light"]{background:#F8F9FB}
+.brand-preview[data-bg="checker"]{background-color:#262932;background-image:linear-gradient(45deg,#1A1D24 25%,transparent 25%),linear-gradient(-45deg,#1A1D24 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1A1D24 75%),linear-gradient(-45deg,transparent 75%,#1A1D24 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
+.brand-preview img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.brand-preview img[data-circle="true"]{border-radius:50%;width:120px;height:120px;object-fit:cover;border:1px solid rgba(255,255,255,0.18)}
+.swatch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.swatch{border:1px solid var(--edge);border-radius:8px;overflow:hidden;background:var(--surface-low)}
+.swatch-chip{height:44px;width:100%}
+.swatch-info{padding:6px 8px;font-family:var(--font-mono);font-size:11px;display:grid;gap:1px}
+.brand-loading{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--edge);border-radius:10px;background:var(--surface);grid-column:1/-1}
+.brand-loading img{width:28px;height:28px;border-radius:7px;background:#0A0B0E}
+.site-footer{display:grid;gap:10px;border-top:1px solid var(--edge);padding-top:14px;margin-top:8px;color:var(--muted);font-size:12px}
+.footer-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.footer-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.footer-links a{display:inline-flex;align-items:center;gap:5px;color:var(--text);text-decoration:none;font-size:12px;padding:4px 8px;border:1px solid var(--edge);border-radius:7px;background:var(--surface)}
+.footer-links a:hover{background:var(--surface-2)}
 
 /* Inspector Drawer */
 .inspector-pane{position:sticky;top:70px;max-height:calc(100vh - 86px);max-height:calc(100dvh - 86px);overflow-y:auto;border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:16px;display:grid;gap:12px;box-shadow:var(--shadow)}
@@ -175,9 +255,7 @@ select{width:auto;min-width:132px}
 .pill-badge[data-tone="bad"]{background:var(--danger-bg);color:var(--danger-ink);border-color:transparent}
 .pill-badge[data-tone="info"]{background:var(--info-bg);color:var(--info-ink);border-color:transparent}
 
-/* Hero & Telemetry */
-.hero-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.hero-bar p{color:var(--muted);font-size:13px;margin-top:2px}
+/* Telemetry */
 .stats,.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .stat,article,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:14px;min-width:0;box-shadow:var(--shadow)}
 .stat small,.metric small{display:block;font-size:12px;color:var(--muted)}
@@ -331,6 +409,12 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
 @media(max-width:480px){
   .topbar{gap:6px;padding:8px 10px}
   .topbar-actions{flex-wrap:wrap;gap:6px}
+  .hero-banner{grid-template-columns:1fr;padding:14px;gap:12px}
+  .hero-art{display:none}
+  .token-hero{grid-template-columns:1fr;justify-items:center;text-align:center;padding:16px}
+  .token-hero .hero-ctas{justify-content:center}
+  .social-link span.sl-text{display:none}
+  .social-link{min-width:36px;padding:0 7px}
   .rank-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .rank-kpi{padding:8px;min-width:0}
   .rank-kpi strong{font-size:16px}
@@ -406,10 +490,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
     <div>
       <div class="brand-row">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="12 2 22 12 12 22 2 12 12 2"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
+          <img src="/brand/GemRadarAI-PumpFun-Token.webp" alt="" width="36" height="36" onerror="this.src='/favicon.svg'">
         </div>
         <div>
           <span class="brand-kicker">PAWANSATOSHI · V9 · READ-ONLY</span>
@@ -422,7 +503,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
       <div class="hb-title">Live Chain Heartbeat</div>
       <div id="hb-rows"></div>
       <small id="hb-next" class="muted">Next check pending</small>
-      <a class="action" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Open Telegram Bot</a>
+      <a class="action" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Open Telegram AI Bot</a>
     </div>
   </aside>
 
@@ -430,9 +511,12 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
     <header class="topbar">
       <div class="topbar-left">
         <button id="menu-toggle" class="menu-btn" type="button" aria-label="Open navigation menu">☰ Menu</button>
-        <div>
-          <h1>GemRadar AI</h1>
-          <small id="miniapp-note" class="miniapp-line">Standalone web session · read-only research</small>
+        <div class="topbar-brand">
+          <img class="topbar-logo" src="/brand/GemRadarAI-PumpFun-Token.webp" alt="GemRadar AI logo" width="28" height="28" onerror="this.src='/favicon.svg'">
+          <div>
+            <h1>GemRadar AI</h1>
+            <small id="miniapp-note" class="miniapp-line">Standalone web session · read-only research</small>
+          </div>
         </div>
         <div class="topbar-search">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -442,6 +526,25 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
         </div>
       </div>
       <div class="topbar-actions">
+        <nav class="social-strip" aria-label="Official GemRadar AI links">
+          <a class="social-link" href="https://x.com/GemRadar_AI" target="_blank" rel="noopener noreferrer" aria-label="Follow GemRadar AI on X (@GemRadar_AI)" title="X (@GemRadar_AI)">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+            <span class="sl-text">X</span>
+          </a>
+          <a class="social-link" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer" aria-label="Open GemRadar Telegram AI Bot (@GemRadarPawanBot)" title="Telegram AI Bot (@GemRadarPawanBot)">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+            <span class="sl-text">AI Bot</span>
+          </a>
+          <a class="social-link" href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener noreferrer" aria-label="View GemRadar AI on GitHub" title="GitHub (pawansatoshi/GemRadar-AI)">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+            <span class="sl-text">GitHub</span>
+          </a>
+          <a class="social-link" href="mailto:gemradarai.support@gmail.com" aria-label="Email GemRadar AI support" title="Support: gemradarai.support@gmail.com">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            <span class="sl-text">Support</span>
+          </a>
+        </nav>
+        <button id="wallet-btn" class="wallet-btn" type="button" aria-label="Connect read-only Solana wallet (Phantom or Solflare)">Connect Wallet</button>
         <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
         <button id="lang" type="button" aria-label="Cycle language">हिन्दी</button>
         <select id="lang-select" aria-label="Select interface language">
@@ -455,15 +558,23 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
         </select>
         <button id="refresh" type="button" aria-label="Refresh research">↻ Refresh</button>
         <button id="help" type="button" aria-label="Open beginner guide">How to use</button>
-        <a class="action" data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram</a>
       </div>
     </header>
 
     <main class="main-stage">
-      <section class="hero-bar">
-        <div>
+      <section class="hero-banner" aria-label="GemRadar AI overview">
+        <div class="hero-copy">
+          <span class="hero-kicker">AI-Powered Multi-Chain Intelligence</span>
           <h2 id="headline">Discover. Research. Verify.</h2>
           <p id="intro">Read-only intelligence for newly launched tokens across Solana, BNB Chain, and Ethereum. Sampled coverage; no trading.</p>
+          <span class="hero-meta">Solana · BNB Chain · Ethereum · Zero-LLM autonomous risk firewall</span>
+          <div class="hero-ctas">
+            <button id="hero-explore" class="hero-btn-primary" type="button">Explore Intelligence</button>
+            <button id="hero-token" class="hero-btn-secondary" type="button">Discover $GRADAR</button>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <img src="/brand/GemRadarAI-Master-Logo.webp" alt="GemRadar AI emblem" width="132" height="132" onerror="this.src='/brand/GemRadarAI-Master-Logo.png'">
         </div>
       </section>
       <div id="stats" class="stats"></div>
@@ -501,7 +612,19 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
         <aside id="inspector" class="inspector-pane" aria-label="Token research dossier" hidden></aside>
       </div>
 
-      <footer>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody or trades. Website watchlist is local to this browser; Telegram watchlist is separate.</footer>
+      <footer class="site-footer">
+        <div class="footer-top">
+          <strong>GemRadar AI · Discover. Research. Verify.</strong>
+          <nav class="footer-links" aria-label="Footer official links">
+            <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener noreferrer">X (@GemRadar_AI)</a>
+            <a data-external-tg="true" href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener noreferrer">Telegram AI Bot</a>
+            <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="mailto:gemradarai.support@gmail.com">gemradarai.support@gmail.com</a>
+            <a href="https://gemradar-ai.vercel.app/" target="_blank" rel="noopener noreferrer">gemradar-ai.vercel.app</a>
+          </nav>
+        </div>
+        <small>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody, seed phrases, or trades. Website watchlist is local to this browser; Telegram watchlist is separate. $GRADAR has not launched unless verified on-chain; official token is strictly separated from independent V9 rankings.</small>
+      </footer>
     </main>
   </div>
 </div>
@@ -516,7 +639,7 @@ const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleS
 const pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
 const LANG_CODES=["en","hi","es","pt","ar","tr","id"];
-let data=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
+let data=null,tokenData=null,tokenArtMode="symbol",walletPubkey=null,walletProviderName=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
 try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));const sl=localStorage.getItem("gemradar-lang");lang=LANG_CODES.includes(sl)?sl:"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
 if(tg&&tg.initData)document.body.dataset.miniapp="true";
 else delete document.body.dataset.miniapp;
@@ -581,9 +704,9 @@ const DICT={
   tr:{"Discover. Research. Verify.":"Keşfet. Araştır. Doğrula.","Read-only token research. Sampled coverage; no trading.":"Salt okunur token araştırması. Örneklemli kapsam; işlem yok.","Dashboard & Top 10":"Panel ve İlk 10","Top 10":"İlk 10","Dashboard":"Panel","New Launches":"Yeni Çıkanlar","Best Opportunities":"En İyi Fırsatlar","Momentum Surge":"Momentum Artışı","Watchlist & History":"İzleme ve Geçmiş","Research Lab":"Araştırma Labı","System Health":"Sistem Sağlığı","Help & Guide":"Yardım ve Rehber","More":"Diğer","Eligible":"Uygun","Under review":"İncelemede","Tracked":"Takipte","Fresh evidence":"Güncel veri","Liquidity":"Likidite","Market Cap / FDV":"Piyasa Değeri","5m Change":"5dk Değişim","Sell Check":"Satış Kontrolü","Token Research Dossier":"Token Araştırma Dosyası","Inspect dossier":"Dosyayı Aç","Additional Views":"Ek Görünümler","More research tools":"Ek araştırma araçları"},
   id:{"Discover. Research. Verify.":"Temukan. Teliti. Verifikasi.","Read-only token research. Sampled coverage; no trading.":"Riset token baca-saja. Cakupan sampel; tanpa trading.","Dashboard & Top 10":"Dasbor & 10 Teratas","Top 10":"10 Teratas","Dashboard":"Dasbor","New Launches":"Rilis Baru","Best Opportunities":"Peluang Terbaik","Momentum Surge":"Lonjakan Momentum","Watchlist & History":"Pantauan & Riwayat","Research Lab":"Lab Riset","System Health":"Kesehatan Sistem","Help & Guide":"Panduan","More":"Lainnya","Eligible":"Memenuhi Syarat","Under review":"Dalam Tinjauan","Tracked":"Dipantau","Fresh evidence":"Data Baru","Liquidity":"Likuiditas","Market Cap / FDV":"Kapitalisasi / FDV","5m Change":"Perubahan 5m","Sell Check":"Cek Jual","Token Research Dossier":"Dokumen Riset Token","Inspect dossier":"Buka Dokumen","Additional Views":"Tampilan Lain","More research tools":"Alat riset tambahan"}
 };
-const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Help:"कैसे इस्तेमाल करें"};
-const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Help","Help & Guide","सहायता व गाइड"]];
-const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health"];
+const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Token:"$GRADAR टोकन","Brand Kit":"ब्रांड किट",Help:"कैसे इस्तेमाल करें"};
+const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Token","$GRADAR Token","$GRADAR टोकन"],["Brand Kit","Brand Kit","ब्रांड किट"],["Help","Help & Guide","सहायता व गाइड"]];
+const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health","Token","Brand Kit"];
 const t=(en,hi)=>{if(lang==="hi")return hi||en;if(lang==="en")return en;return (DICT[lang]&&DICT[lang][en])||en;};
 
 function syncTelegramBackButton(){
@@ -1516,8 +1639,284 @@ function renderMoreSheet(){
   sheet.hidden=false;
   sheet.replaceChildren(node("strong",t("Additional Views","अन्य सेक्शन")));
   const grid=node("div",undefined,"actions");
-  for(const k of ["Gems","Momentum","Research Lab","Help"])grid.append(button(t(k,names[k]),()=>setTab(k),false));
+  for(const k of ["Gems","Momentum","Research Lab","Token","Brand Kit","Help"])grid.append(button(t(k,names[k]),()=>setTab(k),false));
   sheet.append(grid);
+}
+
+const BRAND_DOWNLOADS=[
+  ["GemRadarAI-Brand-Kit.zip","Complete Brand Kit (ZIP)","All assets","ZIP","dark","GemRadarAI-Master-Logo.webp",false],
+  ["GemRadarAI-Brand-Guidelines.md","Brand Guidelines Manual","Markdown","MD","dark","GemRadarAI-Horizontal-Logo.png",false],
+  ["GemRadarAI-Master-Logo.png","Master Logo (Titanium / Obsidian)","2048×2048","PNG","dark","GemRadarAI-Master-Logo.webp",false,"svg/GemRadarAI-Master-Logo.svg","GemRadarAI-Master-Logo.webp"],
+  ["GemRadarAI-Transparent-Logo.png","Transparent Emblem","2048×2048","PNG (RGBA)","checker","GemRadarAI-Transparent-Logo.png",false,"svg/GemRadarAI-Transparent-Logo.svg"],
+  ["GemRadarAI-Monochrome-Logo.png","Monochrome (White on Black)","2048×2048","PNG","dark","GemRadarAI-Monochrome-Logo.png",false,"svg/GemRadarAI-Monochrome-Logo.svg"],
+  ["GemRadarAI-Monochrome-Black-on-White.png","Monochrome (Black on White)","2048×2048","PNG","light","GemRadarAI-Monochrome-Black-on-White.png",false,"svg/GemRadarAI-Monochrome-Black-on-White.svg"],
+  ["GemRadarAI-Horizontal-Logo.png","Horizontal Lockup (Dark)","2400×640","PNG","dark","GemRadarAI-Horizontal-Logo.png",false,"svg/GemRadarAI-Horizontal-Logo.svg"],
+  ["GemRadarAI-Horizontal-Transparent.png","Horizontal Lockup (Transparent)","2400×640","PNG (RGBA)","checker","GemRadarAI-Horizontal-Transparent.png",false,"svg/GemRadarAI-Horizontal-Transparent.svg"],
+  ["GemRadarAI-Horizontal-Light.png","Horizontal Lockup (Light)","2400×640","PNG","light","GemRadarAI-Horizontal-Light.png",false,"svg/GemRadarAI-Horizontal-Light.svg"],
+  ["GemRadarAI-X-Profile.png","X / Telegram Profile Avatar","1024×1024","PNG","dark","GemRadarAI-X-Profile.webp",true,"svg/GemRadarAI-X-Profile.svg","GemRadarAI-X-Profile.webp"],
+  ["GemRadarAI-X-Banner.png","X Header Banner","1500×500","PNG","dark","GemRadarAI-X-Banner.webp",false,"svg/GemRadarAI-X-Banner.svg","GemRadarAI-X-Banner.webp"],
+  ["GemRadarAI-PumpFun-Token.png","Pump.fun Token Art (Symbol Only)","1024×1024","PNG","dark","GemRadarAI-PumpFun-Token.webp",true,"svg/GemRadarAI-PumpFun-Token.svg","GemRadarAI-PumpFun-Token.webp"],
+  ["GemRadarAI-GRADAR-Token.png","$GRADAR Token Art (Ticker Edition)","1024×1024","PNG","dark","GemRadarAI-GRADAR-Token.webp",false,"svg/GemRadarAI-GRADAR-Token.svg","GemRadarAI-GRADAR-Token.webp"],
+  ["GemRadarAI-Launch-Announcement.png","Launch Announcement (16:9)","1920×1080","PNG","dark","GemRadarAI-Launch-Announcement.webp",false,"svg/GemRadarAI-Launch-Announcement.svg","GemRadarAI-Launch-Announcement.webp"],
+  ["og-image.png","OpenGraph Share Card","1200×630","PNG","dark","og-image.webp",false,null,"og-image.webp"],
+  ["favicon.ico","Multi-Size Favicon","16/32/48","ICO","dark","favicon-32x32.png",false],
+  ["favicon.svg","Vector Favicon","Scalable","SVG","checker","favicon.svg",false],
+  ["apple-touch-icon.png","Apple Touch Icon","180×180","PNG","dark","apple-touch-icon.png",false]
+];
+const BRAND_SWATCHES=[
+  ["Matte Obsidian","#0A0B0E"],["Deep Graphite","#111318"],["Anodized Slate","#1A1F28"],
+  ["Titanium Light","#E8ECF2"],["Titanium Mid","#BFC8D4"],["Steel Slate","#7B8696"],
+  ["Precision Emerald","#10B981"],["Radar Cyan","#38BDF8"]
+];
+function dlLink(label,file){
+  const a=node("a",label,"action");
+  a.href="/brand/"+file+"?download=1";
+  a.setAttribute("download",file.split("/").pop());
+  return a;
+}
+function getWalletProvider(){
+  if(typeof window==="undefined")return null;
+  if(window.phantom&&window.phantom.solana&&typeof window.phantom.solana.connect==="function")return {name:"Phantom",provider:window.phantom.solana};
+  if(window.solflare&&typeof window.solflare.connect==="function")return {name:"Solflare",provider:window.solflare};
+  if(window.solana&&window.solana.isPhantom&&typeof window.solana.connect==="function")return {name:"Phantom",provider:window.solana};
+  return null;
+}
+function updateWalletButton(){
+  const b=$("wallet-btn");if(!b)return;
+  if(walletPubkey){
+    b.textContent=(walletProviderName||"SOL")+": "+shortAddr(walletPubkey);
+    b.dataset.connected="true";
+    b.title="Connected read-only ("+walletPubkey+"). Click to disconnect.";
+  }else{
+    b.textContent="Connect Wallet";
+    b.dataset.connected="false";
+    b.title="Read-only Phantom or Solflare connection. Never asks for seed phrases or private keys.";
+  }
+}
+async function toggleWallet(){
+  const found=getWalletProvider();
+  if(walletPubkey){
+    try{if(found&&typeof found.provider.disconnect==="function")await found.provider.disconnect();}catch{}
+    walletPubkey=null;walletProviderName=null;updateWalletButton();
+    if(tab==="Token")render();
+    return;
+  }
+  if(!found){
+    const msg="No Phantom or Solflare browser wallet detected. GemRadar AI never asks for seed phrases or private keys.";
+    if(tab==="Token"){tokenData=tokenData||{};render();}
+    const b=$("wallet-btn");if(b){b.textContent="Install Phantom/Solflare";b.title=msg;setTimeout(updateWalletButton,3500);}
+    return;
+  }
+  try{
+    const resp=await found.provider.connect();
+    const pk=resp&&resp.publicKey?resp.publicKey.toString():(found.provider.publicKey?found.provider.publicKey.toString():null);
+    if(valid(pk)){walletPubkey=pk;walletProviderName=found.name;}
+  }catch{}
+  updateWalletButton();
+  if(tab==="Token")render();
+}
+async function loadTokenData(){
+  try{
+    const r=await fetch("/api/token",{cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if(!r.ok)throw Error();
+    const j=await r.json();
+    if(j&&j.identity)tokenData=j;
+  }catch{}
+  if(tab==="Token")render();
+}
+function renderTokenScreen(list){
+  const s=tokenData||{
+    launched:false,status:"pre-launch",statusLabel:"Token Not Yet Launched",verified:false,buyEnabled:false,
+    identity:{name:"GemRadar AI",symbol:"GRADAR",ticker:"$GRADAR",network:"Solana",launchpad:"Pump.fun",proposedSupply:1000000000,proposedSupplyLabel:"1,000,000,000 (proposed · verify before launch)",mintAddress:null},
+    market:{priceUsd:null,marketCapUsd:null,fdvUsd:null,liquidityUsd:null,volume24hUsd:null,holders:null,bondingCurveProgressPct:null,source:null,fetchedAt:null},
+    tokenomics:{verifiedOnChain:false,totalSupply:null,circulatingSupply:null,founderHoldingsPct:null,publicOrCurveAllocationPct:null,mintAuthorityStatus:"unknown",freezeAuthorityStatus:"unknown",top10HolderConcentrationPct:null,vestingStatus:"not-applicable-prelaunch",vestingProofUrl:null,note:"Token has not been launched. Allocations, circulating supply, authorities, and locking status will only be published after verified on-chain deployment."},
+    links:{solscan:null,pumpFun:null,dexScreener:null,geckoTerminal:null},
+    roadmap:[
+      {phase:"Phase 1 · Identity & Brand System",status:"completed",detail:"Official visual identity, SVG/PNG/WebP assets, favicons, brand guidelines, and downloadable brand kit."},
+      {phase:"Phase 2 · Website & Social Integration",status:"completed",detail:"Unified brand identity, top-bar & footer official links, $GRADAR hub, and read-only wallet UI."},
+      {phase:"Phase 3 · Verified Launch Readiness",status:"pending",detail:"Owner authorization required before any contract deployment, mint verification, or live activation."},
+      {phase:"Phase 4 · Optional Token-Gated Research",status:"planned",detail:"Future opt-in membership tiers for advanced analytics, custom alerts, and whale intelligence."}
+    ],
+    utility:[
+      {feature:"Public multi-chain dashboard (SOL / BNB / ETH)",status:"implemented",detail:"Available now in read-only mode without holding any token."},
+      {feature:"Telegram AI Bot research & risk audits",status:"implemented",detail:"Available via @GemRadarPawanBot with transparent evidence reporting."},
+      {feature:"Read-only Phantom / Solflare wallet connect",status:"implemented",detail:"Public-key connection only; never requests seed phrases or private keys."},
+      {feature:"Advanced multi-chain research alerts",status:"planned",detail:"Future optional token-gated feature; not yet active."},
+      {feature:"Custom whale & wallet intelligence cohorts",status:"planned",detail:"Future optional token-gated feature; not yet active."},
+      {feature:"Extended historical outcome archive",status:"planned",detail:"Future optional token-gated feature; not yet active."},
+      {feature:"Priority Telegram alert channels",status:"planned",detail:"Future optional token-gated feature; not yet active."}
+    ],
+    independenceNotice:"The official $GRADAR token is strictly separated from GemRadar AI's independent V9 token rankings and scoring engine. It receives zero preferential scoring, ranking boosts, fake volume, or guaranteed return claims.",
+    riskDisclosure:"Digital assets carry substantial risk of loss. Nothing on GemRadar AI constitutes financial, legal, or investment advice."
+  };
+  const hero=node("section",undefined,"token-hero");
+  const artBox=node("div",undefined,"token-art-box");
+  const artImg=node("img",undefined,"token-art-img");
+  artImg.src=tokenArtMode==="ticker"?"/brand/GemRadarAI-GRADAR-Token.webp":"/brand/GemRadarAI-PumpFun-Token.webp";
+  artImg.alt=tokenArtMode==="ticker"?"$GRADAR ticker medallion artwork":"$GRADAR symbol-only Pump.fun artwork";
+  artImg.dataset.crop=tokenArtMode==="symbol"?"circle":"square";
+  artImg.onerror=()=>{artImg.src=tokenArtMode==="ticker"?"/brand/GemRadarAI-GRADAR-Token.png":"/brand/GemRadarAI-PumpFun-Token.png";};
+  const sw=node("div",undefined,"token-switch");
+  sw.append(button("Symbol-only",()=>{tokenArtMode="symbol";render();},tokenArtMode==="symbol"),button("Ticker art",()=>{tokenArtMode="ticker";render();},tokenArtMode==="ticker"));
+  artBox.append(artImg,sw);
+
+  const info=node("div",undefined,"hero-copy");
+  const st=node("span",s.statusLabel||"Token Not Yet Launched","token-status-line");
+  st.dataset.live=String(Boolean(s.launched));
+  info.append(
+    st,
+    node("h2",s.identity.ticker+" — Official Token Hub"),
+    node("p",s.launched?"Verified on-chain deployment on "+s.identity.network+". Market observations come strictly from live public feeds; stale or unavailable fields are labeled explicitly.":"Proposed Solana token via "+s.identity.launchpad+". No official contract address has been published yet. Do not buy impostor tokens.")
+  );
+  const ctas=node("div",undefined,"hero-ctas");
+  if(s.launched&&s.buyEnabled&&s.links&&s.links.pumpFun){
+    const buyA=link("Buy on Pump.fun",s.links.pumpFun);if(buyA){buyA.className="action hero-btn-primary";ctas.append(buyA);}
+    if(s.identity.mintAddress)ctas.append(button("Copy Contract",ev=>copy(s.identity.mintAddress,ev.currentTarget)));
+    appendLinks(ctas,[["Solscan",s.links.solscan],["DEX Screener",s.links.dexScreener],["GeckoTerminal",s.links.geckoTerminal]]);
+  }else{
+    const dis=node("button","Buy Disabled — Not Yet Launched","token-buy-disabled");
+    dis.type="button";dis.disabled=true;dis.setAttribute("aria-disabled","true");
+    ctas.append(dis,button("View Brand Kit",()=>setTab("Brand Kit")));
+  }
+  info.append(ctas);
+  hero.append(artBox,info);
+  list.append(hero);
+
+  if(!s.launched){
+    list.append(note("Anti-Scam Notice: Token Not Yet Launched. There is NO official $GRADAR mint address, pool, price, market cap, liquidity, volume, or holder count yet. Verify any future launch exclusively through x.com/GemRadar_AI and gemradar-ai.vercel.app.","warn"));
+  }else if(s.stale||s.error){
+    list.append(note("Live data notice: "+(s.error||"Market observations are currently stale or unavailable."), "warn"));
+  }
+
+  // Identity & Market cards
+  const idCard=node("article",undefined,"full-span");
+  idCard.append(node("h3",s.launched?"Verified Identity & Live Market":"Proposed Identity (Pre-Launch)"));
+  const kv=node("div",undefined,"data-kv");
+  kv.style.marginTop="10px";
+  kv.append(
+    metric("Ticker",s.identity.ticker),
+    metric("Network",s.identity.network),
+    metric("Launchpad",s.identity.launchpad),
+    metric("Proposed Supply",s.identity.proposedSupplyLabel||"1,000,000,000"),
+    metric("Contract Address",s.identity.mintAddress||"Not yet launched"),
+    metric("Price (USD)",s.launched&&s.market&&s.market.priceUsd!=null?price(s.market.priceUsd):"Not yet launched"),
+    metric("Market Cap",s.launched&&s.market&&s.market.marketCapUsd!=null?money(s.market.marketCapUsd):"Unavailable"),
+    metric("FDV",s.launched&&s.market&&s.market.fdvUsd!=null?money(s.market.fdvUsd):"Unavailable"),
+    metric("Liquidity",s.launched&&s.market&&s.market.liquidityUsd!=null?money(s.market.liquidityUsd):"Unavailable"),
+    metric("24h Volume",s.launched&&s.market&&s.market.volume24hUsd!=null?money(s.market.volume24hUsd):"Unavailable"),
+    metric("Holders",s.launched&&s.market&&s.market.holders!=null?String(s.market.holders):"Unavailable"),
+    metric("Bonding Curve",s.launched&&s.market&&s.market.bondingCurveProgressPct!=null?pct(s.market.bondingCurveProgressPct):"Unavailable")
+  );
+  idCard.append(kv);
+  list.append(idCard);
+
+  // Tokenomics (strictly verified on-chain or pending)
+  const tokCard=node("article",undefined,"full-span");
+  tokCard.append(node("h3","Tokenomics & On-Chain Verification"));
+  const tkv=node("div",undefined,"data-kv");tkv.style.marginTop="10px";
+  const tk=s.tokenomics||{};
+  tkv.append(
+    metric("Total Supply (On-Chain)",tk.totalSupply!=null?Number(tk.totalSupply).toLocaleString("en-US"):"Pending launch"),
+    metric("Circulating Supply",tk.circulatingSupply!=null?Number(tk.circulatingSupply).toLocaleString("en-US"):"Pending / Unverified"),
+    metric("Founder Holdings",tk.founderHoldingsPct!=null?pct(tk.founderHoldingsPct):"Pending / Unverified"),
+    metric("Public / Curve Allocation",tk.publicOrCurveAllocationPct!=null?pct(tk.publicOrCurveAllocationPct):"Pending / Unverified"),
+    metric("Mint Authority",tk.mintAuthorityStatus||"unknown"),
+    metric("Freeze Authority",tk.freezeAuthorityStatus||"unknown"),
+    metric("Top 10 Concentration",tk.top10HolderConcentrationPct!=null?pct(tk.top10HolderConcentrationPct):"Pending / Unverified"),
+    metric("Vesting / Locking",tk.vestingProofUrl?"Proof linked":(tk.vestingStatus||"Pending / Unverified"))
+  );
+  tokCard.append(tkv,node("small",tk.note||"No allocations or locking claims are invented prior to on-chain proof.","muted"));
+  if(tk.vestingProofUrl){const vl=link("View Vesting Proof",tk.vestingProofUrl);if(vl)tokCard.append(vl);}
+  list.append(tokCard);
+
+  // Utility Matrix (implemented vs planned)
+  const utilCard=node("article");
+  utilCard.append(node("h3","Utility: Implemented vs Planned"));
+  for(const u of (s.utility||[])){
+    const row=node("div",undefined,"detail");
+    const badge=node("span",u.status==="implemented"?"IMPLEMENTED":"PLANNED","pill-badge");
+    badge.dataset.tone=u.status==="implemented"?"ok":"info";
+    row.append(badge,node("p",u.feature),node("small",u.detail,"muted"));
+    utilCard.append(row);
+  }
+  list.append(utilCard);
+
+  // Roadmap + Wallet/Token-Gating Readiness
+  const roadCard=node("article");
+  roadCard.append(node("h3","Roadmap & Wallet Access"));
+  for(const r of (s.roadmap||[])){
+    const row=node("div",undefined,"detail");
+    const badge=node("span",String(r.status||"planned").toUpperCase(),"pill-badge");
+    badge.dataset.tone=r.status==="completed"?"ok":r.status==="pending"?"warn":"info";
+    row.append(badge,node("p",r.phase),node("small",r.detail,"muted"));
+    roadCard.append(row);
+  }
+  const wBox=node("div",undefined,"detail");
+  wBox.append(
+    node("strong","Solana Wallet (Phantom / Solflare · Read-Only)"),
+    node("p",walletPubkey?("Connected "+walletProviderName+": "+shortAddr(walletPubkey)+" · Token-gated membership is planned for after verified launch."):"Connect a Solana wallet strictly in read-only mode to prepare for optional future token-gated research features. GemRadar AI never requests seed phrases, private keys, or transaction signatures for browsing."),
+    button(walletPubkey?"Disconnect Wallet":"Connect Phantom / Solflare",toggleWallet)
+  );
+  roadCard.append(wBox);
+  list.append(roadCard);
+
+  // Independence & Risk Disclosures
+  const disc=node("article",undefined,"full-span");
+  disc.append(
+    node("h3","Independence Policy & Risk Disclosure"),
+    node("p",s.independenceNotice),
+    node("p",s.riskDisclosure),
+    node("small","Telegram commands: /token · /price · /tokenomics · /contract · /website · /socials · /help","muted")
+  );
+  list.append(disc);
+}
+function renderBrandKitPage(list){
+  const head=node("article",undefined,"full-span");
+  head.append(
+    node("h2","GemRadar AI — Official Brand Kit"),
+    node("p","Approved minimalist titanium & matte obsidian visual identity. Download individual PNG, SVG, WebP, or favicon files below, or grab the complete 4.3 MB archive.")
+  );
+  const actions=node("div",undefined,"actions");
+  actions.append(
+    dlLink("Download Complete Brand Kit (ZIP)","GemRadarAI-Brand-Kit.zip"),
+    dlLink("Download Brand Guidelines (.md)","GemRadarAI-Brand-Guidelines.md"),
+    button("View $GRADAR Hub",()=>setTab("Token"))
+  );
+  head.append(actions);
+  list.append(head);
+
+  const grid=node("div",undefined,"brand-grid");
+  for(const item of BRAND_DOWNLOADS){
+    const [file,label,dims,fmt,bg,previewFile,circle,svgFile,webpFile]=item;
+    const card=node("div",undefined,"brand-card");
+    const pv=node("div",undefined,"brand-preview");
+    pv.dataset.bg=bg;
+    const im=node("img");im.src="/brand/"+previewFile;im.alt=label;im.loading="lazy";
+    if(circle)im.dataset.circle="true";
+    im.onerror=()=>{im.src="/brand/"+file;};
+    pv.append(im);
+    const meta=node("small",dims+" · "+fmt+(circle?" · Circular-crop safe":""),"muted");
+    const dl=node("div",undefined,"actions");
+    dl.append(dlLink("Download "+fmt.split(" ")[0],file));
+    if(svgFile)dl.append(dlLink("SVG",svgFile));
+    if(webpFile)dl.append(dlLink("WebP",webpFile));
+    card.append(pv,node("strong",label),meta,dl);
+    grid.append(card);
+  }
+  list.append(grid);
+
+  const pal=node("article",undefined,"full-span");
+  pal.append(node("h3","Official Color Palette (HEX)"));
+  const sg=node("div",undefined,"swatch-grid");sg.style.marginTop="10px";
+  for(const [name,hex] of BRAND_SWATCHES){
+    const sw=node("div",undefined,"swatch");
+    const chip=node("div",undefined,"swatch-chip");chip.style.background=hex;
+    const info=node("div",undefined,"swatch-info");
+    info.append(node("strong",name),node("span",hex));
+    sw.append(chip,info);sg.append(sw);
+  }
+  pal.append(sg);
+  list.append(pal);
 }
 
 function render(){
@@ -1525,6 +1924,7 @@ function render(){
   document.documentElement.lang=lang;
   document.documentElement.dir=lang==="ar"?"rtl":"ltr";
   updateMiniAppNote();
+  updateWalletButton();
   syncTelegramBackButton();
   renderHeartbeat();
   const nextLangIdx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;
@@ -1535,12 +1935,29 @@ function render(){
   $("intro").textContent=t("Read-only token research. Sampled coverage; no trading.","नए टोकन की जांच। सीमित सैंपल; कोई ट्रेड नहीं।");
   document.body.dataset.ranking=String(tab==="AI Top 10");
   renderNavControls();
+  const showControls=!["Help","Token","Brand Kit"].includes(tab);
+  if($("network-toolbar"))$("network-toolbar").hidden=!showControls;
+  if($("filter-toolbar"))$("filter-toolbar").hidden=!showControls;
+  if($("stats"))$("stats").hidden=!showControls;
+  if($("fresh"))$("fresh").hidden=!showControls;
+  if($("advanced-nav"))$("advanced-nav").hidden=!showControls;
+  const heroEl=document.querySelector(".hero-banner");
+  if(heroEl)heroEl.hidden=["Token","Brand Kit"].includes(tab);
 
   if(tab==="Help"){const list=$("list");list.replaceChildren();guideScreen(list);renderDossier();return;}
+  if(tab==="Token"){const list=$("list");list.replaceChildren();renderTokenScreen(list);renderDossier();return;}
+  if(tab==="Brand Kit"){const list=$("list");list.replaceChildren();renderBrandKitPage(list);renderDossier();return;}
   if(!data){
     const list=$("list");list.replaceChildren();
-    list.append(note(apiStale?"Cannot reach the research service. Retry with Refresh.":"Loading live observations…",apiStale?"warn":undefined));
-    if(!apiStale)renderSkeletons(list);
+    if(!apiStale){
+      const ld=node("div",undefined,"brand-loading");
+      const li=node("img");li.src="/brand/GemRadarAI-PumpFun-Token.webp";li.alt="Loading";li.onerror=()=>{li.src="/favicon.svg";};
+      ld.append(li,node("span","Loading live GemRadar AI observations…"));
+      list.append(ld);
+      renderSkeletons(list);
+    }else{
+      list.append(note("Cannot reach the research service. Retry with Refresh.","warn"));
+    }
     list.setAttribute("role","status");
     renderDossier();
     return;
@@ -1627,13 +2044,16 @@ async function load(){
 
 $("theme").onclick=cycleTheme;
 $("help").onclick=()=>setTab("Help");
+if($("wallet-btn"))$("wallet-btn").onclick=toggleWallet;
+if($("hero-explore"))$("hero-explore").onclick=()=>{setTab("AI Top 10");const el=$("stats");if(el)el.scrollIntoView({behavior:"smooth",block:"start"});};
+if($("hero-token"))$("hero-token").onclick=()=>setTab("Token");
 $("menu-toggle").onclick=toggleDrawer;
 $("drawer-backdrop").onclick=closeDrawer;
 $("inspector-backdrop").onclick=closeDossier;
 $("network").onchange=()=>{tab="New";$("search").value="";render()};
 $("filter").onchange=render;
 $("sort").onchange=render;
-$("refresh").onclick=()=>load();
+$("refresh").onclick=()=>{load();loadTokenData();};
 $("search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(render,200);};
 const setLang=v=>{lang=LANG_CODES.includes(v)?v:"en";try{localStorage.setItem("gemradar-lang",lang)}catch{}render();};
 $("lang").onclick=()=>{const idx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;setLang(LANG_CODES[idx]);};
@@ -1642,15 +2062,18 @@ document.addEventListener("keydown",ev=>{
   if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==="k"){ev.preventDefault();$("search").focus();}
   if(ev.key==="Escape"){closeDrawer();moreOpen=false;closeDossier();renderMoreSheet();}
 });
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Date.now()-lastLoadedAt>45000)load();});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Date.now()-lastLoadedAt>45000){load();loadTokenData();}});
 
-if(new URLSearchParams(location.search).get("view")==="help")tab="Help";
-if(new URLSearchParams(location.search).get("view")==="top10")tab="AI Top 10";
+const reqView=new URLSearchParams(location.search).get("view");
+if(reqView==="help")tab="Help";
+if(reqView==="top10")tab="AI Top 10";
+if(reqView==="token"||reqView==="gradar")tab="Token";
+if(reqView==="brand"||reqView==="assets")tab="Brand Kit";
 const requestedNetwork=new URLSearchParams(location.search).get("network");
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
 const initial=new URLSearchParams(location.search).get("mint");
 if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
-restoreView();applyTheme();render();verifyMiniAppSession();load();setInterval(()=>{if(document.visibilityState==="visible")load();},30000);
+restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();load();loadTokenData();setInterval(()=>{if(document.visibilityState==="visible")load();},30000);
 setInterval(()=>{if(document.visibilityState==="visible"&&!apiStale&&data&&data.top10&&data.top10.views){
   const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
   if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}

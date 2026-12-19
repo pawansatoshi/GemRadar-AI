@@ -14,6 +14,10 @@
     {
       "source": "/api/telegram/webhook",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/telegram/webhook"
+    },
+    {
+      "source": "/api/token",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/token"
     }
   ],
   "headers": [
@@ -23,6 +27,19 @@
         {
           "key": "Cache-Control",
           "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/brand/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
         }
       ]
     }

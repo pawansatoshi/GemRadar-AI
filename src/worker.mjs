@@ -42,6 +42,7 @@ import {aiGatewayStatus,requestAdvisoryNote} from "./ai-gateway.mjs";
 import {exportBackup,restoreBackup} from "./backup-restore.mjs";
 import {identityKey,resolveTokenIdentity,hasResolvedIdentity,isPoolMintMismatch,sanitizeIdentityLabel} from "./token-identity.mjs";
 import {hotBatchForMarket,hotBatchForAudit,tierSummary} from "./adaptive-tiers.mjs";
+import {fetchGradarTokenSnapshot,formatTelegramTokenCommand} from "./gradar-token.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const isEvmAddr = x => typeof x === "string" && /^0x[0-9a-fA-F]{40}$/.test(x.trim());
@@ -1526,11 +1527,17 @@ export class Radar {
       {command:"alerts",description:"Recent delivered alert history"},
       {command:"lang",description:"Switch between 7 languages (RTL Arabic)"},
       {command:"calc",description:"Hypothetical P/L calculator"},
+      {command:"token",description:"Official $GRADAR status & overview"},
+      {command:"price",description:"$GRADAR price (post-launch only)"},
+      {command:"tokenomics",description:"$GRADAR supply & independence policy"},
+      {command:"contract",description:"$GRADAR contract (post-launch only)"},
+      {command:"website",description:"Official GemRadar AI website link"},
+      {command:"socials",description:"Verified X, Bot, GitHub & support"},
       {command:"help",description:"How to use & safety disclaimer"}
     ];
     try{
       await this.telegramApi("setMyCommands",{commands},5000);
-      await this.telegramApi("setMyDescription",{description:"GemRadar AI V9 monitors Solana, BNB Chain, and Ethereum launches with multi-provider security screening, hybrid mathematical intelligence, and transparent evidence scoring. Research only; never trading or financial advice."},5000);
+      await this.telegramApi("setMyDescription",{description:"GemRadar AI — Discover. Research. Verify. Autonomous multi-chain token intelligence for Solana, BNB Chain & Ethereum with multi-provider security screening and transparent evidence scoring. Research only; never trading or financial advice."},5000);
     }catch{}
   }
   async isWebhookActive(){
@@ -1677,7 +1684,12 @@ export class Radar {
     const getCachedRank=()=>{if(this.lastComputedRank&&Date.now()-Date.parse(this.lastComputedRank.at??"")<45000)return this.lastComputedRank;this.lastComputedRank=this.top10();return this.lastComputedRank;};
     if(limited&&["/whales","/refresh"].includes(cmd)){reply="GemRadar AI | Research pacing\nThis operation is temporarily deferred to preserve the daily infrastructure budget. Existing research reports and status remain available.";keyboard=homeKeyboard();}
     else if(cmd==="/lang"||cmd==="/language"){if(languages.includes(args[0])){language=args[0];this.put("bot_language",language);reply="🌐 "+t("saved")+" · "+t("self");keyboard=homeKeyboard();}else{reply="🌐 Choose language / भाषा चुनें / Selecciona idioma / اختر اللغة / Dil seçin / Pilih bahasa";keyboard=languageKeyboard();}localized=true;}
-    else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body;keyboard=helpKeyboard();localized=true;}
+    else if(cmd==="/help"){const topic=localTopic(language,args[0]);reply="📘 GemRadar AI\n"+topic.title+"\n\n"+topic.body+"\n\nOfficial: https://gemradar-ai.vercel.app/ · X: https://x.com/GemRadar_AI · Commands: /token /price /tokenomics /contract /website /socials";keyboard=helpKeyboard();localized=true;}
+    else if(["/token","/price","/tokenomics","/contract","/website","/socials"].includes(cmd)){
+      const snap=await fetchGradarTokenSnapshot(this.env,{cache:this.gradarCache,onCacheUpdate:c=>{this.gradarCache=c;}});
+      const formatted=formatTelegramTokenCommand(cmd,snap);
+      reply=formatted.text;keyboard=formatted.keyboard;localized=true;
+    }
     else if(cmd==="/calc"){const values=args.map(Number);const r=values.length>=3&&values.length<=5?calculatePlan(...values):null;reply=localCalc(language,r);keyboard=helpKeyboard();localized=true;}
     else if(cmd==="/menu"&&args[0]){
       const sec=["discovery","research","watchlist","alerts","settings"].includes(args[0])?args[0]:"discovery";
@@ -1857,6 +1869,10 @@ export class Radar {
     const path=new URL(request.url).pathname,previewMode=Boolean(this.env?.PREVIEW_MODE);
     const previewStatus={state:"preview",mode:"Preview mode (scheduled jobs & Telegram disabled)",source:"None (preview mode)"};
     const previewTelegram={state:"disabled",reason:"Telegram delivery disabled in preview mode"};
+    if(path==="/token"&&request.method==="GET"){
+      const snap=await fetchGradarTokenSnapshot(this.env,{cache:this.gradarCache,onCacheUpdate:c=>{this.gradarCache=c;}});
+      return json(snap);
+    }
     if(path==="/telegram/webhook"&&request.method==="POST"){
       if(previewMode)return json({ok:false,previewMode:true,reason:"Telegram webhook disabled in preview mode"});
       const expected=await this.telegramWebhookSecret(),provided=request.headers.get("X-Telegram-Bot-Api-Secret-Token")??"";
@@ -1971,6 +1987,6 @@ export default {
     if(p==="/api/admin/export"&&(req.method==="GET"||req.method==="POST")){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/export",{method:req.method,headers:req.headers});}
     if(p==="/api/admin/import"&&req.method==="POST"){const raw=await req.text();const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/import"+q,{method:"POST",headers:req.headers,body:raw});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };
