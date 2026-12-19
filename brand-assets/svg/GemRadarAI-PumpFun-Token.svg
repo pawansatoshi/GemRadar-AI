@@ -1,0 +1,224 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="pf-bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#1E2530"/>
+      <stop offset="58%" stop-color="#0E1116"/>
+      <stop offset="100%" stop-color="#050608"/>
+    </radialGradient>
+    <linearGradient id="pf-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#334155" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.45"/>
+    </linearGradient>
+    
+    <!-- Outer titanium ring gradients -->
+    <linearGradient id="pf-ring-main" x1="12%" y1="8%" x2="88%" y2="92%">
+      
+        <stop offset="0%" stop-color="#E8ECF2"/>
+        <stop offset="26%" stop-color="#BFC8D4"/>
+        <stop offset="54%" stop-color="#7B8696"/>
+        <stop offset="82%" stop-color="#4A5463"/>
+        <stop offset="100%" stop-color="#A8B2C0"/>
+      
+    </linearGradient>
+
+    <linearGradient id="pf-ring-subtle" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#E5E9F0" stop-opacity="0.48"/>
+        <stop offset="50%" stop-color="#7B8594" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="#C8D0DC" stop-opacity="0.32"/>
+      
+    </linearGradient>
+
+    <!-- Precision emerald-to-cyan radar sweep arc (restrained accent) -->
+    <linearGradient id="pf-sweep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#10B981" stop-opacity="0.85"/>
+      <stop offset="88%" stop-color="#34D399" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Subtle radar cone sheen -->
+    <radialGradient id="pf-sweep-wash" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#10B981" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 8-Facet Machined Titanium Gemstone Gradients -->
+    <!-- Top-left crown facet (brightest key light) -->
+    <linearGradient id="pf-f-tl" x1="10%" y1="0%" x2="90%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="55%" stop-color="#E2E6EC"/>
+        <stop offset="100%" stop-color="#B9C1CD"/>
+      
+    </linearGradient>
+
+    <!-- Top-right crown facet (cool silver) -->
+    <linearGradient id="pf-f-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#DCE1E8"/>
+        <stop offset="100%" stop-color="#8B94A3"/>
+      
+    </linearGradient>
+
+    <!-- Right upper pavilion facet -->
+    <linearGradient id="pf-f-ru" x1="0%" y1="15%" x2="100%" y2="85%">
+      
+        <stop offset="0%" stop-color="#A6B0BE"/>
+        <stop offset="100%" stop-color="#586170"/>
+      
+    </linearGradient>
+
+    <!-- Right lower pavilion facet (deepest anodized slate) -->
+    <linearGradient id="pf-f-rd" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#5B6473"/>
+        <stop offset="100%" stop-color="#252B35"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-right pavilion facet -->
+    <linearGradient id="pf-f-br" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#6F7887"/>
+        <stop offset="100%" stop-color="#2D3440"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-left pavilion facet -->
+    <linearGradient id="pf-f-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#949DAC"/>
+        <stop offset="100%" stop-color="#48515F"/>
+      
+    </linearGradient>
+
+    <!-- Left lower facet -->
+    <linearGradient id="pf-f-ld" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#B8C0CC"/>
+        <stop offset="100%" stop-color="#616B7A"/>
+      
+    </linearGradient>
+
+    <!-- Left upper facet (bright brushed silver) -->
+    <linearGradient id="pf-f-lu" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#F2F4F7"/>
+        <stop offset="100%" stop-color="#AEB6C2"/>
+      
+    </linearGradient>
+
+    <!-- Central table facet (precision optical plane) -->
+    <linearGradient id="pf-table" x1="18%" y1="12%" x2="82%" y2="88%">
+      
+        <stop offset="0%" stop-color="#222731"/>
+        <stop offset="48%" stop-color="#0E1117"/>
+        <stop offset="100%" stop-color="#1A2029"/>
+      
+    </linearGradient>
+
+    <!-- Edge bevel stroke -->
+    <linearGradient id="pf-bevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#CBD5E1" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#E2E8F0" stop-opacity="0.58"/>
+      
+    </linearGradient>
+
+    <!-- AI optical core iris -->
+    <linearGradient id="pf-iris" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <radialGradient id="pf-core-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.36"/>
+      <stop offset="58%" stop-color="#10B981" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="pf-core-node" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#D1FAE5"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </radialGradient>
+  
+  </defs>
+  <rect width="1024" height="1024" fill="url(#pf-bg)"/>
+  <!-- High-contrast machined coin bezel ring (survives circular crop & 32px thumbnail) -->
+  <circle cx="512" cy="512" r="466" fill="none" stroke="url(#pf-rim)" stroke-width="6"/>
+  <g transform="translate(512 512) scale(1.06) translate(-512 -512)">
+    
+  <g id="pf-emblem">
+    <!-- Subtle outer radial aura wash (radar scanning field) -->
+    <path d="M 562.94 149.56 A 366 366 0 0 1 877.11 486.47 L 647.67 502.51 A 136 136 0 0 0 530.93 377.32 Z" fill="url(#pf-sweep-wash)"/>
+
+    <!-- Subtle calibration tick ring -->
+    
+
+    <!-- Primary outer machined titanium aperture ring (symmetrical open arcs) -->
+    <path d="M 613.43 158.26 A 368 368 0 0 1 613.43 865.74 L 608.75 849.4 A 351 351 0 0 0 608.75 174.6 Z" fill="url(#pf-ring-main)"/>
+    <path d="M 410.57 865.74 A 368 368 0 0 1 410.57 158.26 L 415.25 174.6 A 351 351 0 0 0 415.25 849.4 Z" fill="url(#pf-ring-main)"/>
+
+    <!-- Cardinal titanium precision bridge notches -->
+    <rect x="508.5" y="138" width="7" height="36" rx="3.5" fill="url(#pf-ring-main)"/>
+    <rect x="508.5" y="850" width="7" height="36" rx="3.5" fill="url(#pf-ring-main)"/>
+    <rect x="138" y="508.5" width="36" height="7" rx="3.5" fill="url(#pf-ring-main)"/>
+    <rect x="850" y="508.5" width="36" height="7" rx="3.5" fill="url(#pf-ring-main)"/>
+
+    <!-- Subtle precision radar sweep arc (emerald -> cyan glint) -->
+    <path d="M 604.34 189.98 A 335 335 0 0 1 846.18 488.63 L 840.2 489.05 A 329 329 0 0 0 602.68 195.74 Z" fill="url(#pf-sweep)"/>
+    <circle cx="843.19" cy="488.84" r="7" fill="#38BDF8"/>
+
+    <!-- Secondary concentric radar orbit -->
+    <circle cx="512" cy="512" r="294" fill="none" stroke="url(#pf-ring-subtle)" stroke-width="3"/>
+    <!-- Opposite whisper-thin arc accent for dynamic balance -->
+    <path d="M 383.12 776.25 A 294 294 0 0 1 226.73 583.13" fill="none" stroke="url(#pf-ring-main)" stroke-width="5.5" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Soft optical shadow behind gemstone -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="#000000" opacity="0.38" transform="translate(0, 10)"/>
+
+    <!-- 8-Facet Precision-Cut Titanium Gemstone Crown -->
+    <polygon points="512,264 673.22,350.78 608.17,415.83 512,376" fill="url(#pf-f-tr)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="673.22,350.78 760,512 648,512 608.17,415.83" fill="url(#pf-f-ru)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="760,512 673.22,673.22 608.17,608.17 648,512" fill="url(#pf-f-rd)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="673.22,673.22 512,760 512,648 608.17,608.17" fill="url(#pf-f-br)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="512,760 350.78,673.22 415.83,608.17 512,648" fill="url(#pf-f-bl)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="350.78,673.22 264,512 376,512 415.83,608.17" fill="url(#pf-f-ld)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="264,512 350.78,350.78 415.83,415.83 376,512" fill="url(#pf-f-lu)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="350.78,350.78 512,264 512,376 415.83,415.83" fill="url(#pf-f-tl)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Specular rim bevel along outer crown silhouette -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="none" stroke="url(#pf-bevel)" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- Precision recessed obsidian table plane -->
+    <polygon points="512,376 608.17,415.83 648,512 608.17,608.17 512,648 415.83,608.17 376,512 415.83,415.83" fill="url(#pf-table)" stroke="url(#pf-bevel)" stroke-width="2.4" stroke-linejoin="round"/>
+
+    <!-- Subtle internal crosshair guides on table -->
+    <line x1="512" y1="394" x2="512" y2="444" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="512" y1="580" x2="512" y2="630" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="394" y1="512" x2="444" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="580" y1="512" x2="630" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- Whisper-soft emerald core ambiance -->
+    <circle cx="512" cy="512" r="94" fill="url(#pf-core-glow)"/>
+
+    <!-- Central optical aperture ring (emerald -> cyan precision iris) -->
+    <circle cx="512" cy="512" r="58" fill="none" stroke="url(#pf-iris)" stroke-width="8"/>
+    <circle cx="512" cy="512" r="44" fill="none" stroke="#FFFFFF" stroke-width="1" opacity="0.22"/>
+
+    <!-- 4-Point Precision AI Focal Star / Reticle inside aperture -->
+    <polygon points="512,477 522.5,501.5 547,512 522.5,522.5 512,547 501.5,522.5 477,512 501.5,501.5" fill="url(#pf-core-node)"/>
+
+    <!-- Ultra-crisp top bevel specular glint along true octagonal crown edges -->
+    <polyline points="264,512 350.78,350.78 512,264" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
+    <polyline points="512,264 673.22,350.78 760,512" fill="none" stroke="#E2E8F0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.42"/>
+    <polyline points="350.78,350.78 415.83,415.83" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.5"/>
+  </g>
+  </g>
+</svg>

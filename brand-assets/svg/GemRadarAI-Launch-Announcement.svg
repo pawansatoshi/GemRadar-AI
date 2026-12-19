@@ -1,0 +1,560 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <radialGradient id="la-bg" cx="72%" cy="50%" r="74%">
+      <stop offset="0%" stop-color="#1A202B"/>
+      <stop offset="48%" stop-color="#0C0F14"/>
+      <stop offset="100%" stop-color="#060709"/>
+    </radialGradient>
+    <linearGradient id="la-top-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0A0B0E" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="la-title" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#E8ECF2"/>
+      <stop offset="100%" stop-color="#B0BAC8"/>
+    </linearGradient>
+    <linearGradient id="la-rule" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="la-card-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#64748B" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="la-card-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#151A24" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0A0D12" stop-opacity="0.96"/>
+    </linearGradient>
+    
+    <!-- Outer titanium ring gradients -->
+    <linearGradient id="la-ring-main" x1="12%" y1="8%" x2="88%" y2="92%">
+      
+        <stop offset="0%" stop-color="#E8ECF2"/>
+        <stop offset="26%" stop-color="#BFC8D4"/>
+        <stop offset="54%" stop-color="#7B8696"/>
+        <stop offset="82%" stop-color="#4A5463"/>
+        <stop offset="100%" stop-color="#A8B2C0"/>
+      
+    </linearGradient>
+
+    <linearGradient id="la-ring-subtle" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#E5E9F0" stop-opacity="0.48"/>
+        <stop offset="50%" stop-color="#7B8594" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="#C8D0DC" stop-opacity="0.32"/>
+      
+    </linearGradient>
+
+    <!-- Precision emerald-to-cyan radar sweep arc (restrained accent) -->
+    <linearGradient id="la-sweep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#10B981" stop-opacity="0.72"/>
+      <stop offset="88%" stop-color="#34D399" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Subtle radar cone sheen -->
+    <radialGradient id="la-sweep-wash" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#10B981" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 8-Facet Machined Titanium Gemstone Gradients -->
+    <!-- Top-left crown facet (brightest key light) -->
+    <linearGradient id="la-f-tl" x1="10%" y1="0%" x2="90%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="55%" stop-color="#E2E6EC"/>
+        <stop offset="100%" stop-color="#B9C1CD"/>
+      
+    </linearGradient>
+
+    <!-- Top-right crown facet (cool silver) -->
+    <linearGradient id="la-f-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#DCE1E8"/>
+        <stop offset="100%" stop-color="#8B94A3"/>
+      
+    </linearGradient>
+
+    <!-- Right upper pavilion facet -->
+    <linearGradient id="la-f-ru" x1="0%" y1="15%" x2="100%" y2="85%">
+      
+        <stop offset="0%" stop-color="#A6B0BE"/>
+        <stop offset="100%" stop-color="#586170"/>
+      
+    </linearGradient>
+
+    <!-- Right lower pavilion facet (deepest anodized slate) -->
+    <linearGradient id="la-f-rd" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#5B6473"/>
+        <stop offset="100%" stop-color="#252B35"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-right pavilion facet -->
+    <linearGradient id="la-f-br" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#6F7887"/>
+        <stop offset="100%" stop-color="#2D3440"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-left pavilion facet -->
+    <linearGradient id="la-f-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#949DAC"/>
+        <stop offset="100%" stop-color="#48515F"/>
+      
+    </linearGradient>
+
+    <!-- Left lower facet -->
+    <linearGradient id="la-f-ld" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#B8C0CC"/>
+        <stop offset="100%" stop-color="#616B7A"/>
+      
+    </linearGradient>
+
+    <!-- Left upper facet (bright brushed silver) -->
+    <linearGradient id="la-f-lu" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#F2F4F7"/>
+        <stop offset="100%" stop-color="#AEB6C2"/>
+      
+    </linearGradient>
+
+    <!-- Central table facet (precision optical plane) -->
+    <linearGradient id="la-table" x1="18%" y1="12%" x2="82%" y2="88%">
+      
+        <stop offset="0%" stop-color="#222731"/>
+        <stop offset="48%" stop-color="#0E1117"/>
+        <stop offset="100%" stop-color="#1A2029"/>
+      
+    </linearGradient>
+
+    <!-- Edge bevel stroke -->
+    <linearGradient id="la-bevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#CBD5E1" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#E2E8F0" stop-opacity="0.58"/>
+      
+    </linearGradient>
+
+    <!-- AI optical core iris -->
+    <linearGradient id="la-iris" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <radialGradient id="la-core-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.36"/>
+      <stop offset="58%" stop-color="#10B981" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="la-core-node" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#D1FAE5"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </radialGradient>
+  
+    
+    <!-- Outer titanium ring gradients -->
+    <linearGradient id="la-mini-ring-main" x1="12%" y1="8%" x2="88%" y2="92%">
+      
+        <stop offset="0%" stop-color="#E8ECF2"/>
+        <stop offset="26%" stop-color="#BFC8D4"/>
+        <stop offset="54%" stop-color="#7B8696"/>
+        <stop offset="82%" stop-color="#4A5463"/>
+        <stop offset="100%" stop-color="#A8B2C0"/>
+      
+    </linearGradient>
+
+    <linearGradient id="la-mini-ring-subtle" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#E5E9F0" stop-opacity="0.48"/>
+        <stop offset="50%" stop-color="#7B8594" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="#C8D0DC" stop-opacity="0.32"/>
+      
+    </linearGradient>
+
+    <!-- Precision emerald-to-cyan radar sweep arc (restrained accent) -->
+    <linearGradient id="la-mini-sweep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#10B981" stop-opacity="0.72"/>
+      <stop offset="88%" stop-color="#34D399" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Subtle radar cone sheen -->
+    <radialGradient id="la-mini-sweep-wash" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#10B981" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 8-Facet Machined Titanium Gemstone Gradients -->
+    <!-- Top-left crown facet (brightest key light) -->
+    <linearGradient id="la-mini-f-tl" x1="10%" y1="0%" x2="90%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="55%" stop-color="#E2E6EC"/>
+        <stop offset="100%" stop-color="#B9C1CD"/>
+      
+    </linearGradient>
+
+    <!-- Top-right crown facet (cool silver) -->
+    <linearGradient id="la-mini-f-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#DCE1E8"/>
+        <stop offset="100%" stop-color="#8B94A3"/>
+      
+    </linearGradient>
+
+    <!-- Right upper pavilion facet -->
+    <linearGradient id="la-mini-f-ru" x1="0%" y1="15%" x2="100%" y2="85%">
+      
+        <stop offset="0%" stop-color="#A6B0BE"/>
+        <stop offset="100%" stop-color="#586170"/>
+      
+    </linearGradient>
+
+    <!-- Right lower pavilion facet (deepest anodized slate) -->
+    <linearGradient id="la-mini-f-rd" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#5B6473"/>
+        <stop offset="100%" stop-color="#252B35"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-right pavilion facet -->
+    <linearGradient id="la-mini-f-br" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#6F7887"/>
+        <stop offset="100%" stop-color="#2D3440"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-left pavilion facet -->
+    <linearGradient id="la-mini-f-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#949DAC"/>
+        <stop offset="100%" stop-color="#48515F"/>
+      
+    </linearGradient>
+
+    <!-- Left lower facet -->
+    <linearGradient id="la-mini-f-ld" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#B8C0CC"/>
+        <stop offset="100%" stop-color="#616B7A"/>
+      
+    </linearGradient>
+
+    <!-- Left upper facet (bright brushed silver) -->
+    <linearGradient id="la-mini-f-lu" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#F2F4F7"/>
+        <stop offset="100%" stop-color="#AEB6C2"/>
+      
+    </linearGradient>
+
+    <!-- Central table facet (precision optical plane) -->
+    <linearGradient id="la-mini-table" x1="18%" y1="12%" x2="82%" y2="88%">
+      
+        <stop offset="0%" stop-color="#222731"/>
+        <stop offset="48%" stop-color="#0E1117"/>
+        <stop offset="100%" stop-color="#1A2029"/>
+      
+    </linearGradient>
+
+    <!-- Edge bevel stroke -->
+    <linearGradient id="la-mini-bevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+        <stop offset="45%" stop-color="#CBD5E1" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#E2E8F0" stop-opacity="0.58"/>
+      
+    </linearGradient>
+
+    <!-- AI optical core iris -->
+    <linearGradient id="la-mini-iris" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <radialGradient id="la-mini-core-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.36"/>
+      <stop offset="58%" stop-color="#10B981" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="la-mini-core-node" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#D1FAE5"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </radialGradient>
+  
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="1920" height="1080" fill="url(#la-bg)"/>
+  <rect width="1920" height="360" fill="url(#la-top-sheen)"/>
+
+  <!-- Subtle architectural coordinate grid -->
+  <g stroke="#CBD5E1" stroke-width="0.75" opacity="0.04">
+    <line x1="128" y1="0" x2="128" y2="1080"/>
+    <line x1="1792" y1="0" x2="1792" y2="1080"/>
+    <line x1="0" y1="108" x2="1920" y2="108"/>
+    <line x1="0" y1="972" x2="1920" y2="972"/>
+  </g>
+
+  <!-- Ambient concentric radar rings behind right showcase -->
+  <g fill="none" stroke="#CBD5E1">
+    <circle cx="1390" cy="540" r="340" stroke-width="1" opacity="0.1"/>
+    <circle cx="1390" cy="540" r="460" stroke-width="0.9" opacity="0.065"/>
+    <circle cx="1390" cy="540" r="590" stroke-width="0.8" opacity="0.04"/>
+  </g>
+
+  <!-- Top Brand Lockup -->
+  <g transform="translate(128, 108)">
+    <g transform="translate(26 24) scale(0.064) translate(-512 -512)">
+      
+  <g id="la-mini-emblem">
+    <!-- Subtle outer radial aura wash (radar scanning field) -->
+    <path d="M 562.94 149.56 A 366 366 0 0 1 877.11 486.47 L 647.67 502.51 A 136 136 0 0 0 530.93 377.32 Z" fill="url(#la-mini-sweep-wash)"/>
+
+    <!-- Subtle calibration tick ring -->
+    
+
+    <!-- Primary outer machined titanium aperture ring (symmetrical open arcs) -->
+    <path d="M 613.43 158.26 A 368 368 0 0 1 613.43 865.74 L 608.75 849.4 A 351 351 0 0 0 608.75 174.6 Z" fill="url(#la-mini-ring-main)"/>
+    <path d="M 410.57 865.74 A 368 368 0 0 1 410.57 158.26 L 415.25 174.6 A 351 351 0 0 0 415.25 849.4 Z" fill="url(#la-mini-ring-main)"/>
+
+    <!-- Cardinal titanium precision bridge notches -->
+    <rect x="508.5" y="138" width="7" height="36" rx="3.5" fill="url(#la-mini-ring-main)"/>
+    <rect x="508.5" y="850" width="7" height="36" rx="3.5" fill="url(#la-mini-ring-main)"/>
+    <rect x="138" y="508.5" width="36" height="7" rx="3.5" fill="url(#la-mini-ring-main)"/>
+    <rect x="850" y="508.5" width="36" height="7" rx="3.5" fill="url(#la-mini-ring-main)"/>
+
+    <!-- Subtle precision radar sweep arc (emerald -> cyan glint) -->
+    <path d="M 604.34 189.98 A 335 335 0 0 1 846.18 488.63 L 840.2 489.05 A 329 329 0 0 0 602.68 195.74 Z" fill="url(#la-mini-sweep)"/>
+    <circle cx="843.19" cy="488.84" r="7" fill="#38BDF8"/>
+
+    <!-- Secondary concentric radar orbit -->
+    <circle cx="512" cy="512" r="294" fill="none" stroke="url(#la-mini-ring-subtle)" stroke-width="3"/>
+    <!-- Opposite whisper-thin arc accent for dynamic balance -->
+    <path d="M 383.12 776.25 A 294 294 0 0 1 226.73 583.13" fill="none" stroke="url(#la-mini-ring-main)" stroke-width="5.5" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Soft optical shadow behind gemstone -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="#000000" opacity="0.38" transform="translate(0, 10)"/>
+
+    <!-- 8-Facet Precision-Cut Titanium Gemstone Crown -->
+    <polygon points="512,264 673.22,350.78 608.17,415.83 512,376" fill="url(#la-mini-f-tr)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="673.22,350.78 760,512 648,512 608.17,415.83" fill="url(#la-mini-f-ru)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="760,512 673.22,673.22 608.17,608.17 648,512" fill="url(#la-mini-f-rd)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="673.22,673.22 512,760 512,648 608.17,608.17" fill="url(#la-mini-f-br)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="512,760 350.78,673.22 415.83,608.17 512,648" fill="url(#la-mini-f-bl)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="350.78,673.22 264,512 376,512 415.83,608.17" fill="url(#la-mini-f-ld)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="264,512 350.78,350.78 415.83,415.83 376,512" fill="url(#la-mini-f-lu)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="350.78,350.78 512,264 512,376 415.83,415.83" fill="url(#la-mini-f-tl)" stroke="#0B0E14" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Specular rim bevel along outer crown silhouette -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="none" stroke="url(#la-mini-bevel)" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- Precision recessed obsidian table plane -->
+    <polygon points="512,376 608.17,415.83 648,512 608.17,608.17 512,648 415.83,608.17 376,512 415.83,415.83" fill="url(#la-mini-table)" stroke="url(#la-mini-bevel)" stroke-width="2.4" stroke-linejoin="round"/>
+
+    <!-- Subtle internal crosshair guides on table -->
+    <line x1="512" y1="394" x2="512" y2="444" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="512" y1="580" x2="512" y2="630" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="394" y1="512" x2="444" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="580" y1="512" x2="630" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- Whisper-soft emerald core ambiance -->
+    <circle cx="512" cy="512" r="94" fill="url(#la-mini-core-glow)"/>
+
+    <!-- Central optical aperture ring (emerald -> cyan precision iris) -->
+    <circle cx="512" cy="512" r="58" fill="none" stroke="url(#la-mini-iris)" stroke-width="8"/>
+    <circle cx="512" cy="512" r="44" fill="none" stroke="#FFFFFF" stroke-width="1" opacity="0.22"/>
+
+    <!-- 4-Point Precision AI Focal Star / Reticle inside aperture -->
+    <polygon points="512,477 522.5,501.5 547,512 522.5,522.5 512,547 501.5,522.5 477,512 501.5,501.5" fill="url(#la-mini-core-node)"/>
+
+    <!-- Ultra-crisp top bevel specular glint along true octagonal crown edges -->
+    <polyline points="264,512 350.78,350.78 512,264" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
+    <polyline points="512,264 673.22,350.78 760,512" fill="none" stroke="#E2E8F0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.42"/>
+    <polyline points="350.78,350.78 415.83,415.83" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.5"/>
+  </g>
+    </g>
+    <text x="68" y="33" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.8" fill="#FFFFFF">GemRadar<tspan dx="6" fill="#94A3B8" font-weight="500">AI</tspan></text>
+    <text x="1664" y="31" text-anchor="end" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="16" font-weight="400" letter-spacing="1.6" fill="#7E8898">AUTONOMOUS ON-CHAIN INTELLIGENCE</text>
+  </g>
+
+  <!-- Hairline divider beneath top bar -->
+  <line x1="128" y1="184" x2="1792" y2="184" stroke="#CBD5E1" stroke-width="1" opacity="0.1"/>
+
+  <!-- Left Editorial Hero Column -->
+  <g transform="translate(128, 0)">
+    <text x="0" y="328" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="18" font-weight="500" letter-spacing="3.2" fill="#10B981">DISCOVER. RESEARCH. VERIFY.</text>
+
+    <text x="0" y="446" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="102" font-weight="700" letter-spacing="-3.6" fill="url(#la-title)">Introducing</text>
+    <text x="0" y="556" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="102" font-weight="700" letter-spacing="-3.6" fill="url(#la-title)">GemRadar AI</text>
+
+    <text x="4" y="646" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="34" font-weight="500" letter-spacing="-0.4" fill="#B6C0CE">The Next Generation of</text>
+    <text x="4" y="694" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="34" font-weight="500" letter-spacing="-0.4" fill="#B6C0CE">On-Chain Intelligence</text>
+
+    <rect x="4" y="746" width="320" height="2.5" rx="1.25" fill="url(#la-rule)"/>
+
+    <!-- Supported chains — clean unboxed typography -->
+    <text x="4" y="806" font-family="DM Sans, Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="500" letter-spacing="1" fill="#E2E8F0">Solana   <tspan fill="#4B5563">·</tspan>   BNB Chain   <tspan fill="#4B5563">·</tspan>   Ethereum</text>
+    <text x="4" y="852" font-family="DM Sans, Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" font-weight="400" fill="#7D8796">Autonomous discovery, security verification &amp; multi-chain risk research.</text>
+  </g>
+
+  <!-- Right Smoked-Titanium Hardware Frame showcasing Master Emblem (zero fabricated metrics) -->
+  <g transform="translate(1050, 240)">
+    <rect x="0" y="0" width="742" height="600" rx="34" fill="url(#la-card-fill)" stroke="url(#la-card-border)" stroke-width="1.5"/>
+    <!-- Subtle inner hairline bevel -->
+    <rect x="18" y="18" width="706" height="564" rx="22" fill="none" stroke="#FFFFFF" stroke-width="0.6" opacity="0.06"/>
+
+    <!-- Minimal window coordinate accents -->
+    <text x="48" y="60" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="2" fill="#64748B">CORE ARCHITECTURE</text>
+    <text x="694" y="60" text-anchor="end" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="2" fill="#10B981">SOL · BNB · ETH</text>
+    <line x1="48" y1="82" x2="694" y2="82" stroke="#CBD5E1" stroke-width="0.75" opacity="0.09"/>
+
+    <!-- Centered Master Emblem inside precision optical bay -->
+    <g transform="translate(371 312) scale(0.475) translate(-512 -512)">
+      
+  <g id="la-emblem">
+    <!-- Subtle outer radial aura wash (radar scanning field) -->
+    <path d="M 562.94 149.56 A 366 366 0 0 1 877.11 486.47 L 647.67 502.51 A 136 136 0 0 0 530.93 377.32 Z" fill="url(#la-sweep-wash)"/>
+
+    <!-- Subtle calibration tick ring -->
+    <line x1="561.86" y1="133.27" x2="562.71" y2="126.84" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="610.87" y1="143.02" x2="612.55" y2="136.76" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="658.19" y1="159.08" x2="660.66" y2="153.09" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="703" y1="181.18" x2="708.58" y2="171.51" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="744.55" y1="208.94" x2="748.49" y2="203.8" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="782.11" y1="241.89" x2="786.7" y2="237.3" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="815.06" y1="279.45" x2="820.2" y2="275.51" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="842.82" y1="321" x2="852.49" y2="315.42" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="864.92" y1="365.81" x2="870.91" y2="363.34" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="880.98" y1="413.13" x2="887.24" y2="411.45" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="890.73" y1="462.14" x2="897.16" y2="461.29" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="890.73" y1="561.86" x2="897.16" y2="562.71" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="880.98" y1="610.87" x2="887.24" y2="612.55" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="864.92" y1="658.19" x2="870.91" y2="660.66" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="842.82" y1="703" x2="852.49" y2="708.58" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="815.06" y1="744.55" x2="820.2" y2="748.49" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="782.11" y1="782.11" x2="786.7" y2="786.7" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="744.55" y1="815.06" x2="748.49" y2="820.2" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="703" y1="842.82" x2="708.58" y2="852.49" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="658.19" y1="864.92" x2="660.66" y2="870.91" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="610.87" y1="880.98" x2="612.55" y2="887.24" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="561.86" y1="890.73" x2="562.71" y2="897.16" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="462.14" y1="890.73" x2="461.29" y2="897.16" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="413.13" y1="880.98" x2="411.45" y2="887.24" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="365.81" y1="864.92" x2="363.34" y2="870.91" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="321" y1="842.82" x2="315.42" y2="852.49" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="279.45" y1="815.06" x2="275.51" y2="820.2" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="241.89" y1="782.11" x2="237.3" y2="786.7" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="208.94" y1="744.55" x2="203.8" y2="748.49" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="181.18" y1="703" x2="171.51" y2="708.58" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="159.08" y1="658.19" x2="153.09" y2="660.66" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="143.02" y1="610.87" x2="136.76" y2="612.55" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="133.27" y1="561.86" x2="126.84" y2="562.71" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="133.27" y1="462.14" x2="126.84" y2="461.29" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="143.02" y1="413.13" x2="136.76" y2="411.45" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="159.08" y1="365.81" x2="153.09" y2="363.34" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="181.18" y1="321" x2="171.51" y2="315.42" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="208.94" y1="279.45" x2="203.8" y2="275.51" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="241.89" y1="241.89" x2="237.3" y2="237.3" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="279.45" y1="208.94" x2="275.51" y2="203.8" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="321" y1="181.18" x2="315.42" y2="171.51" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="365.81" y1="159.08" x2="363.34" y2="153.09" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="413.13" y1="143.02" x2="411.45" y2="136.76" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+<line x1="462.14" y1="133.27" x2="461.29" y2="126.84" stroke="#CBD5E1" stroke-width="1.2" stroke-linecap="round" opacity="0.22"/>
+
+
+    <!-- Primary outer machined titanium aperture ring (symmetrical open arcs) -->
+    <path d="M 613.43 158.26 A 368 368 0 0 1 613.43 865.74 L 608.75 849.4 A 351 351 0 0 0 608.75 174.6 Z" fill="url(#la-ring-main)"/>
+    <path d="M 410.57 865.74 A 368 368 0 0 1 410.57 158.26 L 415.25 174.6 A 351 351 0 0 0 415.25 849.4 Z" fill="url(#la-ring-main)"/>
+
+    <!-- Cardinal titanium precision bridge notches -->
+    <rect x="508.5" y="138" width="7" height="36" rx="3.5" fill="url(#la-ring-main)"/>
+    <rect x="508.5" y="850" width="7" height="36" rx="3.5" fill="url(#la-ring-main)"/>
+    <rect x="138" y="508.5" width="36" height="7" rx="3.5" fill="url(#la-ring-main)"/>
+    <rect x="850" y="508.5" width="36" height="7" rx="3.5" fill="url(#la-ring-main)"/>
+
+    <!-- Subtle precision radar sweep arc (emerald -> cyan glint) -->
+    <path d="M 604.34 189.98 A 335 335 0 0 1 846.18 488.63 L 840.2 489.05 A 329 329 0 0 0 602.68 195.74 Z" fill="url(#la-sweep)"/>
+    <circle cx="843.19" cy="488.84" r="5.5" fill="#38BDF8"/>
+
+    <!-- Secondary concentric radar orbit -->
+    <circle cx="512" cy="512" r="294" fill="none" stroke="url(#la-ring-subtle)" stroke-width="2"/>
+    <!-- Opposite whisper-thin arc accent for dynamic balance -->
+    <path d="M 383.12 776.25 A 294 294 0 0 1 226.73 583.13" fill="none" stroke="url(#la-ring-main)" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Soft optical shadow behind gemstone -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="#000000" opacity="0.38" transform="translate(0, 10)"/>
+
+    <!-- 8-Facet Precision-Cut Titanium Gemstone Crown -->
+    <polygon points="512,264 673.22,350.78 608.17,415.83 512,376" fill="url(#la-f-tr)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="673.22,350.78 760,512 648,512 608.17,415.83" fill="url(#la-f-ru)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="760,512 673.22,673.22 608.17,608.17 648,512" fill="url(#la-f-rd)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="673.22,673.22 512,760 512,648 608.17,608.17" fill="url(#la-f-br)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="512,760 350.78,673.22 415.83,608.17 512,648" fill="url(#la-f-bl)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="350.78,673.22 264,512 376,512 415.83,608.17" fill="url(#la-f-ld)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="264,512 350.78,350.78 415.83,415.83 376,512" fill="url(#la-f-lu)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="350.78,350.78 512,264 512,376 415.83,415.83" fill="url(#la-f-tl)" stroke="#0B0E14" stroke-width="1.8" stroke-linejoin="round"/>
+
+    <!-- Specular rim bevel along outer crown silhouette -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="none" stroke="url(#la-bevel)" stroke-width="2.4" stroke-linejoin="round"/>
+
+    <!-- Precision recessed obsidian table plane -->
+    <polygon points="512,376 608.17,415.83 648,512 608.17,608.17 512,648 415.83,608.17 376,512 415.83,415.83" fill="url(#la-table)" stroke="url(#la-bevel)" stroke-width="1.6" stroke-linejoin="round"/>
+
+    <!-- Subtle internal crosshair guides on table -->
+    <line x1="512" y1="394" x2="512" y2="444" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="512" y1="580" x2="512" y2="630" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="394" y1="512" x2="444" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="580" y1="512" x2="630" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- Whisper-soft emerald core ambiance -->
+    <circle cx="512" cy="512" r="94" fill="url(#la-core-glow)"/>
+
+    <!-- Central optical aperture ring (emerald -> cyan precision iris) -->
+    <circle cx="512" cy="512" r="58" fill="none" stroke="url(#la-iris)" stroke-width="6.2"/>
+    <circle cx="512" cy="512" r="44" fill="none" stroke="#FFFFFF" stroke-width="1" opacity="0.22"/>
+
+    <!-- 4-Point Precision AI Focal Star / Reticle inside aperture -->
+    <polygon points="512,477 522.5,501.5 547,512 522.5,522.5 512,547 501.5,522.5 477,512 501.5,501.5" fill="url(#la-core-node)"/>
+
+    <!-- Ultra-crisp top bevel specular glint along true octagonal crown edges -->
+    <polyline points="264,512 350.78,350.78 512,264" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
+    <polyline points="512,264 673.22,350.78 760,512" fill="none" stroke="#E2E8F0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.42"/>
+    <polyline points="350.78,350.78 415.83,415.83" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.5"/>
+  </g>
+    </g>
+
+    <!-- Footer capability triad inside frame (truthful product pillars, zero fake stats) -->
+    <line x1="48" y1="510" x2="694" y2="510" stroke="#CBD5E1" stroke-width="0.75" opacity="0.09"/>
+    <text x="48" y="550" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="14" font-weight="500" letter-spacing="1.8" fill="#CBD5E1">01  DISCOVER</text>
+    <text x="371" y="550" text-anchor="middle" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="14" font-weight="500" letter-spacing="1.8" fill="#CBD5E1">02  RESEARCH</text>
+    <text x="694" y="550" text-anchor="end" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="14" font-weight="500" letter-spacing="1.8" fill="#10B981">03  VERIFY</text>
+  </g>
+
+  <!-- Bottom hairline footer bar -->
+  <line x1="128" y1="924" x2="1792" y2="924" stroke="#CBD5E1" stroke-width="1" opacity="0.1"/>
+  <text x="128" y="968" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="20" font-weight="500" letter-spacing="0.6" fill="#E2E8F0">gemradar-ai.vercel.app</text>
+  <text x="1792" y="968" text-anchor="end" font-family="JetBrains Mono, IBM Plex Mono, ui-monospace, Menlo, monospace" font-size="17" font-weight="400" letter-spacing="0.6" fill="#7D8796">t.me/GemRadarPawanBot  ·  github.com/pawansatoshi/GemRadar-AI</text>
+</svg>

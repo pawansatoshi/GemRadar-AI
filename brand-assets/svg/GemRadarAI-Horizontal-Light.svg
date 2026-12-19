@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="640" viewBox="0 0 1200 320">
+  <defs>
+    
+    <!-- Outer titanium ring gradients -->
+    <linearGradient id="hzl-ring-main" x1="12%" y1="8%" x2="88%" y2="92%">
+      
+        <stop offset="0%" stop-color="#3A424F"/>
+        <stop offset="30%" stop-color="#1D222B"/>
+        <stop offset="65%" stop-color="#111419"/>
+        <stop offset="100%" stop-color="#2D3542"/>
+      
+    </linearGradient>
+
+    <linearGradient id="hzl-ring-subtle" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#1B2028" stop-opacity="0.42"/>
+        <stop offset="50%" stop-color="#4A5568" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="#0F1217" stop-opacity="0.34"/>
+      
+    </linearGradient>
+
+    <!-- Precision emerald-to-cyan radar sweep arc (restrained accent) -->
+    <linearGradient id="hzl-sweep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#10B981" stop-opacity="0.72"/>
+      <stop offset="88%" stop-color="#34D399" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Subtle radar cone sheen -->
+    <radialGradient id="hzl-sweep-wash" cx="50%" cy="50%" r="50%">
+      <stop offset="30%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#10B981" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 8-Facet Machined Titanium Gemstone Gradients -->
+    <!-- Top-left crown facet (brightest key light) -->
+    <linearGradient id="hzl-f-tl" x1="10%" y1="0%" x2="90%" y2="100%">
+      
+        <stop offset="0%" stop-color="#525C6D"/>
+        <stop offset="100%" stop-color="#2D3542"/>
+      
+    </linearGradient>
+
+    <!-- Top-right crown facet (cool silver) -->
+    <linearGradient id="hzl-f-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#373F4D"/>
+        <stop offset="100%" stop-color="#1C212A"/>
+      
+    </linearGradient>
+
+    <!-- Right upper pavilion facet -->
+    <linearGradient id="hzl-f-ru" x1="0%" y1="15%" x2="100%" y2="85%">
+      
+        <stop offset="0%" stop-color="#242A35"/>
+        <stop offset="100%" stop-color="#12161C"/>
+      
+    </linearGradient>
+
+    <!-- Right lower pavilion facet (deepest anodized slate) -->
+    <linearGradient id="hzl-f-rd" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#151920"/>
+        <stop offset="100%" stop-color="#0A0C10"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-right pavilion facet -->
+    <linearGradient id="hzl-f-br" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#1E242E"/>
+        <stop offset="100%" stop-color="#0E1116"/>
+      
+    </linearGradient>
+
+    <!-- Bottom-left pavilion facet -->
+    <linearGradient id="hzl-f-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#313946"/>
+        <stop offset="100%" stop-color="#171C24"/>
+      
+    </linearGradient>
+
+    <!-- Left lower facet -->
+    <linearGradient id="hzl-f-ld" x1="100%" y1="0%" x2="0%" y2="100%">
+      
+        <stop offset="0%" stop-color="#3D4655"/>
+        <stop offset="100%" stop-color="#1E242D"/>
+      
+    </linearGradient>
+
+    <!-- Left upper facet (bright brushed silver) -->
+    <linearGradient id="hzl-f-lu" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#5B6678"/>
+        <stop offset="100%" stop-color="#333B48"/>
+      
+    </linearGradient>
+
+    <!-- Central table facet (precision optical plane) -->
+    <linearGradient id="hzl-table" x1="18%" y1="12%" x2="82%" y2="88%">
+      
+        <stop offset="0%" stop-color="#161A22"/>
+        <stop offset="55%" stop-color="#0C0F14"/>
+        <stop offset="100%" stop-color="#1B212B"/>
+      
+    </linearGradient>
+
+    <!-- Edge bevel stroke -->
+    <linearGradient id="hzl-bevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      
+        <stop offset="0%" stop-color="#9AA5B4" stop-opacity="0.7"/>
+        <stop offset="50%" stop-color="#4A5568" stop-opacity="0.25"/>
+        <stop offset="100%" stop-color="#718096" stop-opacity="0.4"/>
+      
+    </linearGradient>
+
+    <!-- AI optical core iris -->
+    <linearGradient id="hzl-iris" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+
+    <radialGradient id="hzl-core-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.25"/>
+      <stop offset="58%" stop-color="#10B981" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="hzl-core-node" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#D1FAE5"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </radialGradient>
+  
+  </defs>
+  <rect width="1200" height="320" fill="#F8F9FB"/>
+  <g transform="translate(238 160) scale(0.285) translate(-512 -512)">
+    
+  <g id="hzl-emblem">
+    <!-- Subtle outer radial aura wash (radar scanning field) -->
+    <path d="M 562.94 149.56 A 366 366 0 0 1 877.11 486.47 L 647.67 502.51 A 136 136 0 0 0 530.93 377.32 Z" fill="url(#hzl-sweep-wash)"/>
+
+    <!-- Subtle calibration tick ring -->
+    
+
+    <!-- Primary outer machined titanium aperture ring (symmetrical open arcs) -->
+    <path d="M 613.43 158.26 A 368 368 0 0 1 613.43 865.74 L 608.75 849.4 A 351 351 0 0 0 608.75 174.6 Z" fill="url(#hzl-ring-main)"/>
+    <path d="M 410.57 865.74 A 368 368 0 0 1 410.57 158.26 L 415.25 174.6 A 351 351 0 0 0 415.25 849.4 Z" fill="url(#hzl-ring-main)"/>
+
+    <!-- Cardinal titanium precision bridge notches -->
+    <rect x="508.5" y="138" width="7" height="36" rx="3.5" fill="url(#hzl-ring-main)"/>
+    <rect x="508.5" y="850" width="7" height="36" rx="3.5" fill="url(#hzl-ring-main)"/>
+    <rect x="138" y="508.5" width="36" height="7" rx="3.5" fill="url(#hzl-ring-main)"/>
+    <rect x="850" y="508.5" width="36" height="7" rx="3.5" fill="url(#hzl-ring-main)"/>
+
+    <!-- Subtle precision radar sweep arc (emerald -> cyan glint) -->
+    <path d="M 604.34 189.98 A 335 335 0 0 1 846.18 488.63 L 840.2 489.05 A 329 329 0 0 0 602.68 195.74 Z" fill="url(#hzl-sweep)"/>
+    <circle cx="843.19" cy="488.84" r="5.5" fill="#38BDF8"/>
+
+    <!-- Secondary concentric radar orbit -->
+    <circle cx="512" cy="512" r="294" fill="none" stroke="url(#hzl-ring-subtle)" stroke-width="2"/>
+    <!-- Opposite whisper-thin arc accent for dynamic balance -->
+    <path d="M 383.12 776.25 A 294 294 0 0 1 226.73 583.13" fill="none" stroke="url(#hzl-ring-main)" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Soft optical shadow behind gemstone -->
+    
+
+    <!-- 8-Facet Precision-Cut Titanium Gemstone Crown -->
+    <polygon points="512,264 673.22,350.78 608.17,415.83 512,376" fill="url(#hzl-f-tr)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="673.22,350.78 760,512 648,512 608.17,415.83" fill="url(#hzl-f-ru)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="760,512 673.22,673.22 608.17,608.17 648,512" fill="url(#hzl-f-rd)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="673.22,673.22 512,760 512,648 608.17,608.17" fill="url(#hzl-f-br)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="512,760 350.78,673.22 415.83,608.17 512,648" fill="url(#hzl-f-bl)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="350.78,673.22 264,512 376,512 415.83,608.17" fill="url(#hzl-f-ld)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="264,512 350.78,350.78 415.83,415.83 376,512" fill="url(#hzl-f-lu)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="350.78,350.78 512,264 512,376 415.83,415.83" fill="url(#hzl-f-tl)" stroke="#0A0C10" stroke-width="1.8" stroke-linejoin="round"/>
+
+    <!-- Specular rim bevel along outer crown silhouette -->
+    <polygon points="512,264 673.22,350.78 760,512 673.22,673.22 512,760 350.78,673.22 264,512 350.78,350.78" fill="none" stroke="url(#hzl-bevel)" stroke-width="2.4" stroke-linejoin="round"/>
+
+    <!-- Precision recessed obsidian table plane -->
+    <polygon points="512,376 608.17,415.83 648,512 608.17,608.17 512,648 415.83,608.17 376,512 415.83,415.83" fill="url(#hzl-table)" stroke="url(#hzl-bevel)" stroke-width="1.6" stroke-linejoin="round"/>
+
+    <!-- Subtle internal crosshair guides on table -->
+    <line x1="512" y1="394" x2="512" y2="444" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="512" y1="580" x2="512" y2="630" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="394" y1="512" x2="444" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <line x1="580" y1="512" x2="630" y2="512" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+
+    <!-- Whisper-soft emerald core ambiance -->
+    <circle cx="512" cy="512" r="94" fill="url(#hzl-core-glow)"/>
+
+    <!-- Central optical aperture ring (emerald -> cyan precision iris) -->
+    <circle cx="512" cy="512" r="58" fill="none" stroke="url(#hzl-iris)" stroke-width="6.2"/>
+    <circle cx="512" cy="512" r="44" fill="none" stroke="#CBD5E1" stroke-width="1" opacity="0.22"/>
+
+    <!-- 4-Point Precision AI Focal Star / Reticle inside aperture -->
+    <polygon points="512,477 522.5,501.5 547,512 522.5,522.5 512,547 501.5,522.5 477,512 501.5,501.5" fill="url(#hzl-core-node)"/>
+
+    <!-- Ultra-crisp top bevel specular glint along true octagonal crown edges -->
+    <polyline points="264,512 350.78,350.78 512,264" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.32"/>
+    <polyline points="512,264 673.22,350.78 760,512" fill="none" stroke="#E2E8F0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.18"/>
+    <polyline points="350.78,350.78 415.83,415.83" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.2"/>
+  </g>
+  </g>
+  <line x1="376" y1="96" x2="376" y2="224" stroke="#1E293B" stroke-width="1.2" opacity="0.16"/>
+  <text x="418" y="164" font-family="Plus Jakarta Sans, DM Sans, -apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="92" font-weight="700" letter-spacing="-3" fill="#0F1115">GemRadar<tspan dx="18" fill="#5E6775" font-weight="500">AI</tspan></text>
+  <text x="421" y="212" font-family="DM Sans, Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="500" letter-spacing="4.2" fill="#5E6775">DISCOVER  ·  RESEARCH  ·  VERIFY</text>
+</svg>
