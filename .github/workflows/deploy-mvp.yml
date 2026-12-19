@@ -39,6 +39,8 @@ jobs:
           GOPLUS_APP_SECRET: ${{ secrets.GOPLUS_APP_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
         shell: bash
         run: |
           set -eu
@@ -48,7 +50,7 @@ jobs:
           umask 077
           file="$(mktemp)"
           trap 'rm -f "$file"' EXIT
-          python -c 'import json,os,sys; keys=("HELIUS_API_KEY","ALCHEMY_API_KEY","BITGET_WEB3_API_KEY","BITGET_WEB3_API_SECRET","GOPLUS_APP_KEY","GOPLUS_APP_SECRET","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID"); json.dump({k:os.environ[k] for k in keys},open(sys.argv[1],"w"))' "$file"
+          python -c 'import json,os,sys; req=("HELIUS_API_KEY","ALCHEMY_API_KEY","BITGET_WEB3_API_KEY","BITGET_WEB3_API_SECRET","GOPLUS_APP_KEY","GOPLUS_APP_SECRET","TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID"); opt=("ADMIN_API_TOKEN","TELEGRAM_WEBHOOK_SECRET"); out={k:os.environ[k] for k in req}; out.update({k:os.environ[k].strip() for k in opt if os.environ.get(k,"").strip()}); json.dump(out,open(sys.argv[1],"w")); print("Syncing optional secrets:",[k for k in opt if k in out])' "$file"
           npx --yes wrangler@4 deploy --secrets-file "$file" --var "RADAR_RELEASE:$GITHUB_SHA"
       - name: Verify scheduled runtime through authorized Cloudflare tail
         env:

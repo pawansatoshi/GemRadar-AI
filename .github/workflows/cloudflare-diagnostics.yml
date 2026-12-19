@@ -22,7 +22,7 @@ jobs:
           if not re.fullmatch(r"[0-9a-fA-F]{32}",account) or not token:
               raise SystemExit("Missing or invalid account configuration")
           base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/gemradar-ai/"
-          for part in ("subdomain","schedules","deployments"):
+          for part in ("subdomain","schedules","deployments","secrets","settings","versions"):
               request=urllib.request.Request(base+part,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
               try:
                   with urllib.request.urlopen(request,timeout=15) as response:
@@ -33,6 +33,24 @@ jobs:
                   elif part=="schedules":
                       items=result.get("schedules",[]) if isinstance(result,dict) else result or []
                       output=[x.get("cron") for x in items if isinstance(x,dict)]
+                  elif part=="secrets":
+                      items=result if isinstance(result,list) else []
+                      names=[{"name":x.get("name"),"type":x.get("type")} for x in items if isinstance(x,dict)]
+                      name_set={x["name"] for x in names if x.get("name")}
+                      output={"count":len(names),"has_ADMIN_API_TOKEN":"ADMIN_API_TOKEN" in name_set,"has_TELEGRAM_WEBHOOK_SECRET":"TELEGRAM_WEBHOOK_SECRET" in name_set,"bindings":names}
+                  elif part=="settings":
+                      bindings=(result.get("bindings") if isinstance(result,dict) else None) or []
+                      output=[{"name":b.get("name"),"type":b.get("type")} for b in bindings if isinstance(b,dict) and b.get("name") in ("ADMIN_API_TOKEN","TELEGRAM_WEBHOOK_SECRET","TELEGRAM_CHAT_ID","TELEGRAM_BOT_TOKEN","RADAR")]
+                  elif part=="versions":
+                      items=result.get("items",[]) if isinstance(result,dict) else (result if isinstance(result,list) else [])
+                      output=[]
+                      for v in items[:3]:
+                          if not isinstance(v,dict): continue
+                          meta=v.get("metadata") or {}
+                          resources=v.get("resources") or {}
+                          bindings=(resources.get("bindings") if isinstance(resources,dict) else None) or []
+                          b_names=[{"name":b.get("name"),"type":b.get("type")} for b in bindings if isinstance(b,dict) and b.get("name") in ("ADMIN_API_TOKEN","TELEGRAM_WEBHOOK_SECRET")]
+                          output.append({"id":v.get("id"),"created_on":meta.get("created_on") or v.get("created_on"),"admin_bindings":b_names})
                   else:
                       items=result.get("deployments",[]) if isinstance(result,dict) else result or []
                       output=[{"id":x.get("id"),"created_on":x.get("created_on")} for x in items[:2] if isinstance(x,dict)]
@@ -41,13 +59,31 @@ jobs:
                   print(part+" API HTTP "+str(exc.code),flush=True)
               except Exception as exc:
                   print(part+" "+type(exc).__name__,flush=True)
+          # Safe non-secret probe: expects HTTP 401 when ADMIN_API_TOKEN is bound & valid, 503 when missing/unreadable/too short.
+          for label,url,extra in (
+              ("worker_admin_session_probe","https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session",{}),
+              ("vercel_admin_session_probe","https://gemradar-ai.vercel.app/api/admin/session",{"Origin":"https://gemradar-ai.vercel.app"}),
+          ):
+              headers={"Content-Type":"application/json","X-Requested-With":"GemRadar-Admin","Accept":"application/json",**extra}
+              req=urllib.request.Request(url,data=b'{"token":"__diagnostics_invalid_probe__"}',headers=headers,method="POST")
+              try:
+                  with urllib.request.urlopen(req,timeout=15) as response:
+                      print(json.dumps({"check":label,"http":response.status}),flush=True)
+              except urllib.error.HTTPError as exc:
+                  body=exc.read(512).decode("utf-8","replace")
+                  err_msg=""
+                  try: err_msg=str(json.loads(body).get("error",""))[:160]
+                  except Exception: err_msg=body[:120]
+                  print(json.dumps({"check":label,"http":exc.code,"error":err_msg}),flush=True)
+              except Exception as exc:
+                  print(json.dumps({"check":label,"exception":type(exc).__name__}),flush=True)
           request=urllib.request.Request("https://gemradar-ai.pawansatoshi.workers.dev/api/events",headers={"Accept":"application/json"})
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           try:
               with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
                   data=json.load(response)
-              print(json.dumps({"health":"reachable","status":data.get("status"),"events":len(data.get("events") or []),"telegram":data.get("telegram")}),flush=True)
+              print(json.dumps({"health":"reachable","release":data.get("release"),"status":data.get("status"),"events":len(data.get("events") or []),"telegram":data.get("telegram")}),flush=True)
           except urllib.error.HTTPError as exc:
               body=exc.read(16384).decode("utf-8","replace").lower()
               markers={"access_login":"cloudflare access" in body or "cloudflareaccess.com" in body,"challenge":exc.headers.get("cf-mitigated")=="challenge" or "just a moment" in body,"error_1020":"error 1020" in body,"error_1010":"error 1010" in body,"cloudflare_brand":"cloudflare" in body}

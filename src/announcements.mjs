@@ -216,19 +216,74 @@ export function createRateLimiter({ maxAttempts = 20, windowMs = 60_000 } = {}) 
 // -----------------------------------------------------------------------------
 // Admin Session Authentication (server-side SHA-256 hashed Bearer token)
 // -----------------------------------------------------------------------------
+export const MIN_ADMIN_SECRET_LENGTH = 16;
+
+async function readSecretBinding(raw) {
+  if (raw === undefined || raw === null) return { present: false, value: "", status: "missing" };
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return { present: false, value: "", status: "missing" };
+    if (trimmed.length < MIN_ADMIN_SECRET_LENGTH) return { present: true, value: "", status: "too_short" };
+    return { present: true, value: trimmed, status: "ok" };
+  }
+  // Support Cloudflare Secrets Store async bindings ({ get(): Promise<string> })
+  if (typeof raw === "object" && typeof raw.get === "function") {
+    try {
+      const resolved = await raw.get();
+      if (typeof resolved !== "string") return { present: true, value: "", status: "invalid_binding" };
+      const trimmed = resolved.trim();
+      if (!trimmed) return { present: true, value: "", status: "missing" };
+      if (trimmed.length < MIN_ADMIN_SECRET_LENGTH) return { present: true, value: "", status: "too_short" };
+      return { present: true, value: trimmed, status: "ok", viaStore: true };
+    } catch {
+      return { present: true, value: "", status: "binding_error", viaStore: true };
+    }
+  }
+  return { present: true, value: "", status: "invalid_binding" };
+}
+
+export async function resolveAdminSecret(env) {
+  const primary = await readSecretBinding(env?.ADMIN_API_TOKEN);
+  if (primary.status === "ok") {
+    return { value: primary.value, source: primary.viaStore ? "admin_api_token_store" : "admin_api_token", status: "ok" };
+  }
+  // Do NOT silently fall through if ADMIN_API_TOKEN is explicitly bound but invalid/too short/unreadable
+  if (primary.present) {
+    return { value: "", source: primary.viaStore ? "admin_api_token_store" : "admin_api_token", status: primary.status };
+  }
+  const fallback = await readSecretBinding(env?.TELEGRAM_WEBHOOK_SECRET);
+  if (fallback.status === "ok") {
+    return { value: fallback.value, source: fallback.viaStore ? "telegram_webhook_secret_store" : "telegram_webhook_secret", status: "ok" };
+  }
+  if (fallback.present) {
+    return { value: "", source: fallback.viaStore ? "telegram_webhook_secret_store" : "telegram_webhook_secret", status: fallback.status };
+  }
+  return { value: "", source: "none", status: "missing" };
+}
+
 export function getConfiguredAdminSecret(env) {
   const adminToken = typeof env?.ADMIN_API_TOKEN === "string" ? env.ADMIN_API_TOKEN.trim() : "";
-  if (adminToken.length >= 16) return adminToken;
+  if (adminToken.length >= MIN_ADMIN_SECRET_LENGTH) return adminToken;
+  if (adminToken.length > 0) return "";
   const fallback = typeof env?.TELEGRAM_WEBHOOK_SECRET === "string" ? env.TELEGRAM_WEBHOOK_SECRET.trim() : "";
-  if (fallback.length >= 16) return fallback;
+  if (fallback.length >= MIN_ADMIN_SECRET_LENGTH) return fallback;
   return "";
+}
+
+function adminConfigError(status) {
+  if (status === "too_short") return `ADMIN_API_TOKEN is bound on the server but does not meet the ${MIN_ADMIN_SECRET_LENGTH}-character minimum length.`;
+  if (status === "binding_error") return "ADMIN_API_TOKEN binding could not be read on the server.";
+  if (status === "invalid_binding") return "ADMIN_API_TOKEN binding type is unsupported on the server.";
+  return "ADMIN_API_TOKEN is not bound on the active Worker deployment.";
 }
 
 export async function createAdminSession(sql, secret, env, { actor = "owner", now = Date.now() } = {}) {
   if (env?.PREVIEW_MODE) return { ok: false, status: 403, error: "Admin panel mutations are disabled in preview mode." };
-  const expected = getConfiguredAdminSecret(env);
-  if (!expected) return { ok: false, status: 503, error: "ADMIN_API_TOKEN is not configured on the server." };
-  if (!timingSafeEqualStr(String(secret ?? "").trim(), expected)) {
+  const resolved = await resolveAdminSecret(env);
+  if (resolved.status !== "ok" || !resolved.value) {
+    return { ok: false, status: 503, error: adminConfigError(resolved.status) };
+  }
+  if (!timingSafeEqualStr(String(secret ?? "").trim(), resolved.value)) {
     return { ok: false, status: 401, error: "Invalid admin token." };
   }
   const token = randomTokenHex(32);
@@ -260,8 +315,8 @@ export async function verifyAdminRequest(sql, request, env, now = Date.now()) {
   }
   // Optional direct header token for scripted owner CLI automation
   const direct = request.headers.get("X-GemRadar-Admin-Token") ?? "";
-  const expected = getConfiguredAdminSecret(env);
-  if (direct && expected && timingSafeEqualStr(direct, expected)) {
+  const resolved = await resolveAdminSecret(env);
+  if (direct && resolved.status === "ok" && timingSafeEqualStr(direct, resolved.value)) {
     return { ok: true, actor: "owner-token", sessionHash: null };
   }
   return { ok: false, status: 401, error: "Authentication required." };
@@ -276,6 +331,8 @@ export async function revokeAdminSession(sql, request) {
   return { ok: true };
 }
 
+const TRUSTED_ADMIN_HOSTS = new Set(["gemradar-ai.vercel.app"]);
+
 export function verifyCsrfHeader(request) {
   const method = (request.method || "GET").toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
@@ -283,9 +340,11 @@ export function verifyCsrfHeader(request) {
   const origin = request.headers.get("Origin");
   if (!origin) return true; // Non-browser CLI callers with Bearer/header token
   try {
-    const oHost = new URL(origin).host.toLowerCase();
+    const oUrl = new URL(origin);
+    if (oUrl.protocol !== "https:" && oUrl.hostname !== "127.0.0.1" && oUrl.hostname !== "localhost") return false;
+    const oHost = oUrl.host.toLowerCase();
     const rHost = (request.headers.get("X-Forwarded-Host") || request.headers.get("Host") || new URL(request.url).host).toLowerCase();
-    return oHost === rHost;
+    return oHost === rHost || (oUrl.protocol === "https:" && TRUSTED_ADMIN_HOSTS.has(oHost));
   } catch {
     return false;
   }

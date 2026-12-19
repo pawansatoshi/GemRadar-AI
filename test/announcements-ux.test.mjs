@@ -8,6 +8,7 @@ import {
   validateSafeImageUrl,
   createRateLimiter,
   createAdminSession,
+  resolveAdminSecret,
   verifyAdminRequest,
   revokeAdminSession,
   verifyCsrfHeader,
@@ -140,6 +141,75 @@ test("web admin session enforces preview disable, secret check, CSRF, origin, ex
   assert.equal(lim("ip1", 1000).allowed, true);
   assert.equal(lim("ip1", 2000).allowed, true);
   assert.equal(lim("ip1", 3000).allowed, false);
+});
+
+test("resolveAdminSecret supports plain strings, Cloudflare Secrets Store bindings, and distinct non-leaky failure modes", async () => {
+  const { sql } = makeSql();
+  ensureAnnouncementSchema(sql);
+
+  // Missing
+  const missing = await resolveAdminSecret({ PREVIEW_MODE: false });
+  assert.equal(missing.status, "missing");
+  const missingRes = await createAdminSession(sql, "anything", { PREVIEW_MODE: false });
+  assert.equal(missingRes.status, 503);
+  assert.match(missingRes.error, /not bound/i);
+
+  // Short ADMIN_API_TOKEN does NOT silently fall through to TELEGRAM_WEBHOOK_SECRET
+  const shortEnv = { PREVIEW_MODE: false, ADMIN_API_TOKEN: "short123", TELEGRAM_WEBHOOK_SECRET: "fallback-secret-123456789" };
+  const shortStatus = await resolveAdminSecret(shortEnv);
+  assert.equal(shortStatus.status, "too_short");
+  const shortRes = await createAdminSession(sql, "short123", shortEnv);
+  assert.equal(shortRes.status, 503);
+  assert.match(shortRes.error, /minimum length/i);
+
+  // Cloudflare Secrets Store async binding ({ get(): Promise<string> })
+  const storeToken = "store-secret-token-abcdef123456";
+  const storeEnv = { PREVIEW_MODE: false, ADMIN_API_TOKEN: { get: async () => storeToken } };
+  const storeStatus = await resolveAdminSecret(storeEnv);
+  assert.equal(storeStatus.status, "ok");
+  assert.equal(storeStatus.source, "admin_api_token_store");
+  const storeLogin = await createAdminSession(sql, storeToken, storeEnv);
+  assert.equal(storeLogin.ok, true);
+
+  // Secrets Store error handled safely
+  const errEnv = { PREVIEW_MODE: false, ADMIN_API_TOKEN: { get: async () => { throw new Error("store unavailable"); } } };
+  const errRes = await createAdminSession(sql, storeToken, errEnv);
+  assert.equal(errRes.status, 503);
+  assert.match(errRes.error, /could not be read/i);
+
+  // Unsupported binding object type
+  const badTypeRes = await createAdminSession(sql, storeToken, { PREVIEW_MODE: false, ADMIN_API_TOKEN: { foo: "bar" } });
+  assert.equal(badTypeRes.status, 503);
+  assert.match(badTypeRes.error, /unsupported/i);
+
+  // Proxied official Vercel origin allowed even when Host is workers.dev and X-Forwarded-Host is absent
+  assert.equal(
+    verifyCsrfHeader(
+      new Request("https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session", {
+        method: "POST",
+        headers: {
+          "X-Requested-With": "GemRadar-Admin",
+          Origin: "https://gemradar-ai.vercel.app",
+          Host: "gemradar-ai.pawansatoshi.workers.dev",
+        },
+      })
+    ),
+    true
+  );
+  // Untrusted origin still blocked
+  assert.equal(
+    verifyCsrfHeader(
+      new Request("https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session", {
+        method: "POST",
+        headers: {
+          "X-Requested-With": "GemRadar-Admin",
+          Origin: "https://evil.vercel.app",
+          Host: "gemradar-ai.pawansatoshi.workers.dev",
+        },
+      })
+    ),
+    false
+  );
 });
 
 test("explicit subscriber consent and historical migration never auto-subscribe users", () => {

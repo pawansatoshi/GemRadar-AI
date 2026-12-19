@@ -43,7 +43,7 @@ import {exportBackup,restoreBackup} from "./backup-restore.mjs";
 import {identityKey,resolveTokenIdentity,hasResolvedIdentity,isPoolMintMismatch,sanitizeIdentityLabel} from "./token-identity.mjs";
 import {hotBatchForMarket,hotBatchForAudit,tierSummary} from "./adaptive-tiers.mjs";
 import {fetchGradarTokenSnapshot,formatTelegramTokenCommand} from "./gradar-token.mjs";
-import {ensureAnnouncementSchema,createRateLimiter,isAuthorizedTelegramOwner,createAdminSession,verifyAdminRequest,revokeAdminSession,verifyCsrfHeader,recordAudit,upsertSubscriberTouch,setSubscriberConsent,getSubscriber,subscriberStats,migrateHistoricalSubscribers,createAnnouncementDraft,formatTelegramAnnouncementMessage,confirmAndQueueAnnouncement,cancelAnnouncement,processAnnouncementBatch,listPublishedAnnouncements,getAdminAnnouncementOverview,mapAnnouncementRow} from "./announcements.mjs";
+import {ensureAnnouncementSchema,createRateLimiter,isAuthorizedTelegramOwner,resolveAdminSecret,timingSafeEqualStr,createAdminSession,verifyAdminRequest,revokeAdminSession,verifyCsrfHeader,recordAudit,upsertSubscriberTouch,setSubscriberConsent,getSubscriber,subscriberStats,migrateHistoricalSubscribers,createAnnouncementDraft,formatTelegramAnnouncementMessage,confirmAndQueueAnnouncement,cancelAnnouncement,processAnnouncementBatch,listPublishedAnnouncements,getAdminAnnouncementOverview,mapAnnouncementRow} from "./announcements.mjs";
 import {buildRefreshSchedule} from "./schedule-telemetry.mjs";
 // Read-only discovery MVP. No trading subscriptions or wallet credentials.
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -2115,10 +2115,12 @@ export class Radar {
       return json({valid:verified.valid,verified:verified.valid,previewMode:false,reason:verified.reason,user:verified.user,authDate:verified.authDate,startParam:verified.startParam,isOwner});
     }
     const verifyAdmin=async()=>{
-      const expected=await this.telegramWebhookSecret(),provided=request.headers.get("X-GemRadar-Admin-Token")??"";
-      if(!expected||!provided||expected.length!==provided.length)return false;
-      let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^provided.charCodeAt(i);
-      return diff===0;
+      const provided=request.headers.get("X-GemRadar-Admin-Token")??"";
+      if(!provided)return false;
+      const resolved=await resolveAdminSecret(this.env);
+      if(resolved.status==="ok"&&timingSafeEqualStr(provided,resolved.value))return true;
+      const expected=await this.telegramWebhookSecret();
+      return Boolean(expected&&timingSafeEqualStr(provided,expected));
     };
     if(path==="/admin/export"&&(request.method==="GET"||request.method==="POST")){
       if(previewMode)return json({ok:false,previewMode:true,reason:"Backup export disabled in preview mode"},403);
