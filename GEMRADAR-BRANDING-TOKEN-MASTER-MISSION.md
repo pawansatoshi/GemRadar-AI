@@ -1,4 +1,10 @@
-# GemRadar AI — Premium Branding & Token Integration Master Mission
+# FINAL SINGLE SOURCE OF TRUTH — GemRadar AI branding and token integration
+
+This mission supersedes all earlier branding and token integration prompts. Execute all remaining work end-to-end; do not stop after asset creation. Preserve unrelated existing research requirements.
+
+## Current checkpoint (owner screenshot, 19 December 2026)
+AI Studio reports Phase 1 complete: 25-file brand kit, PNG/SVG assets and brand-assets/GemRadarAI-Brand-Kit.zip (3.59 MB), compile and lint passed. Website integration, GitHub push and production deployment were not performed. Treat these as reported, not independently verified. Inspect existing AI Studio workspace assets, reuse them, verify their quality and dimensions, and recover missing files only if necessary. Do not regenerate the approved design unnecessarily.
+
 
 Act as an elite brand director, product designer, full-stack engineer and security reviewer. Review the existing repository and production application before implementing. Preserve all existing V9 research functionality, history, scoring, risk thresholds, API integrations and Telegram alerts. Do not create a separate website.
 
@@ -33,3 +39,6 @@ Keep official token separate from independent rankings; no preferential scoring,
 ## Phase 4 — Quality, performance and delivery
 Audit current V9 stale scanner, incomplete fresh evidence, API 429s, missing/unnamed tokens and zero eligible results; preserve risk thresholds and report actual recovery without fabricating candidates. Maintain free-tier resource efficiency and optimize assets. Test mobile/desktop, circular avatar crop, banner safe zones, social links, accessibility, navigation, security, wallet handling, stale data, pre/post-launch states and regression suite. Preserve historical records and existing integrations.
 Use dedicated development branch and PR. Include actual assets, implementation, documentation, screenshots, test results and preview where available. Report unresolved blockers explicitly. Do not deploy to production, launch a token, execute financial transactions or spend funds without explicit owner authorization. Deliver actual implementation rather than only recommendations. No fabricated test results or market statistics.
+
+## Final execution gate
+Expose downloadable individual assets and ZIP through an owner-accessible preview or repository release/artifact, including X avatar, X banner and Pump.fun image. Ensure official social links are visible at the top on mobile and desktop. Verify all actual links and no placeholder community URL. Complete all remaining phases in one implementation workflow. Push actual assets and code to a dedicated GitHub branch, open a PR, run CI, and provide preview URL, commit SHA, PR URL, test counts, screenshots and remaining blockers. Preview mode may legitimately lack live data; distinguish preview from production and do not misrepresent scanner freshness. Do not publish production or launch tokens without owner approval. If GitHub access is blocked, provide exact export and push steps and report the blocker instead of claiming success.
