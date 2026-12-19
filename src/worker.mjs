@@ -10,7 +10,9 @@ import {jupiterRecent,jupiterRefresh} from "./jupiter-discovery.mjs";
 import {profilePoolRows,mergeProfileRows} from "./profile-discovery.mjs";
 import {publicProfiles,profileKey,readMetadata} from "./public-social.mjs";
 import {attachMarket} from "./live-market.mjs";
-import {rankPicks,rankingChanges,rankingKeyboard,rankingDetailKeyboard} from "./ranking.mjs";
+import {rankPicks,rankingChanges,rankingKeyboard,rankingDetailKeyboard,EVIDENCE_TTLS} from "./ranking.mjs";
+import {MarketCollector,verifyInternalDelta} from "./collector.mjs";
+export {MarketCollector};
 import {HORIZONS,marketSample,horizonOutcome,exactDexOutcome,retainAdverseSell,alphaHoldout} from "./early-alpha.mjs";
 import {V4,V4_CONFIG,validCandidate,mergeCandidate,refreshFromPairs,refreshSelection,evictionPlan,competitiveRank,decisionEvents} from "./competitive-alpha.mjs";
 import {researchPriority,priorityBatch,riskDue,priorityCounts,PRIORITY_POLICY} from "./research-priority.mjs";
@@ -2025,6 +2027,17 @@ export class Radar {
       return {processed,failed};
     }finally{this.inboxDraining=false;}
   }
+  tgInboxStats(){
+    const counts={queued:0,processing:0,done:0,failed:0,shadow:0};
+    try{
+      for(const r of this.ctx.storage.sql.exec("SELECT status,COUNT(*) AS n FROM tg_inbox GROUP BY status")){
+        if(Object.hasOwn(counts,r.status))counts[r.status]=Number(r.n)||0;
+      }
+      const samples=[...this.ctx.storage.sql.exec("SELECT received_at,acked_at FROM tg_inbox WHERE acked_at IS NOT NULL ORDER BY received_at DESC LIMIT 60")].map(r=>{const a=Date.parse(r.acked_at)-Date.parse(r.received_at);return Number.isFinite(a)&&a>=0?a:null;}).filter(x=>x!==null).sort((a,b)=>a-b);
+      const pct=p=>samples.length?samples[Math.min(samples.length-1,Math.floor((samples.length-1)*p))]:null;
+      return {mode:String(this.env?.TG_ACK_FIRST??"off").toLowerCase(),counts,sampleCount:samples.length,p50AckMs:pct(0.5),p95AckMs:pct(0.95)};
+    }catch{return {mode:String(this.env?.TG_ACK_FIRST??"off").toLowerCase(),counts,sampleCount:0,p50AckMs:null,p95AckMs:null};}
+  }
   async pollCommands(limited=false){
     if(this.env?.PREVIEW_MODE||this.polling||!this.telegramReady())return;
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
@@ -2232,6 +2245,30 @@ export class Radar {
       if(res.nextUsage&&this.infra.canResearch())this.put("ai_gateway_usage",res.nextUsage);
       return json({ok:res.ok,used:res.used,advisoryOnly:true,coreAffected:false,reason:res.reason??null,provider:res.provider??null,note:res.note??null,gateway:aiGatewayStatus(this.env,res.nextUsage)});
     }
+    if(path==="/collector-delta"&&request.method==="POST"){
+      if(previewMode)return json({ok:false,previewMode:true,reason:"Disabled in preview mode"},403);
+      const bodyText=await request.text();
+      const lastSeq=this.get("collector_last_seq")??0;
+      const verified=await verifyInternalDelta(this.env?.INTERNAL_DELTA_SECRET,request.headers,bodyText,{now:Date.now(),lastSeq});
+      if(!verified.ok)return new Response(JSON.stringify({ok:false,reason:verified.reason}),{status:verified.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+      if(verified.duplicate)return json({ok:true,skipped:true,duplicate:true,seq:verified.seq,reason:verified.reason});
+      const marks=Array.isArray(verified.payload?.marks)?verified.payload.marks.slice(0,100):[];
+      const prevCov=this.get("coverage_v71")??{marks:{}};
+      const nextMarks={...(prevCov.marks??{})};
+      let applied=0;
+      for(const m of marks){
+        if(!m?.mint||!m?.network||!(m?.liveMarket?.priceUsd>0))continue;
+        const k=m.network+":"+(m.network==="solana"?m.mint:String(m.mint).toLowerCase());
+        const existing=nextMarks[k];
+        if(!existing||Date.parse(m.liveMarket.checkedAt??"")>=Date.parse(existing?.liveMarket?.checkedAt??"")){
+          nextMarks[k]=m;applied++;
+        }
+      }
+      this.put("coverage_v71",{...prevCov,marks:nextMarks,lastMarketIngestionAt:applied>0?(verified.payload?.at??new Date().toISOString()):prevCov.lastMarketIngestionAt??null,lastCollectorSeq:verified.seq});
+      this.put("collector_last_seq",verified.seq);
+      this.readSnapshot=null;
+      return json({ok:true,skipped:false,seq:verified.seq,applied});
+    }
     if(path==="/snapshot"&&request.method==="GET"){
       const cached=this.readSnapshot?.payload;
       const nowMs=Date.now();
@@ -2242,7 +2279,7 @@ export class Radar {
       const schedulerMeta=cached?.scheduler??{actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
       const refreshSchedule=cached?.refreshSchedule??buildRefreshSchedule({previewMode,now:nowMs,nextAlarm:nextAlarmVal,status:this.get("status")??(previewMode?previewStatus:{state:"not yet scanned"}),top10:top,networkStatus:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},infrastructure:infraState,activeFreshness:top?.registry?.activeFreshness??null,scheduler:schedulerMeta});
       // Strictly allowlisted public snapshot: NO subscriber IDs, wallets, admin fields, secrets, or Telegram init data.
-      const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
+      const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,fieldAges:x.fieldAges??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),autonomousQualified:Boolean(x.autonomousQualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
       const publicBody={
         version:"v10-snapshot",
         release:BUILD_RELEASE,
@@ -2251,15 +2288,18 @@ export class Radar {
         nextAlarm:nextAlarmVal,
         refreshSchedule,
         scheduler:schedulerMeta,
+        evidencePolicy:{mode:"option-b-v4",ttls:EVIDENCE_TTLS},
         coverage:top?.intelligence?.coverage??null,
-        counts:{evaluated:top?.evaluated??0,liveCount:top?.liveCount??0,qualified:top?.qualified??0},
+        counts:{evaluated:top?.evaluated??0,autonomousCount:top?.autonomousCount??0,liveCount:top?.liveCount??0,qualified:top?.qualified??0},
+        publicTop10:(top?.publicTop10??[]).slice(0,10).map(allowItem),
+        publicTop10ByChain:Object.fromEntries(["solana","bsc","ethereum"].map(c=>[c,(top?.publicTop10ByChain?.[c]??[]).slice(0,10).map(allowItem)])),
         live:(top?.live??[]).slice(0,10).map(allowItem),
         overall:(top?.overall??[]).slice(0,10).map(allowItem),
         announcementsPublic:listPublishedAnnouncements(this.ctx.storage.sql,3).map(a=>({id:a.id,title:a.title,body:a.body,xPostUrl:a.xPostUrl??null,imageUrl:a.imageUrl??null,publishedAt:a.publishedAt??null})),
       };
       const serialized=JSON.stringify(publicBody);
       const stableAt=cached?.top10?.at??this.lastComputedRank?.at??null;
-      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
+      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,publicTop10:publicBody.publicTop10,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(etagSource));
       const etag='W/"'+[...new Uint8Array(digest)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
       const cacheHeaders={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30, stale-while-revalidate=60","Vary":"Accept-Encoding","X-Content-Type-Options":"nosniff"};
@@ -2295,7 +2335,7 @@ export class Radar {
     const providerHealth=this.providerHealth();
     const providersMatrix=buildProviderMatrix(this.env,providerHealth,{heliusRetryAt:this.get("helius_retry_at"),alchemyRetryAt:this.get("alchemy_solana_retry_at"),telegram:this.get("telegram_status"),telegramRetryAt:this.get("telegram_retry_at")});
     const outboxStats=[...this.sql.exec("SELECT status,COUNT(*) AS n FROM alert_outbox GROUP BY status")];
-    const telegramState=previewMode?previewTelegram:{...(this.get("telegram_status")??{state:"pending"}),latency:this.telegramLatencyStats(),outbox:Object.fromEntries(outboxStats.map(r=>[r.status,r.n]))};
+    const telegramState=previewMode?previewTelegram:{...(this.get("telegram_status")??{state:"pending"}),latency:this.telegramLatencyStats(),inbox:this.tgInboxStats(),outbox:Object.fromEntries(outboxStats.map(r=>[r.status,r.n]))};
     const top10Result=this.top10();
     const alphaSummary=this.alphaOutcomeSummary(discoveryIntelligence);
     const outcomeRows=[...this.sql.exec("SELECT k,minutes,at,payload FROM alpha_outcomes ORDER BY at DESC LIMIT 300")].map(r=>{const o=JSON.parse(r.payload);const ret=Number(o.returnPct);const outcome=o.status==="removed"||o.status==="quarantined"?o.status:o.status==="observed"?(Number.isFinite(ret)?(ret>=20?"win":ret<=-25?"loss":"flat"):"flat"):null;return outcome?{key:r.k,minutes:r.minutes,checkedAt:r.at,score:o.score??50,outcome}:null;}).filter(Boolean);

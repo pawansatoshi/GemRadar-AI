@@ -2332,16 +2332,69 @@ function render(){
   renderDossier();
 }
 
-let apiStale=false,loadSequence=0,searchTimer=null;
+let apiStale=false,loadSequence=0,searchTimer=null,lastSnapshotEtag=null,dataSourceMode="snapshot";
 function scheduleNextPoll(){
   clearTimeout(pollTimer);
   if(document.visibilityState==="hidden")return;
   const delay=Math.min(300000,30000*Math.pow(2,Math.min(pollFailures,4)));
   pollTimer=setTimeout(()=>{if(document.visibilityState==="visible")load();},delay);
 }
+function hydrateFromSnapshot(s){
+  const prevEvents=Array.isArray(data&&data.events)?data.events:[];
+  const prevEvm=Array.isArray(data&&data.evmEvents)?data.evmEvents:[];
+  return Object.assign({},data||{},{
+    version:s.version||"v10-snapshot",
+    release:s.release||"",
+    previewMode:Boolean(s.previewMode),
+    nextAlarm:s.nextAlarm||null,
+    refreshSchedule:s.refreshSchedule||null,
+    scheduler:s.scheduler||null,
+    announcementsPublic:Array.isArray(s.announcementsPublic)?s.announcementsPublic:[],
+    evidencePolicy:s.evidencePolicy||null,
+    top10:Object.assign({},(data&&data.top10)||{},{
+      policy:(s.evidencePolicy&&s.evidencePolicy.mode)||"option-b-v4",
+      at:s.snapshotAt||new Date().toISOString(),
+      evaluated:(s.counts&&s.counts.evaluated)||0,
+      autonomousCount:(s.counts&&s.counts.autonomousCount)||0,
+      liveCount:(s.counts&&s.counts.liveCount)||0,
+      qualified:(s.counts&&s.counts.qualified)||0,
+      publicTop10:Array.isArray(s.publicTop10)?s.publicTop10:[],
+      publicTop10ByChain:s.publicTop10ByChain||{solana:[],bsc:[],ethereum:[]},
+      live:Array.isArray(s.live)?s.live:[],
+      overall:Array.isArray(s.overall)?s.overall:[],
+      intelligence:{coverage:s.coverage||{solana:{tracked:0,fresh:0},bsc:{tracked:0,fresh:0},ethereum:{tracked:0,fresh:0}}},
+    }),
+    events:prevEvents,
+    evmEvents:prevEvm,
+    snapshotOnly:true,
+  });
+}
 async function load(){
   const seq=++loadSequence;
+  const needsFullEvents=Boolean((tg&&tg.initData)||tab==="System Health"||tab==="Admin"||tab==="New"||tab==="Signals"||tab==="Discover");
   try{
+    if(!needsFullEvents){
+      const sHeaders=new Headers();
+      if(lastSnapshotEtag)sHeaders.set("If-None-Match",lastSnapshotEtag);
+      const sr=await fetch("/api/snapshot",{headers:sHeaders,signal:AbortSignal.timeout(10000)});
+      if(seq!==loadSequence)return;
+      if(sr.status===304&&data){
+        pollFailures=0;lastLoadedAt=Date.now();dataSourceMode="snapshot-304";return;
+      }
+      if(sr.ok){
+        const snap=await sr.json();
+        if(snap&&snap.version==="v10-snapshot"){
+          lastSnapshotEtag=sr.headers.get("ETag")||lastSnapshotEtag;
+          pollFailures=0;dataSourceMode="snapshot";
+          const age=Date.now()-Date.parse(snap.snapshotAt||"");
+          apiStale=!(age>=0&&age<240000);
+          lastLoadedAt=Date.now();
+          data=hydrateFromSnapshot(snap);
+          if(tab!=="Help")render();
+          return;
+        }
+      }
+    }
     const headers=new Headers();
     if(tg&&tg.initData)headers.set("X-Telegram-Init-Data",tg.initData);
     const r=await fetch("/api/events",{cache:"no-store",headers,signal:AbortSignal.timeout(12000)});
@@ -2349,7 +2402,7 @@ async function load(){
     const j=await r.json();
     if(!Array.isArray(j.events))throw Error();
     if(seq!==loadSequence)return;
-    pollFailures=0;
+    pollFailures=0;dataSourceMode="events";
     const age=Date.now()-Date.parse((j.top10&&j.top10.registry&&j.top10.registry.lastCycle&&j.top10.registry.lastCycle.at)||(j.top10&&j.top10.at)||"");
     apiStale=!(age>=0&&age<240000);
     lastLoadedAt=Date.now();
