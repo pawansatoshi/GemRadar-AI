@@ -480,6 +480,48 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
 @media(max-width:1023px){
   html[dir="rtl"] .sidebar{left:auto;right:0}
 }
+/* V9.4 Smart Refresh Bar, News Feed & Admin Announcement Panel */
+.smart-refresh-bar{margin:12px 0;padding:12px 14px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);display:flex;flex-direction:column;gap:10px}
+.sr-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.sr-status{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:var(--text)}
+.sr-dot{width:8px;height:8px;border-radius:50%;background:var(--positive);flex-shrink:0}
+.sr-dot[data-tone="warn"]{background:var(--warning)}
+.sr-dot[data-tone="muted"]{background:var(--muted)}
+.sr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}
+.sr-cell{padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);display:flex;flex-direction:column;gap:2px}
+.sr-cell small{font-size:11px;color:var(--muted)}
+.sr-cell strong{font-size:13px;font-family:"IBM Plex Mono",monospace;color:var(--text)}
+.sr-chains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sr-chain{padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
+.sr-chain[data-zero="true"]{border-color:var(--warning)}
+.sr-chain strong{font-family:"IBM Plex Mono",monospace}
+.sr-note{font-size:11.5px;color:var(--muted);line-height:1.45}
+.news-banner{margin:0 0 12px;padding:10px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--surface);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.news-banner[hidden]{display:none}
+.news-banner-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.news-banner-copy strong{font-size:13px}
+.news-banner-copy small{font-size:11.5px;color:var(--muted)}
+.news-card,.admin-shell{grid-column:1/-1;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.news-badge{display:inline-flex;align-items:center;width:fit-content;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:var(--accent);color:var(--surface)}
+.news-img{width:100%;max-height:280px;object-fit:cover;border-radius:8px;border:1px solid var(--edge)}
+.admin-form{display:grid;gap:10px}
+.admin-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text)}
+.admin-form input,.admin-form textarea,.admin-form select{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
+.admin-form textarea{min-height:96px;resize:vertical}
+.admin-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.admin-preview{padding:12px;border:1px dashed var(--accent);border-radius:10px;background:var(--bg);white-space:pre-wrap;font-size:13px;line-height:1.5}
+.admin-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.admin-audit{max-height:220px;overflow:auto;border:1px solid var(--edge);border-radius:8px;padding:8px 10px;background:var(--bg);font-size:12px;font-family:"IBM Plex Mono",monospace}
+.adv-diag{grid-column:1/-1;border:1px solid var(--edge);border-radius:12px;background:var(--surface);padding:10px 14px}
+.adv-diag>summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--text);list-style:none}
+.adv-diag>summary::-webkit-details-marker{display:none}
+.adv-diag-body{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+@media(max-width:480px){
+  .sr-chains{grid-template-columns:1fr}
+  .smart-refresh-bar{padding:10px}
+  .news-card,.admin-shell{padding:12px}
+  .sr-grid{grid-template-columns:1fr 1fr}
+}
 </style>
 </head>
 <body>
@@ -578,6 +620,8 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
         </div>
       </section>
       <div id="stats" class="stats"></div>
+      <section id="smart-refresh" class="smart-refresh-bar" aria-label="Data update schedule"></section>
+      <section id="news-banner" class="news-banner" hidden aria-label="Latest official announcement"></section>
       <p id="fresh" class="muted" aria-live="polite">Loading live observations…</p>
       <div class="toolbar" id="network-toolbar">
         <label for="network">Network</label>
@@ -698,15 +742,15 @@ if(tg){
 }
 
 const DICT={
-  es:{"Discover. Research. Verify.":"Descubre. Investiga. Verifica.","Read-only token research. Sampled coverage; no trading.":"Investigación de lectura. Cobertura muestreada; sin trading.","Dashboard & Top 10":"Panel y Top 10","Top 10":"Top 10","Dashboard":"Panel","New Launches":"Nuevos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Lista e Historial","Research Lab":"Laboratorio","System Health":"Salud del Sistema","Help & Guide":"Ayuda y Guía","More":"Más","Eligible":"Elegibles","Under review":"En revisión","Tracked":"Rastreados","Fresh evidence":"Datos frescos","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Cambio 5m","Sell Check":"Verificación Venta","Token Research Dossier":"Informe de Investigación","Inspect dossier":"Abrir informe","Additional Views":"Más vistas","More research tools":"Herramientas adicionales"},
-  pt:{"Discover. Research. Verify.":"Descubra. Pesquise. Verifique.","Read-only token research. Sampled coverage; no trading.":"Pesquisa somente leitura. Cobertura amostrada; sem negociação.","Dashboard & Top 10":"Painel e Top 10","Top 10":"Top 10","Dashboard":"Painel","New Launches":"Lançamentos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Favoritos e Histórico","Research Lab":"Laboratório","System Health":"Saúde do Sistema","Help & Guide":"Ajuda e Guia","More":"Mais","Eligible":"Elegíveis","Under review":"Em revisão","Tracked":"Rastreados","Fresh evidence":"Dados recentes","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Var. 5m","Sell Check":"Teste de Venda","Token Research Dossier":"Dossiê de Pesquisa","Inspect dossier":"Abrir dossiê","Additional Views":"Mais seções","More research tools":"Ferramentas extras"},
-  ar:{"Discover. Research. Verify.":"اكتشف. ابحث. تحقق.","Read-only token research. Sampled coverage; no trading.":"أبحاث للعرض فقط. تغطية عينية بدون تداول.","Dashboard & Top 10":"لوحة القيادة وأفضل 10","Top 10":"أفضل 10","Dashboard":"لوحة القيادة","New Launches":"إطلاقات جديدة","Best Opportunities":"أفضل الفرص","Momentum Surge":"زخم الصعود","Watchlist & History":"المتابعة والسجل","Research Lab":"مختبر الأبحاث","System Health":"صحة النظام","Help & Guide":"دليل المساعدة","More":"المزيد","Eligible":"مؤهل","Under review":"قيد المراجعة","Tracked":"متابع","Fresh evidence":"بيانات حديثة","Liquidity":"السيولة","Market Cap / FDV":"القيمة السوقية","5m Change":"تغير 5 دقائق","Sell Check":"فحص البيع","Token Research Dossier":"ملف بحث التوكن","Inspect dossier":"عرض الملف","Additional Views":"أقسام إضافية","More research tools":"أدوات بحث إضافية"},
-  tr:{"Discover. Research. Verify.":"Keşfet. Araştır. Doğrula.","Read-only token research. Sampled coverage; no trading.":"Salt okunur token araştırması. Örneklemli kapsam; işlem yok.","Dashboard & Top 10":"Panel ve İlk 10","Top 10":"İlk 10","Dashboard":"Panel","New Launches":"Yeni Çıkanlar","Best Opportunities":"En İyi Fırsatlar","Momentum Surge":"Momentum Artışı","Watchlist & History":"İzleme ve Geçmiş","Research Lab":"Araştırma Labı","System Health":"Sistem Sağlığı","Help & Guide":"Yardım ve Rehber","More":"Diğer","Eligible":"Uygun","Under review":"İncelemede","Tracked":"Takipte","Fresh evidence":"Güncel veri","Liquidity":"Likidite","Market Cap / FDV":"Piyasa Değeri","5m Change":"5dk Değişim","Sell Check":"Satış Kontrolü","Token Research Dossier":"Token Araştırma Dosyası","Inspect dossier":"Dosyayı Aç","Additional Views":"Ek Görünümler","More research tools":"Ek araştırma araçları"},
-  id:{"Discover. Research. Verify.":"Temukan. Teliti. Verifikasi.","Read-only token research. Sampled coverage; no trading.":"Riset token baca-saja. Cakupan sampel; tanpa trading.","Dashboard & Top 10":"Dasbor & 10 Teratas","Top 10":"10 Teratas","Dashboard":"Dasbor","New Launches":"Rilis Baru","Best Opportunities":"Peluang Terbaik","Momentum Surge":"Lonjakan Momentum","Watchlist & History":"Pantauan & Riwayat","Research Lab":"Lab Riset","System Health":"Kesehatan Sistem","Help & Guide":"Panduan","More":"Lainnya","Eligible":"Memenuhi Syarat","Under review":"Dalam Tinjauan","Tracked":"Dipantau","Fresh evidence":"Data Baru","Liquidity":"Likuiditas","Market Cap / FDV":"Kapitalisasi / FDV","5m Change":"Perubahan 5m","Sell Check":"Cek Jual","Token Research Dossier":"Dokumen Riset Token","Inspect dossier":"Buka Dokumen","Additional Views":"Tampilan Lain","More research tools":"Alat riset tambahan"}
+  es:{"Discover. Research. Verify.":"Descubre. Investiga. Verifica.","Read-only token research. Sampled coverage; no trading.":"Investigación de lectura. Cobertura muestreada; sin trading.","Dashboard & Top 10":"Panel y Top 10","Top 10":"Top 10","Dashboard":"Panel","New Launches":"Nuevos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Lista e Historial","Research Lab":"Laboratorio","System Health":"Salud del Sistema","Help & Guide":"Ayuda y Guía","More":"Más","Eligible":"Elegibles","Under review":"En revisión","Tracked":"Rastreados","Fresh evidence":"Datos frescos","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Cambio 5m","Sell Check":"Verificación Venta","Token Research Dossier":"Informe de Investigación","Inspect dossier":"Abrir informe","Additional Views":"Más vistas","More research tools":"Herramientas adicionales","Data update pending":"Actualización de datos pendiente","Awaiting fresh data":"Esperando datos nuevos","Background updates in progress":"Actualizaciones en segundo plano","Verified opportunities":"Oportunidades verificadas","AI research in progress":"Investigación IA en curso","Recently updated tokens":"Tokens actualizados recientemente","Official News":"Noticias Oficiales","Admin":"Administración"},
+  pt:{"Discover. Research. Verify.":"Descubra. Pesquise. Verifique.","Read-only token research. Sampled coverage; no trading.":"Pesquisa somente leitura. Cobertura amostrada; sem negociação.","Dashboard & Top 10":"Painel e Top 10","Top 10":"Top 10","Dashboard":"Painel","New Launches":"Lançamentos","Best Opportunities":"Gemas","Momentum Surge":"Impulso","Watchlist & History":"Favoritos e Histórico","Research Lab":"Laboratório","System Health":"Saúde do Sistema","Help & Guide":"Ajuda e Guia","More":"Mais","Eligible":"Elegíveis","Under review":"Em revisão","Tracked":"Rastreados","Fresh evidence":"Dados recentes","Liquidity":"Liquidez","Market Cap / FDV":"Cap. Mercado / FDV","5m Change":"Var. 5m","Sell Check":"Teste de Venda","Token Research Dossier":"Dossiê de Pesquisa","Inspect dossier":"Abrir dossiê","Additional Views":"Mais seções","More research tools":"Ferramentas extras","Data update pending":"Atualização de dados pendente","Awaiting fresh data":"Aguardando novos dados","Background updates in progress":"Atualizações em segundo plano","Verified opportunities":"Oportunidades verificadas","AI research in progress":"Pesquisa IA em andamento","Recently updated tokens":"Tokens atualizados recentemente","Official News":"Notícias Oficiais","Admin":"Admin"},
+  ar:{"Discover. Research. Verify.":"اكتشف. ابحث. تحقق.","Read-only token research. Sampled coverage; no trading.":"أبحاث للعرض فقط. تغطية عينية بدون تداول.","Dashboard & Top 10":"لوحة القيادة وأفضل 10","Top 10":"أفضل 10","Dashboard":"لوحة القيادة","New Launches":"إطلاقات جديدة","Best Opportunities":"أفضل الفرص","Momentum Surge":"زخم الصعود","Watchlist & History":"المتابعة والسجل","Research Lab":"مختبر الأبحاث","System Health":"صحة النظام","Help & Guide":"دليل المساعدة","More":"المزيد","Eligible":"مؤهل","Under review":"قيد المراجعة","Tracked":"متابع","Fresh evidence":"بيانات حديثة","Liquidity":"السيولة","Market Cap / FDV":"القيمة السوقية","5m Change":"تغير 5 دقائق","Sell Check":"فحص البيع","Token Research Dossier":"ملف بحث التوكن","Inspect dossier":"عرض الملف","Additional Views":"أقسام إضافية","More research tools":"أدوات بحث إضافية","Data update pending":"تحديث البيانات معلق","Awaiting fresh data":"بانتظار بيانات جديدة","Background updates in progress":"تحديثات الخلفية قيد التنفيذ","Verified opportunities":"الفرص الموثقة","AI research in progress":"أبحاث الذكاء الاصطناعي قيد التنفيذ","Recently updated tokens":"التوكنات المحدثة مؤخراً","Official News":"الأخبار الرسمية","Admin":"الإدارة"},
+  tr:{"Discover. Research. Verify.":"Keşfet. Araştır. Doğrula.","Read-only token research. Sampled coverage; no trading.":"Salt okunur token araştırması. Örneklemli kapsam; işlem yok.","Dashboard & Top 10":"Panel ve İlk 10","Top 10":"İlk 10","Dashboard":"Panel","New Launches":"Yeni Çıkanlar","Best Opportunities":"En İyi Fırsatlar","Momentum Surge":"Momentum Artışı","Watchlist & History":"İzleme ve Geçmiş","Research Lab":"Araştırma Labı","System Health":"Sistem Sağlığı","Help & Guide":"Yardım ve Rehber","More":"Diğer","Eligible":"Uygun","Under review":"İncelemede","Tracked":"Takipte","Fresh evidence":"Güncel veri","Liquidity":"Likidite","Market Cap / FDV":"Piyasa Değeri","5m Change":"5dk Değişim","Sell Check":"Satış Kontrolü","Token Research Dossier":"Token Araştırma Dosyası","Inspect dossier":"Dosyayı Aç","Additional Views":"Ek Görünümler","More research tools":"Ek araştırma araçları","Data update pending":"Veri güncellemesi bekleniyor","Awaiting fresh data":"Yeni veri bekleniyor","Background updates in progress":"Arka plan güncellemeleri sürüyor","Verified opportunities":"Doğrulanmış fırsatlar","AI research in progress":"Yapay zeka araştırması sürüyor","Recently updated tokens":"Son güncellenen tokenlar","Official News":"Resmi Haberler","Admin":"Yönetici"},
+  id:{"Discover. Research. Verify.":"Temukan. Teliti. Verifikasi.","Read-only token research. Sampled coverage; no trading.":"Riset token baca-saja. Cakupan sampel; tanpa trading.","Dashboard & Top 10":"Dasbor & 10 Teratas","Top 10":"10 Teratas","Dashboard":"Dasbor","New Launches":"Rilis Baru","Best Opportunities":"Peluang Terbaik","Momentum Surge":"Lonjakan Momentum","Watchlist & History":"Pantauan & Riwayat","Research Lab":"Lab Riset","System Health":"Kesehatan Sistem","Help & Guide":"Panduan","More":"Lainnya","Eligible":"Memenuhi Syarat","Under review":"Dalam Tinjauan","Tracked":"Dipantau","Fresh evidence":"Data Baru","Liquidity":"Likuiditas","Market Cap / FDV":"Kapitalisasi / FDV","5m Change":"Perubahan 5m","Sell Check":"Cek Jual","Token Research Dossier":"Dokumen Riset Token","Inspect dossier":"Buka Dokumen","Additional Views":"Tampilan Lain","More research tools":"Alat riset tambahan","Data update pending":"Pembaruan data tertunda","Awaiting fresh data":"Menunggu data baru","Background updates in progress":"Pembaruan latar belakang berjalan","Verified opportunities":"Peluang terverifikasi","AI research in progress":"Riset AI sedang berjalan","Recently updated tokens":"Token yang baru diperbarui","Official News":"Berita Resmi","Admin":"Admin"}
 };
-const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Token:"$GRADAR टोकन","Brand Kit":"ब्रांड किट",Help:"कैसे इस्तेमाल करें"};
-const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Token","$GRADAR Token","$GRADAR टोकन"],["Brand Kit","Brand Kit","ब्रांड किट"],["Help","Help & Guide","सहायता व गाइड"]];
-const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","Research Lab","System Health","Token","Brand Kit"];
+const names={"AI Top 10":"एआई टॉप 10",New:"नए टोकन",Gems:"जांचे हुए",Momentum:"मोमेंटम",Migration:"माइग्रेशन",Utility:"यूटिलिटी",Watchlist:"वॉचलिस्ट",Security:"सुरक्षा",Research:"रिसर्च",Alerts:"अलर्ट",Status:"स्थिति","Research Lab":"रिसर्च लैब","System Health":"सिस्टम स्थिति",Token:"$GRADAR टोकन","Brand Kit":"ब्रांड किट",News:"आधिकारिक समाचार",Admin:"एडमिन पैनल",Help:"कैसे इस्तेमाल करें","Data update pending":"डेटा अपडेट लंबित","Awaiting fresh data":"नए डेटा की प्रतीक्षा","Background updates in progress":"बैकग्राउंड अपडेट जारी","Verified opportunities":"सत्यापित अवसर","AI research in progress":"एआई शोध जारी","Recently updated tokens":"हाल में अपडेट किए गए टोकन","Official News":"आधिकारिक समाचार"};
+const railItems=[["AI Top 10","Dashboard & Top 10","डैशबोर्ड व टॉप 10"],["New","New Launches","नए टोकन"],["Gems","Best Opportunities","बेहतर अवसर"],["Momentum","Momentum Surge","मोमेंटम"],["Watchlist","Watchlist & History","वॉचलिस्ट व इतिहास"],["News","Official News","आधिकारिक समाचार"],["Research Lab","Research Lab","रिसर्च लैब"],["System Health","System Health","सिस्टम स्थिति"],["Token","$GRADAR Token","$GRADAR टोकन"],["Brand Kit","Brand Kit","ब्रांड किट"],["Help","Help & Guide","सहायता व गाइड"],["Admin","Admin","एडमिन"]];
+const tabs=["AI Top 10","Gems","Momentum","New","Watchlist","News","Research Lab","System Health","Token","Brand Kit","Admin"];
 const t=(en,hi)=>{if(lang==="hi")return hi||en;if(lang==="en")return en;return (DICT[lang]&&DICT[lang][en])||en;};
 
 function syncTelegramBackButton(){
@@ -1504,6 +1548,13 @@ function top10Screen(list){
     list.append(title);
     if(rankView==="health"){
       const af=data&&data.activeFreshness,hot=r&&r.registry&&r.registry.hotCohort,idRes=(data&&data.identityResolution)||(data&&data.top10&&data.top10.registry&&data.top10.registry.identityResolution),tgLat=data&&data.telegram&&data.telegram.latency,inf=data&&data.infrastructure,bd=inf&&inf.budgetBreakdown;
+      const summaryCard=node("article",undefined,"rank-shell");summaryCard.style.gridColumn="1/-1";
+      const rs=data&&data.refreshSchedule;
+      summaryCard.append(node("h3",t("Data update pending","डेटा अपडेट लंबित")),node("p",(rs&&rs.overallLabel)||"Data update pending"),node("small",rs?("Actual cadence: "+rs.actualCadence+" · Display poll: "+Math.round((rs.displayPollIntervalMs||30000)/1000)+"s cached snapshot"):""));
+      list.append(summaryCard);
+      const advWrap=node("details",undefined,"adv-diag");
+      advWrap.append(node("summary","Advanced Diagnostics — Provider Health, Latency, Quotas & SQL Writes"));
+      const advBody=node("div",undefined,"adv-diag-body");
       const hItems=[];
       if(af)hItems.push({label:"Active Freshness",value:af.pct||0,max:100,display:(af.fresh||0)+"/"+(af.total||0)+" ("+(af.pct||0)+"%)",color:"var(--positive)"});
       if(hot)hItems.push({label:"Hot Cohort Fresh",value:hot.freshPct||0,max:100,display:(hot.fresh||0)+"/"+(hot.total||0)+" ("+(hot.freshPct||0)+"%)",color:"var(--positive)"});
@@ -1520,9 +1571,13 @@ function top10Screen(list){
           hItems.push({label:"TG Queue p50",value:tgLat.preWebhook.p50Ms||0,max:latMax,display:(tgLat.preWebhook.p50Ms!=null?tgLat.preWebhook.p50Ms+"ms":"—"),color:"var(--muted)"},{label:"TG Queue p95",value:tgLat.preWebhook.p95Ms||0,max:latMax,display:(tgLat.preWebhook.p95Ms!=null?tgLat.preWebhook.p95Ms+"ms":"—"),color:"var(--muted)"});
         }
       }
-      if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · Worker vs pre-webhook queue separated"}));
-      const hybridCard=renderHybridIntelligenceCard();if(hybridCard)list.append(hybridCard);
-      const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
+      if(hItems.length)advBody.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · Worker vs pre-webhook queue separated"}));
+      const hybridCard=renderHybridIntelligenceCard();if(hybridCard)advBody.append(hybridCard);
+      const matrixCard=renderProviderMatrixCard();if(matrixCard)advBody.append(matrixCard);
+      advBody.append(details);
+      advWrap.append(advBody);
+      list.append(advWrap);
+      return;
     }
     if(rankView==="lab"){
       const hybridLab=renderHybridIntelligenceCard();if(hybridLab)list.append(hybridLab);
@@ -1639,7 +1694,7 @@ function renderMoreSheet(){
   sheet.hidden=false;
   sheet.replaceChildren(node("strong",t("Additional Views","अन्य सेक्शन")));
   const grid=node("div",undefined,"actions");
-  for(const k of ["Gems","Momentum","Research Lab","Token","Brand Kit","Help"])grid.append(button(t(k,names[k]),()=>setTab(k),false));
+  for(const k of ["Gems","Momentum","News","Research Lab","Token","Brand Kit","Help","Admin"])grid.append(button(t(k,names[k]),()=>setTab(k),false));
   sheet.append(grid);
 }
 
@@ -1919,6 +1974,242 @@ function renderBrandKitPage(list){
   list.append(pal);
 }
 
+const LOCAL_TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";}catch{return "UTC";}})();
+let newsData=null,newsLoadedAt=0;
+// Security: Admin Bearer session token lives ONLY in JS memory (never localStorage/sessionStorage).
+let adminSessionToken=null,adminOverview=null,adminMsg="",adminDraft=null,adminConfirmArmed=null;
+let pollFailures=0,pollTimer=null;
+
+function fmtCountdown(ms){
+  const rs=data&&data.refreshSchedule;
+  if(!rs)return "Unknown";
+  if(rs.previewMode||rs.nextCheckState==="preview-paused")return "Paused (preview)";
+  if(!rs.nextCheckMs)return "Unknown";
+  const diff=rs.nextCheckMs-ms;
+  if(diff<=0)return "Overdue ("+Math.round(Math.abs(diff)/1000)+"s)";
+  const s=Math.ceil(diff/1000);
+  const m=Math.floor(s/60),rem=s%60;
+  return m>0?(m+"m "+String(rem).padStart(2,"0")+"s"):(rem+"s");
+}
+function renderSmartRefresh(){
+  const el=$("smart-refresh");if(!el)return;
+  const rs=data&&data.refreshSchedule;
+  if(!rs){el.hidden=true;return;}
+  el.hidden=false;
+  const top=node("div",undefined,"sr-top");
+  const st=node("div",undefined,"sr-status");
+  const dot=node("span",undefined,"sr-dot");
+  dot.dataset.tone=rs.previewMode?"muted":rs.nextCheckState==="overdue"||rs.recoveryMode?"warn":"ok";
+  st.append(dot,node("span",t(rs.overallLabel,names[rs.overallLabel])));
+  const tzNote=node("small",rs.actualCadence+" · "+LOCAL_TZ,"sr-note");
+  top.append(st,tzNote);
+
+  const grid=node("div",undefined,"sr-grid");
+  const mk=(lbl,val,id)=>{const c=node("div",undefined,"sr-cell");const s=node("strong",val);if(id)s.id=id;c.append(node("small",lbl),s);return c;};
+  grid.append(
+    mk("Last successful data update",rs.lastSuccessfulDataUpdate?date(rs.lastSuccessfulDataUpdate):"Not yet recorded"),
+    mk("Last evaluation",rs.lastEvaluationAt?date(rs.lastEvaluationAt):"Not yet recorded"),
+    mk("Next scheduled check",rs.nextScheduledCheckAt?date(rs.nextScheduledCheckAt):(rs.previewMode?"Paused in preview":"Unknown")),
+    mk("Live countdown",fmtCountdown(Date.now()),"sr-countdown")
+  );
+
+  const chains=node("div",undefined,"sr-chains");
+  for(const [k,lbl] of [["solana","SOL"],["bsc","BNB"],["ethereum","ETH"]]){
+    const ch=rs.chains&&rs.chains[k];
+    const row=node("div",undefined,"sr-chain");
+    const fresh=ch?ch.fresh:0,tot=ch?ch.total:0;
+    if(fresh===0)row.dataset.zero="true";
+    row.append(node("span",lbl+" · "+(ch?t(ch.plainLabel,names[ch.plainLabel]):t("Data update pending"))),node("strong",fresh===0?"0 fresh":(fresh+"/"+tot+" fresh")));
+    chains.append(row);
+  }
+  const foot=node("small","Display refresh: every "+Math.round((rs.displayPollIntervalMs||30000)/1000)+"s cached snapshot (pauses when hidden, backs off on error). Manual Refresh reloads stored snapshot without calling upstream providers.","sr-note");
+  el.replaceChildren(top,grid,chains,foot);
+}
+function renderNewsBanner(){
+  const el=$("news-banner");if(!el)return;
+  const items=(data&&data.announcementsPublic)||[];
+  if(!items.length||["News","Admin","Token","Brand Kit","Help"].includes(tab)){el.hidden=true;return;}
+  const latest=items[0];
+  el.hidden=false;
+  const cp=node("div",undefined,"news-banner-copy");
+  cp.append(node("strong","Official · "+latest.title),node("small",date(latest.publishedAt)+" · "+String(latest.body||"").slice(0,120)+(String(latest.body||"").length>120?"…":"")));
+  const act=node("div",undefined,"actions");
+  act.append(button(t("Official News","आधिकारिक समाचार"),()=>setTab("News")));
+  el.replaceChildren(cp,act);
+}
+async function loadNews(force){
+  if(!force&&newsData&&Date.now()-newsLoadedAt<30000)return;
+  try{
+    const r=await fetch("/api/news",{cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if(!r.ok)throw Error();
+    newsData=await r.json();newsLoadedAt=Date.now();
+    if(tab==="News")render();
+  }catch{}
+}
+function safeImg(u){
+  if(typeof u!=="string"||!u)return null;
+  if(u.startsWith("/brand/")&&!u.includes(".."))return u;
+  try{const p=new URL(u);if(p.protocol==="https:"&&(p.hostname==="gemradar-ai.vercel.app"||p.hostname==="pbs.twimg.com"))return p.href;}catch{}
+  return null;
+}
+function renderNewsScreen(list){
+  const head=node("article",undefined,"news-card");
+  head.append(node("h2",t("Official News","आधिकारिक समाचार")),node("p","Verified announcements published by the GemRadar AI owner. Subscribe directly inside our Telegram AI Bot using /subscribe (explicit opt-in; /unsubscribe anytime)."));
+  const links=node("div",undefined,"actions");
+  appendLinks(links,[["Follow @GemRadar_AI on X","https://x.com/GemRadar_AI"],["Subscribe via Telegram AI Bot","https://t.me/GemRadarPawanBot"]]);
+  links.append(button("↻ Reload News",()=>{loadNews(true);}));
+  head.append(links);
+  list.append(head);
+  const items=(newsData&&newsData.announcements)||(data&&data.announcementsPublic)||[];
+  if(!items.length){
+    list.append(note("No official announcements have been published yet. Future confirmed updates from @GemRadar_AI will appear here automatically."));
+    return;
+  }
+  for(const item of items){
+    const c=node("article",undefined,"news-card");
+    c.append(node("span","OFFICIAL ANNOUNCEMENT","news-badge"),node("h3",item.title),node("small",date(item.publishedAt)));
+    const imgUrl=safeImg(item.imageUrl);
+    if(imgUrl){const img=node("img",undefined,"news-img");img.src=imgUrl;img.alt=item.title;c.append(img);}
+    c.append(node("p",item.body));
+    const act=node("div",undefined,"actions");
+    if(item.xPostUrl)appendLinks(act,[["View on X",item.xPostUrl]]);
+    appendLinks(act,[["Open Website","https://gemradar-ai.vercel.app/"],["Telegram AI Bot","https://t.me/GemRadarPawanBot"]]);
+    c.append(act);
+    list.append(c);
+  }
+}
+async function adminRequest(path,method,bodyObj){
+  const headers={"X-Requested-With":"GemRadar-Admin","Content-Type":"application/json"};
+  if(adminSessionToken)headers["Authorization"]="Bearer "+adminSessionToken;
+  const opts={method:method||"GET",headers,cache:"no-store"};
+  if(bodyObj!==undefined)opts.body=JSON.stringify(bodyObj);
+  const r=await fetch(path,opts);
+  const j=await r.json().catch(()=>({ok:false,error:"Invalid server response"}));
+  if(r.status===401&&adminSessionToken){adminSessionToken=null;adminOverview=null;}
+  return {status:r.status,data:j};
+}
+async function refreshAdminOverview(){
+  if(!adminSessionToken)return;
+  const res=await adminRequest("/api/admin/announcements","GET");
+  if(res.data&&res.data.ok)adminOverview=res.data;
+  else adminMsg=res.data&&res.data.error||"Failed to load admin overview.";
+  if(tab==="Admin")render();
+}
+function renderAdminScreen(list){
+  const box=node("article",undefined,"admin-shell");
+  box.append(node("h2","Owner Announcement Panel"),node("small","Protected owner-only console. Publishes simultaneously to Website News and opted-in @GemRadarPawanBot subscribers (zero X API, zero extra bots). Session token stays in memory only and clears on page reload."));
+  if(data&&data.previewMode){
+    box.append(note("Preview mode active: admin authentication and broadcast sending are disabled in this preview environment. Configure ADMIN_API_TOKEN and numeric TELEGRAM_CHAT_ID in Cloudflare Worker secrets for production use.","warn"));
+    list.append(box);return;
+  }
+  if(adminMsg){box.append(note(adminMsg));}
+  if(!adminSessionToken){
+    const form=node("form",undefined,"admin-form");
+    const lbl=node("label","Owner Admin Token");
+    const inp=node("input");inp.type="password";inp.autocomplete="off";inp.placeholder="Server-side ADMIN_API_TOKEN";
+    lbl.append(inp);
+    const btn=node("button","Sign In");btn.type="submit";
+    form.onsubmit=async ev=>{
+      ev.preventDefault();
+      adminMsg="Signing in…";render();
+      const res=await adminRequest("/api/admin/session","POST",{token:inp.value});
+      inp.value="";
+      if(res.data&&res.data.ok&&res.data.token){adminSessionToken=res.data.token;adminMsg="Signed in (in-memory session expires "+date(res.data.expiresAt)+").";await refreshAdminOverview();}
+      else{adminMsg=(res.data&&res.data.error)||"Sign-in failed.";render();}
+    };
+    form.append(lbl,btn);
+    box.append(form);
+    list.append(box);return;
+  }
+  const topAct=node("div",undefined,"actions");
+  topAct.append(
+    button("↻ Refresh Overview",refreshAdminOverview),
+    button("Recover Historical Subscriber IDs",async()=>{
+      const res=await adminRequest("/api/admin/announcements/migrate","POST",{});
+      adminMsg=res.data&&res.data.ok?("Recovered "+res.data.migrated+" IDs (all set to subscribed=0). "+res.data.note):((res.data&&res.data.error)||"Migration failed.");
+      await refreshAdminOverview();
+    }),
+    button("Sign Out",async()=>{
+      await adminRequest("/api/admin/logout","POST",{});
+      adminSessionToken=null;adminOverview=null;adminDraft=null;adminConfirmArmed=null;adminMsg="Signed out.";render();
+    })
+  );
+  box.append(topAct);
+
+  if(adminOverview&&adminOverview.subscribers){
+    const s=adminOverview.subscribers;
+    const st=node("div",undefined,"admin-stats");
+    st.append(stat("Total tracked",s.total),stat("Subscribed (reachable)",s.reachableSubscribed),stat("Awaiting consent",s.awaitingConsent),stat("Opted out",s.optedOut),stat("Blocked",s.blocked),stat("Migrated pending",s.migratedPending));
+    box.append(st,node("small",s.telegramApiLimitation,"sr-note"));
+  }
+
+  const form=node("form",undefined,"admin-form");
+  const titleL=node("label","Announcement Title (3–120 chars)");const titleI=node("input");titleI.maxLength=120;titleI.required=true;titleL.append(titleI);
+  const bodyL=node("label","Message Body");const bodyI=node("textarea");bodyI.maxLength=3200;bodyI.required=true;bodyL.append(bodyI);
+  const xL=node("label","Official X Post URL (optional, @GemRadar_AI only)");const xI=node("input");xI.placeholder="https://x.com/GemRadar_AI/status/...";xL.append(xI);
+  const imgL=node("label","Safe Image URL (optional /brand/* or gemradar-ai.vercel.app)");const imgI=node("select");
+  for(const [val,txt] of [["","None"],["/brand/GemRadarAI-OG-Image.webp","OG Banner (/brand/)"],["/brand/GemRadarAI-X-Banner.webp","X Banner (/brand/)"],["/brand/GemRadarAI-Master-Logo.webp","Master Logo (/brand/)"]]){const o=node("option",txt);o.value=val;imgI.append(o);}
+  imgL.append(imgI);
+  const row=node("div",undefined,"admin-row");
+  const langL=node("label","Language");const langS=node("select");for(const c of ["all","en","hi","es","pt","ar","tr","id"]){const o=node("option",c==="all"?"All languages":c.toUpperCase());o.value=c;langS.append(o);}langL.append(langS);
+  const audL=node("label","Audience");const audS=node("select");for(const c of ["all","en","hi","es","pt","ar","tr","id"]){const o=node("option",c==="all"?"All subscribed users":("Language: "+c.toUpperCase()));o.value=c;audS.append(o);}audL.append(audS);
+  row.append(langL,audL);
+  const submit=node("button","Create Draft & Preview");submit.type="submit";
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    const res=await adminRequest("/api/admin/announcements/draft","POST",{title:titleI.value,body:bodyI.value,xPostUrl:xI.value,imageUrl:imgI.value,language:langS.value,audience:audS.value});
+    if(res.data&&res.data.ok){adminDraft=res.data.announcement;adminConfirmArmed=null;adminMsg="Draft created. Review preview, optionally send an Owner-Only test, then confirm.";await refreshAdminOverview();}
+    else{adminMsg=(res.data&&res.data.error)||"Draft creation failed.";render();}
+  };
+  form.append(titleL,bodyL,xL,imgL,row,submit);
+  box.append(node("h3","Compose Official Announcement"),form);
+
+  if(adminDraft){
+    const prev=node("div",undefined,"admin-preview");
+    prev.textContent="OFFICIAL ANNOUNCEMENT PREVIEW\n\n"+adminDraft.title+"\n\n"+adminDraft.body+(adminDraft.xPostUrl?("\n\nX: "+adminDraft.xPostUrl):"")+"\n\nAudience: "+adminDraft.audience+" · Status: "+adminDraft.status;
+    box.append(prev);
+    const pa=node("div",undefined,"actions");
+    pa.append(
+      button("Test Send (Owner Only)",async()=>{
+        const res=await adminRequest("/api/admin/announcements/test","POST",{id:adminDraft.id});
+        adminMsg=res.data&&res.data.ok?"Owner test preview sent strictly to your private Telegram chat (0 subscribers contacted).":((res.data&&res.data.error)||"Test send failed.");
+        render();
+      }),
+      button(adminConfirmArmed===adminDraft.id?"Click Again to CONFIRM Broadcast":"Confirm & Publish to News + Subscribers",async()=>{
+        if(adminConfirmArmed!==adminDraft.id){adminConfirmArmed=adminDraft.id;adminMsg="Click Confirm again to publish to Website News and queue opted-in Telegram subscribers.";render();return;}
+        const res=await adminRequest("/api/admin/announcements/confirm","POST",{id:adminDraft.id});
+        adminConfirmArmed=null;
+        if(res.data&&res.data.ok){adminDraft=res.data.announcement;adminMsg="Published! Targets: "+adminDraft.delivery.totalTargets+" · Queued: "+adminDraft.delivery.queued;if(res.data.overview)adminOverview=res.data.overview;loadNews(true);}
+        else adminMsg=(res.data&&res.data.error)||"Confirm failed.";
+        render();
+      }),
+      button("Cancel Draft",async()=>{
+        const res=await adminRequest("/api/admin/announcements/cancel","POST",{id:adminDraft.id});
+        if(res.data&&res.data.ok){adminDraft=null;adminConfirmArmed=null;adminMsg="Draft cancelled.";if(res.data.overview)adminOverview=res.data.overview;}
+        else adminMsg=(res.data&&res.data.error)||"Cancel failed.";
+        render();
+      })
+    );
+    box.append(pa);
+  }
+
+  if(adminOverview&&adminOverview.announcements&&adminOverview.announcements.length){
+    box.append(node("h3","Recent Announcements & Delivery Status"));
+    for(const a of adminOverview.announcements.slice(0,10)){
+      const d=a.delivery;
+      const line=node("div",undefined,"sr-cell");
+      line.append(node("strong",a.title+" ["+a.status+"]"),node("small",date(a.createdAt)+" · Sent: "+d.sent+" · Queued: "+d.queued+" · Failed: "+d.failed+" · Skipped: "+d.skipped+" · Ambiguous: "+d.ambiguous));
+      box.append(line);
+    }
+  }
+  if(adminOverview&&adminOverview.auditLog&&adminOverview.auditLog.length){
+    const al=node("div",undefined,"admin-audit");
+    for(const e of adminOverview.auditLog.slice(0,20))al.append(node("div",date(e.at)+" ["+e.channel+"] "+e.action+" ("+e.actor+") "+(e.detail||"")));
+    box.append(node("h3","Audit Log"),al);
+  }
+  list.append(box);
+}
+
 function render(){
   applyTheme();
   document.documentElement.lang=lang;
@@ -1935,18 +2226,23 @@ function render(){
   $("intro").textContent=t("Read-only token research. Sampled coverage; no trading.","नए टोकन की जांच। सीमित सैंपल; कोई ट्रेड नहीं।");
   document.body.dataset.ranking=String(tab==="AI Top 10");
   renderNavControls();
-  const showControls=!["Help","Token","Brand Kit"].includes(tab);
+  const showControls=!["Help","Token","Brand Kit","News","Admin"].includes(tab);
   if($("network-toolbar"))$("network-toolbar").hidden=!showControls;
   if($("filter-toolbar"))$("filter-toolbar").hidden=!showControls;
   if($("stats"))$("stats").hidden=!showControls;
+  if($("smart-refresh"))$("smart-refresh").hidden=!showControls;
   if($("fresh"))$("fresh").hidden=!showControls;
   if($("advanced-nav"))$("advanced-nav").hidden=!showControls;
   const heroEl=document.querySelector(".hero-banner");
-  if(heroEl)heroEl.hidden=["Token","Brand Kit"].includes(tab);
+  if(heroEl)heroEl.hidden=["Token","Brand Kit","News","Admin"].includes(tab);
+  if(showControls)renderSmartRefresh();
+  renderNewsBanner();
 
   if(tab==="Help"){const list=$("list");list.replaceChildren();guideScreen(list);renderDossier();return;}
   if(tab==="Token"){const list=$("list");list.replaceChildren();renderTokenScreen(list);renderDossier();return;}
   if(tab==="Brand Kit"){const list=$("list");list.replaceChildren();renderBrandKitPage(list);renderDossier();return;}
+  if(tab==="News"){const list=$("list");list.replaceChildren();renderNewsScreen(list);renderDossier();return;}
+  if(tab==="Admin"){const list=$("list");list.replaceChildren();renderAdminScreen(list);renderDossier();return;}
   if(!data){
     const list=$("list");list.replaceChildren();
     if(!apiStale){
@@ -2019,6 +2315,12 @@ function render(){
 }
 
 let apiStale=false,loadSequence=0,searchTimer=null;
+function scheduleNextPoll(){
+  clearTimeout(pollTimer);
+  if(document.visibilityState==="hidden")return;
+  const delay=Math.min(300000,30000*Math.pow(2,Math.min(pollFailures,4)));
+  pollTimer=setTimeout(()=>{if(document.visibilityState==="visible")load();},delay);
+}
 async function load(){
   const seq=++loadSequence;
   try{
@@ -2029,6 +2331,7 @@ async function load(){
     const j=await r.json();
     if(!Array.isArray(j.events))throw Error();
     if(seq!==loadSequence)return;
+    pollFailures=0;
     const age=Date.now()-Date.parse((j.top10&&j.top10.registry&&j.top10.registry.lastCycle&&j.top10.registry.lastCycle.at)||(j.top10&&j.top10.at)||"");
     apiStale=!(age>=0&&age<240000);
     lastLoadedAt=Date.now();
@@ -2036,9 +2339,12 @@ async function load(){
     if(tab!=="Help")render();
   }catch{
     if(seq!==loadSequence)return;
+    pollFailures++;
     apiStale=true;
     if(tab!=="Help")render();
-    $("fresh").textContent="Live API unavailable. Existing data may be stale.";
+    $("fresh").textContent="Live snapshot unavailable. Retrying automatically with backoff; existing data may be stale.";
+  }finally{
+    scheduleNextPoll();
   }
 }
 
@@ -2053,7 +2359,7 @@ $("inspector-backdrop").onclick=closeDossier;
 $("network").onchange=()=>{tab="New";$("search").value="";render()};
 $("filter").onchange=render;
 $("sort").onchange=render;
-$("refresh").onclick=()=>{load();loadTokenData();};
+$("refresh").onclick=()=>{pollFailures=0;load();loadTokenData();loadNews(true);};
 $("search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(render,200);};
 const setLang=v=>{lang=LANG_CODES.includes(v)?v:"en";try{localStorage.setItem("gemradar-lang",lang)}catch{}render();};
 $("lang").onclick=()=>{const idx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;setLang(LANG_CODES[idx]);};
@@ -2062,22 +2368,32 @@ document.addEventListener("keydown",ev=>{
   if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==="k"){ev.preventDefault();$("search").focus();}
   if(ev.key==="Escape"){closeDrawer();moreOpen=false;closeDossier();renderMoreSheet();}
 });
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&Date.now()-lastLoadedAt>45000){load();loadTokenData();}});
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden"){clearTimeout(pollTimer);}
+  else if(Date.now()-lastLoadedAt>30000){load();loadTokenData();loadNews(false);}
+  else{scheduleNextPoll();}
+});
 
 const reqView=new URLSearchParams(location.search).get("view");
 if(reqView==="help")tab="Help";
 if(reqView==="top10")tab="AI Top 10";
 if(reqView==="token"||reqView==="gradar")tab="Token";
 if(reqView==="brand"||reqView==="assets")tab="Brand Kit";
+if(reqView==="news")tab="News";
+if(reqView==="admin")tab="Admin";
 const requestedNetwork=new URLSearchParams(location.search).get("network");
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
 const initial=new URLSearchParams(location.search).get("mint");
 if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
-restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();load();loadTokenData();setInterval(()=>{if(document.visibilityState==="visible")load();},30000);
-setInterval(()=>{if(document.visibilityState==="visible"&&!apiStale&&data&&data.top10&&data.top10.views){
-  const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
-  if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}
-}},1000);
+restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
+setInterval(()=>{
+  if(document.visibilityState!=="visible")return;
+  const cd=$("sr-countdown");if(cd)cd.textContent=fmtCountdown(Date.now());
+  if(!apiStale&&data&&data.top10&&data.top10.views){
+    const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
+    if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}
+  }
+},1000);
 </script>
 </body>
 </html>

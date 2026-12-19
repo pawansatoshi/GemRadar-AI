@@ -18,6 +18,26 @@
     {
       "source": "/api/token",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/token"
+    },
+    {
+      "source": "/api/news",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/news"
+    },
+    {
+      "source": "/api/admin/session",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session"
+    },
+    {
+      "source": "/api/admin/logout",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/logout"
+    },
+    {
+      "source": "/api/admin/announcements",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/announcements"
+    },
+    {
+      "source": "/api/admin/announcements/:action",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/announcements/:action"
     }
   ],
   "headers": [

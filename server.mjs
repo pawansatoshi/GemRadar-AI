@@ -163,6 +163,7 @@ const env = {
   GOPLUS_APP_SECRET: PREVIEW_MODE ? "" : (process.env.GOPLUS_APP_SECRET ?? ""),
   TELEGRAM_BOT_TOKEN: PREVIEW_MODE ? "" : (process.env.TELEGRAM_BOT_TOKEN ?? ""),
   TELEGRAM_CHAT_ID: PREVIEW_MODE ? "" : (process.env.TELEGRAM_CHAT_ID ?? ""),
+  ADMIN_API_TOKEN: PREVIEW_MODE ? "" : (process.env.ADMIN_API_TOKEN ?? ""),
   RADAR: {
     idFromName(name) {
       return name;
