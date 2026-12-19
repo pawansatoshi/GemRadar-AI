@@ -167,7 +167,7 @@ async function guarded(run){
 }
 export async function maintain(radar,release,now=Date.now()){
  const previous=radar.get("coverage_v71")??{};
- if(now-(previous.started??0)<120000||radar.settings().paused)return;
+ if(now-(previous.started??0)<90000||radar.settings().paused)return;
  const sequence=(previous.sequence??0)+1;
  const id=policy+"/maintenance/"+sequence;
  const stride=radar.infra.pace().stride;
@@ -190,26 +190,27 @@ export async function maintain(radar,release,now=Date.now()){
   const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
   const needFresh=e=>!fresh(time(saved[key(e)]),now)&&!isBackedOff(key(e));
   // Single consolidated Bitget multi-chain batch runs on BOTH full and venueOnly passes when healthy/not cooling
-  // (1 signed call covers up to 100 SOL/BNB/ETH assets inside the 3-minute freshness window with zero extra SQLite rows).
-  let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},missedKeys:[]};
+  // (1 signed call covers up to 100 SOL/BNB/ETH assets with per-chain floor + cold rotation).
+  let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,missedKeys:[]};
   let bitgetAttempted=false;
   if(hasBitget&&!bitgetCooling){
-   const prioritized=hotBatchForMarket(records,now,{limit:100,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
+   const prioritized=hotBatchForMarket(records,now,{limit:100,minPerChain:20,includeCold:12,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
    const bgBatch=prioritized.filter(needFresh).slice(0,100);
    if(bgBatch.length){
     bitgetAttempted=true;
-    const bg=await guarded(()=>radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(bgBatch.map(e=>({chain:e.network,mint:e.mint})),radar.env,{now:bgNow,prior})));
+    const reqEntries=bgBatch.map(e=>({chain:e.network,mint:e.mint}));
+    const bg=await guarded(()=>typeof radar.bitgetBatchShared==="function"?radar.bitgetBatchShared(reqEntries,now):radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(reqEntries,radar.env,{now:bgNow,prior})));
     if(bg.ok&&Array.isArray(bg.items)){
-     const byK=new Map(bg.items.map(x=>[key({network:x.chain??x.network??"solana",mint:x.mint}),x]));
+     const byK=new Map(bg.items.map(x=>[key({network:x.network??x.chain??"solana",mint:x.mint}),x]));
      const bgMarks=[],missed=[];
      for(const e of bgBatch){
       const k=key(e),hit=byK.get(k);
       if(hit?.liveMarket?.priceUsd>0)bgMarks.push(marketMark(e,hit.liveMarket,hit));
       else missed.push(k);
      }
-     bitgetRes={state:"ok",reason:null,retryAt:null,requested:bgBatch.length,returnedCount:bg.returnedCount??bg.items.length,pricedCount:bg.pricedCount??bgMarks.length,holdersCount:bg.holdersCount??0,socialCount:bg.socialCount??0,byChain:bg.byChain??{},marks:bgMarks,missedKeys:missed};
+     bitgetRes={state:"ok",reason:null,retryAt:null,requested:bgBatch.length,returnedCount:bg.returnedCount??bg.items.length,pricedCount:bg.pricedCount??bgMarks.length,holdersCount:bg.holdersCount??0,socialCount:bg.socialCount??0,byChain:bg.byChain??{},schemaSample:bg.schemaSample??null,marks:bgMarks,missedKeys:missed};
     }else{
-     bitgetRes={state:bg.state??"degraded",reason:bg.reason??null,retryAt:bg.retryAt??null,requested:bgBatch.length,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},marks:[],missedKeys:[]};
+     bitgetRes={state:bg.state??"degraded",reason:bg.reason??null,retryAt:bg.retryAt??null,requested:bgBatch.length,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,marks:[],missedKeys:[]};
     }
    }
   }
@@ -367,7 +368,7 @@ export async function maintain(radar,release,now=Date.now()){
   checkpoint={...plan,at,finishedAt:at,durationMs:Math.max(0,Date.now()-now),lastMarketIngestionAt,state:"completed",attempts:tried,marks,
    assetBackoff:Object.fromEntries(Object.entries(assetBackoff).filter(([,v])=>v?.retryAt>now||(v?.misses>=1&&now-(v?.at??0)<3600000)).slice(0,300)),
    sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
-    bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length,returnedCount:bitgetRes.returnedCount??0,pricedCount:bitgetRes.pricedCount??bitgetRes.marks.length,holdersCount:bitgetRes.holdersCount??0,socialCount:bitgetRes.socialCount??0,byChain:bitgetRes.byChain??{}},
+    bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length,returnedCount:bitgetRes.returnedCount??0,pricedCount:bitgetRes.pricedCount??bitgetRes.marks.length,holdersCount:bitgetRes.holdersCount??0,socialCount:bitgetRes.socialCount??0,byChain:bitgetRes.byChain??{},schemaSample:bitgetRes.schemaSample??null},
     dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0,catchup:catchupResults.map(cp=>({chain:cp.chain,state:cp.state,requested:cp.requestedItems?.length??0,refreshed:cp.marks?.length??0}))},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:geckoChain,received:pools.rows?.length??0}}};
   radar.put("coverage_v71",checkpoint);
  }catch(err){

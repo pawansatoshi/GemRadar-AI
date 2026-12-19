@@ -98,17 +98,53 @@ export function isFreshSample(e, now = Date.now(), windowMs = MARKET_FRESH_MS) {
   return Number.isFinite(ts) && ts <= now && now - ts <= windowMs;
 }
 
-export function hotBatchForMarket(rows = [], now = Date.now(), { protectedKeys = new Set(), watchlist = new Set(), limit = 28, windowMs = FRESH_WINDOW_MS } = {}) {
-  const { hot, warm } = classifyResearchTiers(rows, { now, protectedKeys, watchlist });
+export function hotBatchForMarket(rows = [], now = Date.now(), { protectedKeys = new Set(), watchlist = new Set(), limit = 28, windowMs = FRESH_WINDOW_MS, minPerChain = 6, includeCold = 0 } = {}) {
+  const { hot, warm, cold } = classifyResearchTiers(rows, { now, protectedKeys, watchlist });
   const isStale = (e) => !isFreshSample(e, now, windowMs);
   const ageOf = (e) => {
     const ts = validTs(e?.liveMarket?.checkedAt ?? e?.market?.checkedAt);
     return ts !== null ? now - ts : Infinity;
   };
   const staleHot = hot.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a));
-  if (staleHot.length >= limit) return staleHot.slice(0, limit);
   const staleWarm = warm.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a));
-  return [...staleHot, ...staleWarm].slice(0, limit);
+  const staleCold = includeCold > 0 ? cold.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a)) : [];
+  const pool = [...staleHot, ...staleWarm];
+  const picked = [];
+  const seen = new Set();
+  const add = (e) => {
+    const k = key(e);
+    if (seen.has(k) || picked.length >= limit) return;
+    seen.add(k);
+    picked.push(e);
+  };
+  const floor = Math.max(0, Math.min(minPerChain, Math.floor(limit / CHAINS.length)));
+  if (floor > 0) {
+    for (const chain of CHAINS) {
+      let count = 0;
+      for (const e of pool) {
+        if (count >= floor || picked.length >= limit) break;
+        if (e.network === chain && !seen.has(key(e))) {
+          add(e);
+          count++;
+        }
+      }
+    }
+  }
+  const coldReserve = Math.min(staleCold.length, Math.max(0, includeCold), Math.max(0, Math.floor(limit / 4)));
+  const mainCap = Math.max(picked.length, limit - coldReserve);
+  for (const e of pool) {
+    if (picked.length >= mainCap) break;
+    add(e);
+  }
+  for (const e of staleCold) {
+    if (picked.length >= limit) break;
+    add(e);
+  }
+  for (const e of pool) {
+    if (picked.length >= limit) break;
+    add(e);
+  }
+  return picked;
 }
 
 export function needsAudit(e, now = Date.now()) {
@@ -161,7 +197,7 @@ export function tierSummary(rows = [], arg2 = new Set(), arg3 = new Set(), arg4 
   const byChain = Object.fromEntries(CHAINS.map((chain) => {
     const chainHot = hot.filter((e) => e.network === chain);
     const chainHotFresh = chainHot.filter((e) => isFreshSample(e, now, MARKET_FRESH_MS)).length;
-    return [chain, { hot: chainHot.length, hotFresh, warm: warm.filter((e) => e.network === chain).length, cold: cold.filter((e) => e.network === chain).length }];
+    return [chain, { hot: chainHot.length, hotFresh: chainHotFresh, warm: warm.filter((e) => e.network === chain).length, cold: cold.filter((e) => e.network === chain).length }];
   }));
   return {
     hotCap: HOT_CAP,

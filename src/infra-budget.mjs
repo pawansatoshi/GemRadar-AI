@@ -1,6 +1,6 @@
 // GemRadar infrastructure budget. A reservation is persisted BEFORE any metered mutation.
 // This guards one Radar object, not the entire Cloudflare account. The provider is authoritative.
-export const INFRA_POLICY = Object.freeze({ researchLimit:30000, totalLimit:40000, lease:128, rowCost:8, cleanupBatch:32, cleanupInterval:300000 });
+export const INFRA_POLICY = Object.freeze({ researchLimit:30000, totalLimit:40000, lease:128, rowCost:8, rowMultiplier:2, cleanupBatch:32, cleanupInterval:300000 });
 const KEY="infra_write_lease_v6", DAY=86400000;
 export const utcDay=now=>new Date(now).toISOString().slice(0,10);
 export const nextUtc=now=>Math.floor(now/DAY)*DAY+DAY;
@@ -25,7 +25,23 @@ export function coveragePace(remainingMs,units,discovery,venue){
  return {stride,delayMs:Math.min(remainingMs,Math.ceil(Math.max(125000,remainingMs*average/capacity)))};
 }
 export class InfraBudget {
- constructor(sql,{clock=Date.now,policy=INFRA_POLICY}={}){this.raw=sql;this.clock=clock;this.policy=policy;this.day=null;this.remaining=0;this.reserved=0;this.rowsWritten=0;this.dayRowsWritten=0;this.dayRowsRead=0;this.estimatedUnits=0;this.skipped=0;this.cleanups=new Map();this.overrun=false;}
+ constructor(sql,{clock=Date.now,policy=INFRA_POLICY}={}){this.raw=sql;this.clock=clock;this.policy=policy;this.day=null;this.remaining=0;this.reserved=0;this.rowsWritten=0;this.rawRowsWritten=0;this.dayRowsWritten=0;this.dayRawRowsWritten=0;this.dayRowsRead=0;this.estimatedUnits=0;this.skipped=0;this.cleanups=new Map();this.overrun=false;this.commandDepth=0;this.commandBudget=null;}
+ async runCommandScope(budget,fn){
+  const prevDepth=this.commandDepth,prevBudget=this.commandBudget;
+  this.commandDepth=prevDepth+1;
+  this.commandBudget=prevBudget!=null?prevBudget+budget:budget;
+  try{return await fn();}
+  finally{
+   this.commandDepth=Math.max(0,this.commandDepth-1);
+   if(this.commandDepth===0)this.commandBudget=null;
+  }
+ }
+ recordRawWrite(cursor){
+  this.roll();
+  const written=cursor?.rowsWritten;
+  if(Number.isSafeInteger(written)&&written>0){this.rawRowsWritten+=written;this.dayRawRowsWritten+=written;}
+  return cursor;
+ }
  roll(){
   const day=utcDay(this.clock());if(day===this.day)return;
   const row=[...this.raw.exec("SELECT v FROM state WHERE k=?",KEY)][0];
@@ -35,7 +51,7 @@ export class InfraBudget {
   this.cost=old?.day===day&&Number.isFinite(old.cost)?Math.max(32,Math.min(old.cost,512)):112;
   this.lastCheckpoint=old?.day===day?old.lastCheckpoint??null:null;
   this.venueCost=old?.day===day&&Number.isFinite(old.venueCost)?Math.max(32,Math.min(old.venueCost,512)):34;
-  this.day=day;this.reserved=old?.day===day?old.reserved:0;this.remaining=0;this.rowsWritten=0;this.dayRowsWritten=old?.day===day&&Number.isSafeInteger(old.dayRowsWritten)&&old.dayRowsWritten>=0?old.dayRowsWritten:0;this.dayRowsRead=old?.day===day&&Number.isSafeInteger(old.dayRowsRead)&&old.dayRowsRead>=0?old.dayRowsRead:0;this.estimatedUnits=0;this.skipped=0;this.cleanups.clear();this.overrun=false;
+  this.day=day;this.reserved=old?.day===day?old.reserved:0;this.remaining=0;this.rowsWritten=0;this.rawRowsWritten=0;this.dayRowsWritten=old?.day===day&&Number.isSafeInteger(old.dayRowsWritten)&&old.dayRowsWritten>=0?old.dayRowsWritten:0;this.dayRawRowsWritten=old?.day===day&&Number.isSafeInteger(old.dayRawRowsWritten)&&old.dayRawRowsWritten>=0?old.dayRawRowsWritten:0;this.dayRowsRead=old?.day===day&&Number.isSafeInteger(old.dayRowsRead)&&old.dayRowsRead>=0?old.dayRowsRead:0;this.estimatedUnits=0;this.skipped=0;this.cleanups.clear();this.overrun=false;
  }
  take(units,maintenance=false){
   this.roll();const ceiling=maintenance?this.policy.totalLimit:this.coverageLeft!=null?this.coverageCeiling():this.policy.researchLimit;
@@ -46,7 +62,7 @@ export class InfraBudget {
    if(amount+this.remaining<units+this.policy.rowCost)throw new BudgetExhausted();
    const reserved=this.reserved+amount;
    // One row plus index headroom for each persistent reservation; only a confirmed idle-boundary checkpoint releases unused in-memory capacity.
-   this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRowsRead:this.dayRowsRead}));
+   this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRawRowsWritten:this.dayRawRowsWritten,dayRowsRead:this.dayRowsRead}));
    this.reserved=reserved;this.remaining+=amount-this.policy.rowCost;this.estimatedUnits+=this.policy.rowCost;
   }
   this.remaining-=units;
@@ -82,7 +98,8 @@ export class InfraBudget {
   const cursor=this.raw.exec(statement,...args);
   // These statements have no RETURNING clause; cursor counters are complete.
   const written=cursor.rowsWritten;
-  const actual=Number.isSafeInteger(written)&&written>=0?Math.min(Number.MAX_SAFE_INTEGER,2*written):estimate;
+  const mult=Number.isFinite(this.policy.rowMultiplier)&&this.policy.rowMultiplier>=1?this.policy.rowMultiplier:2;
+  const actual=Number.isSafeInteger(written)&&written>=0?Math.min(Number.MAX_SAFE_INTEGER,mult*written):estimate;
   if(Number.isSafeInteger(written)&&written>=0){this.rowsWritten+=written;this.dayRowsWritten+=written;}
   this.settle(estimate,actual);
   if(del)this.cleanups.set(query,this.clock());
@@ -100,7 +117,7 @@ export class InfraBudget {
     sqlReads:this.rowsRead==null?null:this.rowsRead-(start.reportedSqlReadsThisInstance??0),
     sqlRowsWritten:this.rowsWritten-start.reportedSqlRowsThisInstance};
   }
-  this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRowsRead:this.dayRowsRead}));
+  this.raw.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",KEY,JSON.stringify({day:this.day,reserved,cost:this.cost,venueCost:this.venueCost,lastCheckpoint:this.lastCheckpoint,dayRowsWritten:this.dayRowsWritten,dayRawRowsWritten:this.dayRawRowsWritten,dayRowsRead:this.dayRowsRead}));
   this.reserved=reserved;this.remaining=0;this.estimatedUnits+=this.policy.rowCost;return true;
  }
  // Optional research still stops at 30k. Minimum feed maintenance and
@@ -131,7 +148,9 @@ export class InfraBudget {
   const researchRemaining=Math.max(0,this.policy.researchLimit-used);
   const maintenanceReserve=Math.max(0,this.policy.totalLimit-this.policy.researchLimit);
   const commandAlertHeadroom=Math.max(0,this.policy.totalLimit-used);
-  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),budgetBreakdown:{researchLimit:this.policy.researchLimit,researchSpent,totalSpent:used,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,daySqlReads:this.dayRowsRead,daySqlRowsWritten:this.dayRowsWritten,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
+  const mult=Number.isFinite(this.policy.rowMultiplier)&&this.policy.rowMultiplier>=1?this.policy.rowMultiplier:2;
+  const totalMeasured=this.dayRowsWritten+this.dayRawRowsWritten;
+  return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),rowMultiplier:mult,budgetBreakdown:{researchLimit:this.policy.researchLimit,researchSpent,totalSpent:used,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},reconciliation:{ledgerUnits:used,guardedSqlRowsWritten:this.dayRowsWritten,rawSqlRowsWritten:this.dayRawRowsWritten,totalMeasuredRowsWritten:totalMeasured,overheadUnits:Math.max(0,used-this.dayRowsWritten*mult),dashboardVerificationRequired:true},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,daySqlReads:this.dayRowsRead,daySqlRowsWritten:this.dayRowsWritten,dayRawSqlRowsWritten:this.dayRawRowsWritten,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
  }
  canResearch(){const s=this.status();return !this.overrun&&s.mode!=="recovery-only"&&s.mode!=="paced";}
  delay(){

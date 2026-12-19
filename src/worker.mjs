@@ -118,7 +118,7 @@ async function rpcDiscovery(env,read){
   return {events,inspected,source:"Helius RPC recent transaction sample"};
 }
 export class Radar {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS evm_pools(network TEXT NOT NULL,mint TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(network,mint))");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_baselines(k TEXT PRIMARY KEY,at TEXT NOT NULL,due TEXT NOT NULL,step INTEGER NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_due ON alpha_baselines(due)");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_outcomes(k TEXT NOT NULL,minutes INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(k,minutes))");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_candidates(k TEXT PRIMARY KEY,chain TEXT NOT NULL,state TEXT NOT NULL,firstSeen TEXT NOT NULL,lastSeen TEXT NOT NULL,due TEXT NOT NULL,lastAttempt TEXT,retries INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_due ON competitive_candidates(chain,state,due)");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_decisions(id TEXT PRIMARY KEY,at TEXT NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_decisions_at ON competitive_decisions(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS wallet_observed_buy(wallet TEXT NOT NULL,mint TEXT NOT NULL,firstAt TEXT NOT NULL,PRIMARY KEY(wallet,mint))");this.sql.exec("CREATE INDEX IF NOT EXISTS wallet_observed_buy_at ON wallet_observed_buy(firstAt)");this.sql.exec("CREATE TABLE IF NOT EXISTS telegram_updates(update_id INTEGER PRIMARY KEY,chat_id TEXT NOT NULL,kind TEXT,received_at TEXT NOT NULL,started_at TEXT,acked_at TEXT,sent_at TEXT,status TEXT NOT NULL,trace_id TEXT)");this.sql.exec("CREATE TABLE IF NOT EXISTS alert_outbox(id TEXT PRIMARY KEY,kind TEXT NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_retry_at TEXT,last_error TEXT,receipt_message_id INTEGER,sent_at TEXT,created_at TEXT NOT NULL,trace_id TEXT)");this.sql.exec("CREATE INDEX IF NOT EXISTS alert_outbox_due ON alert_outbox(status,next_retry_at)");this.sql.exec("CREATE TABLE IF NOT EXISTS token_identities(k TEXT PRIMARY KEY,chain TEXT NOT NULL,mint TEXT NOT NULL,status TEXT NOT NULL,name TEXT,symbol TEXT,decimals INTEGER,is_pool INTEGER NOT NULL DEFAULT 0,source TEXT,reason TEXT,tries INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL,retry_at INTEGER NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS token_identities_status ON token_identities(chain,status,retry_at)");ensureAnnouncementSchema(this.sql);this.adminLoginLimiter=createRateLimiter({maxAttempts:5,windowMs:60000});this.adminApiLimiter=createRateLimiter({maxAttempts:20,windowMs:60000});this.infra=new InfraBudget(this.sql);this.sql=this.infra;this.stateCache=new Map();this.chatActionAt=new Map();}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.running=false;this.sql.exec("CREATE TABLE IF NOT EXISTS events(signature TEXT NOT NULL,kind TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(signature,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT NOT NULL)");this.sql.exec("CREATE TABLE IF NOT EXISTS alerts(mint TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(mint,kind))");this.sql.exec("CREATE TABLE IF NOT EXISTS snapshots(mint TEXT NOT NULL,at TEXT NOT NULL,price REAL,cap REAL,liquidity REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS research_queue(mint TEXT PRIMARY KEY,signature TEXT NOT NULL,kind TEXT NOT NULL,created TEXT NOT NULL,next TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0)");this.sql.exec("CREATE INDEX IF NOT EXISTS events_observed ON events(observed)");this.sql.exec("CREATE TABLE IF NOT EXISTS curve_samples(mint TEXT NOT NULL,at TEXT NOT NULL,progress REAL,ratio REAL,PRIMARY KEY(mint,at))");this.sql.exec("CREATE TABLE IF NOT EXISTS lab_observations(mint TEXT NOT NULL,bucket INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(mint,bucket))");this.sql.exec("CREATE INDEX IF NOT EXISTS lab_at ON lab_observations(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS evm_pools(network TEXT NOT NULL,mint TEXT NOT NULL,observed TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(network,mint))");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_baselines(k TEXT PRIMARY KEY,at TEXT NOT NULL,due TEXT NOT NULL,step INTEGER NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_due ON alpha_baselines(due)");this.sql.exec("CREATE TABLE IF NOT EXISTS alpha_outcomes(k TEXT NOT NULL,minutes INTEGER NOT NULL,at TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(k,minutes))");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_candidates(k TEXT PRIMARY KEY,chain TEXT NOT NULL,state TEXT NOT NULL,firstSeen TEXT NOT NULL,lastSeen TEXT NOT NULL,due TEXT NOT NULL,lastAttempt TEXT,retries INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_due ON competitive_candidates(chain,state,due)");this.sql.exec("CREATE TABLE IF NOT EXISTS competitive_decisions(id TEXT PRIMARY KEY,at TEXT NOT NULL,payload TEXT NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS competitive_decisions_at ON competitive_decisions(at)");this.sql.exec("CREATE TABLE IF NOT EXISTS wallet_observed_buy(wallet TEXT NOT NULL,mint TEXT NOT NULL,firstAt TEXT NOT NULL,PRIMARY KEY(wallet,mint))");this.sql.exec("CREATE INDEX IF NOT EXISTS wallet_observed_buy_at ON wallet_observed_buy(firstAt)");this.sql.exec("CREATE TABLE IF NOT EXISTS telegram_updates(update_id INTEGER PRIMARY KEY,chat_id TEXT NOT NULL,kind TEXT,received_at TEXT NOT NULL,started_at TEXT,acked_at TEXT,sent_at TEXT,status TEXT NOT NULL,trace_id TEXT)");this.sql.exec("CREATE TABLE IF NOT EXISTS tg_inbox(update_id INTEGER PRIMARY KEY,chat_id TEXT,kind TEXT,payload TEXT NOT NULL,status TEXT NOT NULL,received_at TEXT NOT NULL,started_at TEXT,acked_at TEXT,sent_at TEXT,tries INTEGER NOT NULL DEFAULT 0,error TEXT,trace_id TEXT)");this.sql.exec("CREATE INDEX IF NOT EXISTS tg_inbox_status ON tg_inbox(status,received_at)");this.sql.exec("CREATE TABLE IF NOT EXISTS alert_outbox(id TEXT PRIMARY KEY,kind TEXT NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_retry_at TEXT,last_error TEXT,receipt_message_id INTEGER,sent_at TEXT,created_at TEXT NOT NULL,trace_id TEXT)");this.sql.exec("CREATE INDEX IF NOT EXISTS alert_outbox_due ON alert_outbox(status,next_retry_at)");this.sql.exec("CREATE TABLE IF NOT EXISTS token_identities(k TEXT PRIMARY KEY,chain TEXT NOT NULL,mint TEXT NOT NULL,status TEXT NOT NULL,name TEXT,symbol TEXT,decimals INTEGER,is_pool INTEGER NOT NULL DEFAULT 0,source TEXT,reason TEXT,tries INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL,retry_at INTEGER NOT NULL)");this.sql.exec("CREATE INDEX IF NOT EXISTS token_identities_status ON token_identities(chain,status,retry_at)");ensureAnnouncementSchema(this.sql);this.adminLoginLimiter=createRateLimiter({maxAttempts:5,windowMs:60000});this.adminApiLimiter=createRateLimiter({maxAttempts:20,windowMs:60000});this.infra=new InfraBudget(this.sql);this.sql=this.infra;this.stateCache=new Map();this.chatActionAt=new Map();this.bitgetBatchCache=new Map();}
   get(k){if(!this.stateCache.has(k)){const r=[...this.sql.exec("SELECT v FROM state WHERE k=?",k)][0];this.stateCache.set(k,r?.v??null);}const v=this.stateCache.get(k);return v===null?null:JSON.parse(v);}
   put(k,v){const encoded=JSON.stringify(v);this.get(k);if(this.stateCache.get(k)===encoded)return;this.sql.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE state.v<>excluded.v",k,encoded);this.stateCache.set(k,encoded);}
   async ensureAlarm(){
@@ -253,6 +253,20 @@ export class Radar {
       return record(result??{ok:false,state:"degraded",reason:"empty-adapter-result",at:new Date(execNow).toISOString()});
     }catch(e){return record({ok:false,state:"degraded",reason:errorCode(e),at:new Date(now).toISOString()});}
     finally{this.providerLocks.delete(host);}
+  }
+  async bitgetBatchShared(entries=[],now=Date.now(),ttlMs=30000){
+    const clean=(Array.isArray(entries)?entries:[]).filter(x=>x?.mint).slice(0,100);
+    if(!clean.length)return {ok:false,state:"empty",items:[],requestedCount:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{}};
+    const cacheKey=clean.map(x=>{const c=x.chain??x.network??"solana";return c+":"+(c==="solana"?x.mint:String(x.mint).toLowerCase());}).sort().join("|");
+    this.bitgetBatchCache??=new Map();
+    const cached=this.bitgetBatchCache.get(cacheKey);
+    if(cached&&now-cached.at<ttlMs)return {...cached.result,cacheHit:true};
+    const result=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior}));
+    if(result?.ok){
+      if(this.bitgetBatchCache.size>6)this.bitgetBatchCache.clear();
+      this.bitgetBatchCache.set(cacheKey,{at:now,result});
+    }
+    return result;
   }
   async auditGoPlus(chain,mint){
     if(this.env?.PREVIEW_MODE||!this.env?.GOPLUS_APP_KEY||!this.env?.GOPLUS_APP_SECRET)return null;
@@ -428,10 +442,10 @@ export class Radar {
             ...solMints.map(m=>({chain:"solana",mint:m}))
           ].slice(0,100);
           try{
-            const bg=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(combined,this.env,{now:bgNow,prior}));
+            const bg=await this.bitgetBatchShared(combined,solNow);
             if(bg.ok&&bg.items?.length){
               for(const item of bg.items){
-                const c=item.chain??chain,norm=c==="solana"?item.mint:item.mint.toLowerCase();
+                const c=item.network??item.chain??chain,norm=c==="solana"?item.mint:item.mint.toLowerCase();
                 bgHits.set(c+":"+norm,item);
               }
             }
@@ -662,16 +676,16 @@ export class Radar {
     if(bitgetReady&&hotOrdered.length){
       const entries=hotOrdered.map(e=>({chain:e.network??"solana",mint:e.mint,row:rowByKey.get((e.network??"solana")+":"+(e.network==="solana"?e.mint:e.mint.toLowerCase())),payload:e})).filter(x=>x.row);
       if(entries.length){
-        const bg=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(entries.map(x=>({chain:x.chain,mint:x.mint})),this.env,{now:bgNow,prior}));
+        const bg=await this.bitgetBatchShared(entries.map(x=>({chain:x.chain,mint:x.mint})),now);
         if(bg.ok&&bg.items?.length){
           for(const item of bg.items){
-            const c=item.chain??chain,k=c+":"+(c==="solana"?item.mint:item.mint.toLowerCase());
+            const c=item.network??item.chain??chain,k=c+":"+(c==="solana"?item.mint:item.mint.toLowerCase());
             bgMultiHits.set(k,{item,at:bg.at});
           }
         }
       }
     }
-    const batch=priorityBatch(rows,now,protectedKeys,Math.min(cfg.batch,task.limit));if(!batch.length&&!bgMultiHits.size)return;
+    const batch=priorityBatch(rows,now,protectedKeys,Math.min(cfg.batch,task.limit),{marks});if(!batch.length&&!bgMultiHits.size)return;
     const missingFromBg=batch.filter(r=>!(bgMultiHits.get(r.k)?.item?.liveMarket?.priceUsd>0));
     const mints=missingFromBg.map(r=>JSON.parse(r.payload).mint).filter(m=>validCandidate({network:chain,mint:m}));
     let result={ok:bgMultiHits.size>0,state:bgMultiHits.size>0?"ok":"cooldown",at:new Date(now).toISOString(),reason:null,retryAt:null},source=bgMultiHits.size>0?"Bitget Web3":"DEX Screener";
@@ -1021,8 +1035,11 @@ export class Radar {
       this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+45000};
       if(!this.infra.canResearch()){
         if(this.infra.canCommand()){
-          this.infra.commandBudget=128;
-          try{await this.pollCommands(true);await this.sendAnnouncementOutbox(15);}finally{this.infra.commandBudget=null;}
+          await this.infra.runCommandScope(128,async()=>{
+            await this.drainTelegramInbox(6);
+            await this.pollCommands(true);
+            await this.sendAnnouncementOutbox(40);
+          });
         }
         if(!this.settings().paused&&this.infra.startCoverage()){
           let venueOnly=false,summary=null;
@@ -1059,7 +1076,7 @@ export class Radar {
       const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
       // Commands first; scanner and ranking use the same serial write budget.
-      try{await this.pollCommands();await this.sendAnnouncementOutbox(15);}catch(e){if(e instanceof BudgetExhausted)return;}
+      try{await this.drainTelegramInbox(6);await this.pollCommands();await this.sendAnnouncementOutbox(40);}catch(e){if(e instanceof BudgetExhausted)return;}
       // Alternate first access to the shared provider budget.
       const rankFirst=["solana","event"].includes(task)&&this.get("status")?.release===BUILD_RELEASE;
       if(rankFirst&&this.infra.canResearch())try{await this.updateTop10();}catch(e){if(e instanceof BudgetExhausted)return;}
@@ -1979,6 +1996,35 @@ export class Radar {
     if(mode!=="webhook")this.put("telegram_offset",Math.max(this.get("telegram_offset")??0,u.update_id+1));
     return {ok:true,replied:true,delaySeconds:Math.max(0,Math.round((sentAt-recvMs)/1000)),preWebhookSeconds:Number.isFinite(messageDateMs)?Math.max(0,Math.round((recvMs-messageDateMs)/1000)):null,traceId};
   }
+  async drainTelegramInbox(limit=6){
+    if(this.env?.PREVIEW_MODE||this.inboxDraining||!this.telegramReady())return {processed:0,failed:0};
+    this.inboxDraining=true;
+    let processed=0,failed=0;
+    try{
+      const rows=[...this.ctx.storage.sql.exec("SELECT update_id,payload,received_at,tries,trace_id FROM tg_inbox WHERE status IN ('queued','retry') AND tries<3 ORDER BY received_at ASC LIMIT ?",Math.max(1,Math.min(20,Number(limit)||6)))];
+      for(const row of rows){
+        const startIso=new Date().toISOString();
+        this.infra.recordRawWrite(this.ctx.storage.sql.exec("UPDATE tg_inbox SET status='processing',started_at=?,tries=tries+1 WHERE update_id=?",startIso,row.update_id));
+        try{
+          const update=JSON.parse(row.payload);
+          const recvMs=Date.parse(row.received_at)||Date.now();
+          const res=await this.handleTelegramUpdate(update,{limited:!this.infra.canResearch(),mode:"webhook",receivedAt:recvMs});
+          const doneIso=new Date().toISOString();
+          this.infra.recordRawWrite(this.ctx.storage.sql.exec("UPDATE tg_inbox SET status='done',sent_at=?,error=NULL WHERE update_id=?",doneIso,row.update_id));
+          const prevTgSt=this.get("telegram_status");
+          if(res?.replied&&(!prevTgSt||prevTgSt.state!=="ok"||prevTgSt.mode!=="webhook"||Date.now()-Date.parse(prevTgSt.finished??"")>=300000)){
+            this.put("telegram_status",{started:new Date(recvMs).toISOString(),finished:doneIso,state:"ok",mode:"webhook",replies:(prevTgSt?.replies??0)+1,lastReplyAt:doneIso,lastReplyDelaySeconds:res.delaySeconds??0,latency:this.telegramLatencyStats()});
+          }
+          processed++;
+        }catch(e){
+          const nextStatus=(row.tries??0)+1>=3?"failed":"retry";
+          this.infra.recordRawWrite(this.ctx.storage.sql.exec("UPDATE tg_inbox SET status=?,error=? WHERE update_id=?",nextStatus,errorCode(e).slice(0,120),row.update_id));
+          failed++;
+        }
+      }
+      return {processed,failed};
+    }finally{this.inboxDraining=false;}
+  }
   async pollCommands(limited=false){
     if(this.env?.PREVIEW_MODE||this.polling||!this.telegramReady())return;
     const token=this.env.TELEGRAM_BOT_TOKEN,chat=this.env.TELEGRAM_CHAT_ID;
@@ -1989,9 +2035,11 @@ export class Radar {
     try{
       await this.ensureTelegramBotProfile();
       await this.flushAlertOutbox();
-      await this.sendAnnouncementOutbox(15);
-      if(await this.isWebhookActive()){
-        this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",mode:"webhook",replies:0,maxReplyDelaySeconds:this.get("telegram_status")?.maxReplyDelaySeconds??null,lastReplyAt:this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:this.get("telegram_status")?.lastReplyDelaySeconds??null,latency:this.telegramLatencyStats()});
+      await this.sendAnnouncementOutbox(40);
+      const cachedWh=this.get("telegram_webhook_info");
+      const whConfirmedRecent=cachedWh?.active===true&&Date.now()-(cachedWh.checkedAt??0)<600000;
+      if(whConfirmedRecent||await this.isWebhookActive()){
+        if(!whConfirmedRecent)this.put("telegram_status",{started,finished:new Date().toISOString(),state:"ok",mode:"webhook",replies:0,maxReplyDelaySeconds:this.get("telegram_status")?.maxReplyDelaySeconds??null,lastReplyAt:this.get("telegram_status")?.lastReplyAt??null,lastReplyDelaySeconds:this.get("telegram_status")?.lastReplyDelaySeconds??null,latency:this.telegramLatencyStats()});
         return;
       }
       let offset=this.get("telegram_offset")??0;
@@ -2108,18 +2156,40 @@ export class Radar {
       let update=null;try{update=await boundedJSON(request,131072);}catch{return new Response("Bad Request",{status:400});}
       const recv=Date.now(),urlHost=new URL(request.url).hostname,prevWh=this.get("telegram_webhook_info");
       if(!prevWh?.active||prevWh.urlHost!==urlHost||recv-(prevWh.checkedAt??0)>=300000)this.put("telegram_webhook_info",{active:true,urlHost,checkedAt:recv});
-      const infra=this.infra.status();
+      const ackMode=String(this.env?.TG_ACK_FIRST??"off").toLowerCase();
+      if(ackMode==="on"&&Number.isSafeInteger(update?.update_id)){
+        const chatObj=update?.callback_query?.message?.chat??update?.message?.chat??update?.edited_message?.chat??null;
+        const kind=update?.callback_query?"callback_query":update?.message?"message":"other";
+        const traceId="tg_"+update.update_id+"_"+recv;
+        const recvIso=new Date(recv).toISOString();
+        const ins=this.infra.recordRawWrite(this.ctx.storage.sql.exec("INSERT OR IGNORE INTO tg_inbox(update_id,chat_id,kind,payload,status,received_at,acked_at,trace_id) VALUES(?,?,?,?,?,?,?,?)",update.update_id,chatObj?.id!=null?String(chatObj.id):null,kind,JSON.stringify(update),"queued",recvIso,recvIso,traceId));
+        const duplicate=(ins?.rowsWritten??0)===0;
+        if(!duplicate){
+          const runAsync=async()=>{
+            if(this.infra.canCommand()){
+              await this.infra.runCommandScope(128,async()=>{await this.drainTelegramInbox(1);});
+            }
+          };
+          if(typeof this.ctx?.waitUntil==="function")this.ctx.waitUntil(runAsync());
+          else Promise.resolve().then(runAsync).catch(()=>{});
+        }
+        return json({ok:true,queued:!duplicate,duplicate,skipped:duplicate,reason:duplicate?"duplicate":null,mode:"ack-first",ackMs:Math.max(0,Date.now()-recv),traceId});
+      }
+      if(ackMode==="shadow"&&Number.isSafeInteger(update?.update_id)){
+        const chatObj=update?.callback_query?.message?.chat??update?.message?.chat??update?.edited_message?.chat??null;
+        const kind=update?.callback_query?"callback_query":update?.message?"message":"other";
+        const recvIso=new Date(recv).toISOString();
+        this.infra.recordRawWrite(this.ctx.storage.sql.exec("INSERT OR IGNORE INTO tg_inbox(update_id,chat_id,kind,payload,status,received_at,acked_at,trace_id) VALUES(?,?,?,?,?,?,?,?)",update.update_id,chatObj?.id!=null?String(chatObj.id):null,kind,JSON.stringify(update),"shadow",recvIso,recvIso,"tg_shadow_"+update.update_id+"_"+recv));
+      }
       if(this.infra.canCommand()){
-        this.infra.commandBudget=128;
         try{
-          const res=await this.handleTelegramUpdate(update,{limited:!this.infra.canResearch(),mode:"webhook",receivedAt:recv});
+          const res=await this.infra.runCommandScope(128,()=>this.handleTelegramUpdate(update,{limited:!this.infra.canResearch(),mode:"webhook",receivedAt:recv}));
           const prevTgSt=this.get("telegram_status");
           if(res?.replied&&(!prevTgSt||prevTgSt.state!=="ok"||prevTgSt.mode!=="webhook"||recv-Date.parse(prevTgSt.finished??"")>=300000)){
             this.put("telegram_status",{started:new Date(recv).toISOString(),finished:new Date().toISOString(),state:"ok",mode:"webhook",replies:(prevTgSt?.replies??0)+1,lastReplyAt:new Date().toISOString(),lastReplyDelaySeconds:res.delaySeconds??0,latency:this.telegramLatencyStats()});
           }
           return json({ok:true,handled:Boolean(res?.replied),skipped:Boolean(res?.skipped),reason:res?.reason??null,traceId:res?.traceId??null});
         }catch(e){return json({ok:false,error:errorCode(e)});}
-        finally{this.infra.commandBudget=null;}
       }
       return json({ok:false,reason:"Command budget exhausted"});
     }
@@ -2161,6 +2231,40 @@ export class Radar {
       const res=await requestAdvisoryNote({env:this.env,usage:this.get("ai_gateway_usage"),prompt:body?.prompt??""});
       if(res.nextUsage&&this.infra.canResearch())this.put("ai_gateway_usage",res.nextUsage);
       return json({ok:res.ok,used:res.used,advisoryOnly:true,coreAffected:false,reason:res.reason??null,provider:res.provider??null,note:res.note??null,gateway:aiGatewayStatus(this.env,res.nextUsage)});
+    }
+    if(path==="/snapshot"&&request.method==="GET"){
+      const cached=this.readSnapshot?.payload;
+      const nowMs=Date.now();
+      const top=cached?.top10??this.lastComputedRank??this.top10();
+      const infraState=cached?.infrastructure??this.infra.status();
+      const nextAlarmVal=previewMode?null:(cached?.nextAlarm??await this.ctx.storage.getAlarm?.()??null);
+      const covMaint=this.get("coverage_v71");
+      const schedulerMeta=cached?.scheduler??{actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
+      const refreshSchedule=cached?.refreshSchedule??buildRefreshSchedule({previewMode,now:nowMs,nextAlarm:nextAlarmVal,status:this.get("status")??(previewMode?previewStatus:{state:"not yet scanned"}),top10:top,networkStatus:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},infrastructure:infraState,activeFreshness:top?.registry?.activeFreshness??null,scheduler:schedulerMeta});
+      // Strictly allowlisted public snapshot: NO subscriber IDs, wallets, admin fields, secrets, or Telegram init data.
+      const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
+      const publicBody={
+        version:"v10-snapshot",
+        release:BUILD_RELEASE,
+        previewMode,
+        snapshotAt:cached?.top10?.at??top?.at??new Date(nowMs).toISOString(),
+        nextAlarm:nextAlarmVal,
+        refreshSchedule,
+        scheduler:schedulerMeta,
+        coverage:top?.intelligence?.coverage??null,
+        counts:{evaluated:top?.evaluated??0,liveCount:top?.liveCount??0,qualified:top?.qualified??0},
+        live:(top?.live??[]).slice(0,10).map(allowItem),
+        overall:(top?.overall??[]).slice(0,10).map(allowItem),
+        announcementsPublic:listPublishedAnnouncements(this.ctx.storage.sql,3).map(a=>({id:a.id,title:a.title,body:a.body,xPostUrl:a.xPostUrl??null,imageUrl:a.imageUrl??null,publishedAt:a.publishedAt??null})),
+      };
+      const serialized=JSON.stringify(publicBody);
+      const stableAt=cached?.top10?.at??this.lastComputedRank?.at??null;
+      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(etagSource));
+      const etag='W/"'+[...new Uint8Array(digest)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
+      const cacheHeaders={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30, stale-while-revalidate=60","Vary":"Accept-Encoding","X-Content-Type-Options":"nosniff"};
+      if(request.headers.get("If-None-Match")===etag)return new Response(null,{status:304,headers:cacheHeaders});
+      return new Response(serialized,{status:200,headers:cacheHeaders});
     }
     if(path==="/tick"&&request.method==="POST"){
       if(previewMode)return json({objectRelease:BUILD_RELEASE,previewMode:true,status:this.get("status")??previewStatus,telegram:previewTelegram,infrastructure:this.infra.status(),stored:null,ranking:null});
@@ -2223,6 +2327,6 @@ export default {
     if(p==="/api/admin/logout"&&req.method==="POST"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/logout",{method:"POST",headers:req.headers});}
     if(p.startsWith("/api/admin/announcements")&&(req.method==="GET"||req.method==="POST")){const raw=req.method==="POST"?await req.text():undefined;const innerPath=p.slice("/api".length);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal"+innerPath,{method:req.method,headers:req.headers,...(raw!==undefined?{body:raw}:{})});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };

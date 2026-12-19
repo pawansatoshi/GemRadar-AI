@@ -27,7 +27,7 @@ export function socialProfile(e){
  collect(md.links??[],"Mint metadata",md.checkedAt??null);
  collect(e.metadataJsonClaims?.links??[],"Mint-bound public IPFS metadata",e.metadataJsonClaims?.checkedAt??null);
  collect(e.publicSocial?.links??[],"DEX Screener public token profile",e.publicSocial?.checkedAt??null);
- collect(e.providerSocial?.links??[],"Jupiter token metadata",e.providerSocial?.checkedAt??e.jupiterAudit?.checkedAt??null);
+ collect(e.providerSocial?.links??[],typeof e.providerSocial?.source==="string"&&e.providerSocial.source.trim()?e.providerSocial.source.trim().slice(0,64):"Provider token metadata",e.providerSocial?.checkedAt??e.jupiterAudit?.checkedAt??null);
  collect([...(e.liveMarket?.socialClaims?.websites??[]),...(e.liveMarket?.socialClaims?.socials??[])],"DEX Screener pair metadata",e.liveMarket?.checkedAt??null);
  collect([j.website,j.x,j.telegram,j.discord,j.github,j.other].filter(Boolean),"Stored project claim",null);
  result.availableCount=["website","x","telegram","discord","github","other"].filter(k=>result[k]).length;

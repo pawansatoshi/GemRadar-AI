@@ -370,7 +370,14 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
     if (normalized.top10HolderPct != null || normalized.liveMarket?.holders != null) holdersCount++;
     if (normalized.liveMarket?.socialClaims) socialCount++;
   }
-  return { ...res, items, requestedCount, returnedCount: rawList.length, pricedCount, holdersCount, socialCount, byChain };
+  const firstRaw = rawList.find((x) => x && typeof x === "object") ?? null;
+  const schemaSample = {
+    dataType: Array.isArray(res.data) ? "array" : typeof res.data,
+    dataKeys: res.data && typeof res.data === "object" && !Array.isArray(res.data) ? Object.keys(res.data).slice(0, 12) : [],
+    itemKeys: firstRaw ? Object.keys(firstRaw).slice(0, 20) : [],
+    marketKeys: firstRaw?.market && typeof firstRaw.market === "object" ? Object.keys(firstRaw.market).slice(0, 20) : [],
+  };
+  return { ...res, items, requestedCount, returnedCount: rawList.length, pricedCount, holdersCount, socialCount, byChain, schemaSample };
 }
 
 export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) {
