@@ -29,9 +29,25 @@ export async function curveBatch(records,read,quote,now=Date.now()){
  const eligible=records.filter(e=>e.transactionConfirmed&&e.curveTokenAccount&&e.curveAddress).slice(0,30);
  if(!eligible.length)return [];
  const accounts=eligible.flatMap(e=>[e.curveAddress,e.mint,e.curveTokenAccount]);
- const result=await read("getMultipleAccounts",[accounts,{encoding:"base64",commitment:"confirmed"}]);
+ let result=await read("getMultipleAccounts",[accounts,{encoding:"base64",commitment:"confirmed"}]);
  if(!Number.isSafeInteger(result?.context?.slot)||!Array.isArray(result.value)||result.value.length!==accounts.length)return [];
- const time=await read("getBlockTime",[result.context.slot]);
+ let time=null;
+ try{
+  time=await read("getBlockTime",[result.context.slot]);
+ }catch(err){
+  if(!err?.slotUnavailable)throw err;
+  // Bounded single retry using finalized commitment so we do not stall on a pruned/skipped confirmed slot.
+  try{
+   const fin=await read("getMultipleAccounts",[accounts,{encoding:"base64",commitment:"finalized"}]);
+   if(Number.isSafeInteger(fin?.context?.slot)&&Array.isArray(fin.value)&&fin.value.length===accounts.length){
+    result=fin;
+    time=await read("getBlockTime",[fin.context.slot]);
+   }
+  }catch(finErr){
+   if(!finErr?.slotUnavailable)throw finErr;
+   return [];
+  }
+ }
  if(!Number.isSafeInteger(time))return [];
  return eligible.flatMap((e,i)=>{
   const update=curveMark(e,result.value.slice(3*i,3*i+3),time*1000,quote,now);

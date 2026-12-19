@@ -81,6 +81,7 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
    logs.push(...batch);
   }
   const rows=decodePairLogs(chain,logs,range,Date.now());
-  return {ok:true,mark,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,matchedLogs:logs.length,chunks:chunks.length,partial:logs.length>30};
+  const gapRange=range.skipped>0&&Number.isSafeInteger(cursor)?{from:cursor+1,to:range.from-1}:null;
+  return {ok:true,mark,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,gapRange,coverageMode:gapRange?"sampled-head":"contiguous",matchedLogs:logs.length,chunks:chunks.length,partial:logs.length>30};
  }catch(e){return {ok:false,mark,httpStatus:e.httpStatus??null,reason:/^HTTP \d{3}$/.test(e.message)?e.message:"Finalized event source unavailable",retryAt:e.retryAt??now+180000};}
 }

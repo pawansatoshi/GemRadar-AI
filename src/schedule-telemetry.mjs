@@ -18,11 +18,15 @@ export function buildRefreshSchedule({
   networkStatus = {},
   infrastructure = null,
   activeFreshness = null,
+  scheduler = null,
 }) {
   const lastSuccessfulDataUpdate =
+    scheduler?.lastMarketIngestionAt ||
+    top10?.intelligence?.maintenance?.at ||
     status?.lastSuccessfulScan ||
     (status?.state === "ok" ? status?.finished : null) ||
     null;
+  const lastMarketIngestionAt = scheduler?.lastMarketIngestionAt || null;
   const lastEvaluationAt =
     top10?.registry?.lastCycle?.at ||
     top10?.at ||
@@ -33,21 +37,35 @@ export function buildRefreshSchedule({
   if (previewMode) nextCheckState = "preview-paused";
   else if (alarmMs != null) nextCheckState = alarmMs < now ? "overdue" : "scheduled";
 
-  const pace = infrastructure?.profile || infrastructure?.mode || "unknown";
-  const paced = Boolean(infrastructure?.paced || pace === "paced" || pace === "conserve" || pace === "recovery");
-  const recoveryMode = Boolean(status?.state === "degraded" || status?.state === "recovering" || pace === "recovery");
+  const modeRaw = String(infrastructure?.mode || infrastructure?.profile || "unknown").toLowerCase();
+  const paced = Boolean(
+    infrastructure?.paced ||
+    modeRaw === "paced" ||
+    modeRaw === "conserve" ||
+    modeRaw === "conservation" ||
+    modeRaw === "recovery" ||
+    modeRaw === "recovery-only"
+  );
+  const recoveryMode = Boolean(
+    status?.state === "degraded" ||
+    status?.state === "recovering" ||
+    modeRaw === "recovery" ||
+    modeRaw === "recovery-only"
+  );
+  const overdueMs = !previewMode && alarmMs != null && alarmMs < now ? Math.max(0, now - alarmMs) : 0;
 
   const byChain = {};
   for (const chain of ["solana", "bsc", "ethereum"]) {
-    const chFresh = activeFreshness?.byChain?.[chain] ?? null;
+    const chFresh = activeFreshness?.byChain?.[chain] ?? top10?.intelligence?.coverage?.[chain] ?? null;
     const chStatus = networkStatus?.[chain] ?? null;
     const freshCount = Number(chFresh?.fresh ?? 0);
-    const totalCount = Number(chFresh?.total ?? 0);
-    const lastAt = chStatus?.at || chStatus?.finished || chStatus?.lastSuccessfulScan || null;
+    const totalCount = Number(chFresh?.total ?? chFresh?.tracked ?? 0);
+    const lastAt = chFresh?.latestAt || chStatus?.at || chStatus?.finished || chStatus?.lastSuccessfulScan || null;
     const stateRaw = chStatus?.state || (previewMode ? "preview" : "pending");
     let plainLabel = "Data update pending";
     if (previewMode) plainLabel = "Preview mode — live scanning paused";
-    else if (freshCount > 0) plainLabel = "Recently updated tokens";
+    else if (freshCount > 0 && nextCheckState !== "overdue") plainLabel = "Recently updated tokens";
+    else if (freshCount > 0 && nextCheckState === "overdue") plainLabel = "Update overdue — showing recent snapshot";
     else if (stateRaw === "sampling") plainLabel = "Background updates in progress";
     else if (totalCount > 0 && freshCount === 0) plainLabel = "Awaiting fresh data";
     else plainLabel = "Data update pending";
@@ -64,18 +82,22 @@ export function buildRefreshSchedule({
     };
   }
 
+  const totalFresh = byChain.solana.fresh + byChain.bsc.fresh + byChain.ethereum.fresh;
   let overallLabel = "Data update pending";
   if (previewMode) overallLabel = "Preview mode — live updates paused";
+  else if (nextCheckState === "overdue") overallLabel = "Update overdue — recovery scheduled";
   else if (status?.state === "sampling") overallLabel = "Background updates in progress";
-  else if ((byChain.solana.fresh + byChain.bsc.fresh + byChain.ethereum.fresh) > 0) overallLabel = "Recently updated tokens";
-  else if (recoveryMode) overallLabel = "Background updates in progress";
+  else if (totalFresh > 0) overallLabel = "Recently updated tokens";
+  else if (recoveryMode) overallLabel = "Background recovery — awaiting fresh data";
   else overallLabel = "Awaiting fresh data";
 
   const actualCadence = previewMode
     ? "Paused in preview mode"
-    : paced
-      ? "Adaptive paced cadence (preserving free-tier budget)"
-      : "Standard adaptive cadence";
+    : modeRaw === "recovery-only"
+      ? "Recovery-only mode (write reserve protected)"
+      : paced
+        ? "Adaptive paced cadence (preserving free-tier budget)"
+        : "Standard adaptive cadence";
 
   return {
     previewMode,
@@ -84,10 +106,16 @@ export function buildRefreshSchedule({
     manualRefreshMode: "snapshot-reload",
     manualRefreshNote: "Refresh reloads the latest stored snapshot without triggering upstream API calls.",
     lastSuccessfulDataUpdate,
+    lastMarketIngestionAt,
     lastEvaluationAt,
+    scheduledDueAt: alarmMs != null ? new Date(alarmMs).toISOString() : null,
     nextScheduledCheckAt: alarmMs != null ? new Date(alarmMs).toISOString() : null,
     nextCheckMs: alarmMs,
     nextCheckState,
+    overdueMs,
+    actualStartAt: scheduler?.actualStartAt ?? null,
+    actualEndAt: scheduler?.actualEndAt ?? null,
+    schedulerLagMs: typeof scheduler?.schedulerLagMs === "number" ? scheduler.schedulerLagMs : null,
     actualCadence,
     paced,
     recoveryMode,

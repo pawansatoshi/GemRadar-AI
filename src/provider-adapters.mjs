@@ -322,12 +322,13 @@ export async function bitgetBatchBaseInfo(chain, contracts = [], env = {}, opts 
   return { ...res, items };
 }
 
-const BITGET_TO_RADAR_CHAIN = Object.freeze({ sol: "solana", bnb: "bsc", eth: "ethereum" });
+const BITGET_TO_RADAR_CHAIN = Object.freeze({ sol: "solana", solana: "solana", bnb: "bsc", bsc: "bsc", eth: "ethereum", ethereum: "ethereum", "56": "bsc", "1": "ethereum" });
 
 export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
   const seen = new Set();
   const list = [];
-  const requestedKeys = [];
+  const requestedByContract = new Map();
+  const requestedByChain = { solana: 0, bsc: 0, ethereum: 0 };
   for (const row of entries) {
     const net = row?.chain ?? row?.network ?? "solana";
     const bgwChain = BITGET_CHAINS[net];
@@ -337,25 +338,39 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
     if (seen.has(key)) continue;
     seen.add(key);
     list.push({ chain: bgwChain, contract });
-    requestedKeys.push(`${net}:${contract}`);
+    requestedByChain[net] = (requestedByChain[net] ?? 0) + 1;
+    const lower = contract.toLowerCase();
+    if (!requestedByContract.has(lower)) requestedByContract.set(lower, net);
+    else if (requestedByContract.get(lower) !== net) requestedByContract.set(lower, null);
     if (list.length >= 100) break;
   }
-  if (!list.length) return { ok: false, state: "empty", reason: "No contracts provided", items: [], requestedKeys: [] };
-  const res = list.length === 1
+  const requestedCount = list.length;
+  if (!requestedCount) return { ok: false, state: "empty", reason: "No contracts provided", items: [], requestedCount: 0, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: requestedByChain };
+  const res = requestedCount === 1
     ? await bitgetRequest("/bgw-pro/market/v3/coin/getBaseInfo", list[0], env, opts)
     : await bitgetRequest("/bgw-pro/market/v3/coin/batchGetBaseInfo", { list }, env, opts);
-  if (!res.ok) return { ...res, items: [], requestedKeys };
-  const rawList = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.list) ? res.data.list : res.data && typeof res.data === "object" ? [res.data] : [];
+  if (!res.ok) return { ...res, items: [], requestedCount, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: { solana: 0, bsc: 0, ethereum: 0 } };
+  const rawList = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data?.items) ? res.data.items : res.data && typeof res.data === "object" ? [res.data] : [];
   const stamp = Date.parse(res.at) || opts.now || Date.now();
   const items = [];
+  const byChain = { solana: 0, bsc: 0, ethereum: 0 };
+  let pricedCount = 0, holdersCount = 0, socialCount = 0;
   for (const item of rawList) {
-    const chainTag = String(item?.chain ?? "").toLowerCase();
-    const radarChain = BITGET_TO_RADAR_CHAIN[chainTag] ?? (list.length === 1 ? BITGET_TO_RADAR_CHAIN[list[0].chain] : null);
+    const chainTag = String(item?.chain ?? item?.network ?? item?.chainId ?? "").trim().toLowerCase();
+    const rawContract = String(item?.contract ?? item?.address ?? "").trim().toLowerCase();
+    const radarChain = BITGET_TO_RADAR_CHAIN[chainTag]
+      ?? (rawContract ? requestedByContract.get(rawContract) : null)
+      ?? (requestedCount === 1 ? BITGET_TO_RADAR_CHAIN[list[0].chain] : null);
     if (!radarChain) continue;
     const normalized = normalizeBitgetMarketItem(item, radarChain, stamp);
-    if (normalized) items.push(normalized);
+    if (!normalized) continue;
+    items.push(normalized);
+    byChain[radarChain] = (byChain[radarChain] ?? 0) + 1;
+    if (normalized.liveMarket?.priceUsd > 0) pricedCount++;
+    if (normalized.top10HolderPct != null || normalized.liveMarket?.holders != null) holdersCount++;
+    if (normalized.liveMarket?.socialClaims) socialCount++;
   }
-  return { ...res, items, requestedKeys };
+  return { ...res, items, requestedCount, returnedCount: rawList.length, pricedCount, holdersCount, socialCount, byChain };
 }
 
 export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) {

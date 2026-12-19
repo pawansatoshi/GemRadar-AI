@@ -204,9 +204,10 @@ export class Radar {
     this.hostBudgetFlushAt??=new Map();
     const prior=this.get("provider_cooldown_"+host);
     const record=result=>{
-      const {data,items,normalized,risk,tokenCache,authDiagnostics,...status}=result;
+      const {data,items,normalized,risk,tokenCache,authDiagnostics,requestedKeys,...status}=result;
+      if(Array.isArray(requestedKeys)&&status.requestedCount==null)status.requestedCount=requestedKeys.length;
       const previous=this.get("provider_health_"+healthKey);
-      if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||previous.http!==status.http||previous.authState!==status.authState||previous.rateLimited!==status.rateLimited||now-Date.parse(previous.at??"")>=300000){
+      if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||previous.http!==status.http||previous.authState!==status.authState||previous.rateLimited!==status.rateLimited||previous.pricedCount!==status.pricedCount||now-Date.parse(previous.at??"")>=300000){
         this.put("provider_health_"+healthKey,status);
       }
       return result;
@@ -878,10 +879,11 @@ export class Radar {
     this.sql.exec("DELETE FROM alpha_outcomes WHERE at<?",new Date(now-30*86400000).toISOString());
     if(now-(this.get("alpha_holdout_at")??0)>=3600000){const rows=[...this.sql.exec("SELECT b.k AS key,b.at AS baselineAt,b.payload AS baseline,o.minutes,o.payload AS outcome FROM alpha_baselines b JOIN alpha_outcomes o ON o.k=b.k ORDER BY b.at DESC LIMIT 2500")].map(r=>({key:r.key,baselineAt:r.baselineAt,minutes:r.minutes,liveLead:JSON.parse(r.baseline).liveLead,baseline:JSON.parse(r.baseline),outcome:JSON.parse(r.outcome)}));this.put("v71_strata",HORIZONS.map(h=>evaluate(rows,h)));this.put("alpha_holdout",HORIZONS.map(h=>alphaHoldout(rows,h)));this.put("adaptive_disagreement_audit",HORIZONS.map(h=>disagreementAudit(rows,h)));this.put("adaptive_shadow_calibration",HORIZONS.map(h=>shadowCalibration(rows,h)));this.put("adaptive_drift_audit",HORIZONS.map(h=>driftAudit(rows,h)));this.put("adaptive_frozen_disagreements",HORIZONS.map(h=>frozenDisagreementReport(rows,h)));this.put("adaptive_paper_summary",paperSummary(rows));this.put("alpha_holdout_at",now);}
   }
-  async runOutcomeSampling(now=Date.now(),{minIntervalMs=120000}={}){
+  async runOutcomeSampling(now=Date.now(),{minIntervalMs=120000,snapshotOnly=false}={}){
     if(this.settings().paused)return {ok:false,skipped:"paused"};
     const infraNow=this.infra.status();
-    if((infraNow.budgetBreakdown?.researchRemaining??0)<=400)return {ok:false,skipped:"budget"};
+    if(!snapshotOnly&&(infraNow.budgetBreakdown?.researchRemaining??0)<=400)return {ok:false,skipped:"budget"};
+    if(snapshotOnly&&(infraNow.overrun||infraNow.spentUnits>=infraNow.totalLimit-1024))return {ok:false,skipped:"budget"};
     if(now-(this.get("alpha_outcome_paced_at")??0)<minIntervalMs)return {ok:false,skipped:"interval"};
     const rank=this.lastComputedRank??this.top10();
     this.lastComputedRank=rank;
@@ -890,18 +892,20 @@ export class Radar {
     const prevAlphaSt=this.get("alpha_outcome_status");
     try{
       await this.recordAlpha(rank);
-      if(!prevAlphaSt||prevAlphaSt.state!=="ok"||now-Date.parse(prevAlphaSt.at??"")>=300000)this.put("alpha_outcome_status",{state:"ok",at:rank.at});
+      if(!prevAlphaSt||prevAlphaSt.state!=="ok"||now-Date.parse(prevAlphaSt.at??"")>=300000)this.put("alpha_outcome_status",{state:"ok",at:rank.at,snapshotOnly});
     }catch{
       this.put("alpha_outcome_status",{state:"degraded",at:rank.at,reason:"Outcome persistence failed"});
     }
-    try{
-      await this.recordAggregate(rank);
-      const prevAggSt=this.get("aggregate_status_v51");
-      if(!prevAggSt||prevAggSt.state!=="ok"||now-Date.parse(prevAggSt.at??"")>=300000)this.put("aggregate_status_v51",{state:"ok",at:new Date(now).toISOString()});
-    }catch{
-      this.put("aggregate_status_v51",{state:"degraded",at:new Date(now).toISOString()});
+    if(!snapshotOnly){
+      try{
+        await this.recordAggregate(rank);
+        const prevAggSt=this.get("aggregate_status_v51");
+        if(!prevAggSt||prevAggSt.state!=="ok"||now-Date.parse(prevAggSt.at??"")>=300000)this.put("aggregate_status_v51",{state:"ok",at:new Date(now).toISOString()});
+      }catch{
+        this.put("aggregate_status_v51",{state:"degraded",at:new Date(now).toISOString()});
+      }
     }
-    return {ok:true,at:rank.at};
+    return {ok:true,at:rank.at,snapshotOnly};
   }
   alphaOutcomeSummary(discovery={}){
     const counts=[...this.sql.exec("SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes")];
@@ -982,6 +986,10 @@ export class Radar {
   async alarm(){
     if(this.env?.PREVIEW_MODE||this.alarmRunning)return;
     this.alarmRunning=true;
+    const alarmStart=Date.now();
+    const priorScheduled=this.schedulerState?.scheduledDueMs??null;
+    const lagMs=priorScheduled!=null?Math.max(0,alarmStart-priorScheduled):null;
+    this.schedulerState={...(this.schedulerState??{}),actualStartAt:new Date(alarmStart).toISOString(),schedulerLagMs:lagMs};
     let infra;
     try{
       infra=this.infra.status();
@@ -1029,6 +1037,9 @@ export class Radar {
           const postInfra=this.infra.status();
           if(postInfra.mode==="paced"&&(postInfra.budgetBreakdown?.researchRemaining??0)>400){
             try{await this.runOutcomeSampling(Date.now());}catch{}
+          }else if(postInfra.mode==="recovery-only"){
+            // Zero-HTTP snapshot-only outcome sampling keeps horizon tracking moving without burning external requests.
+            try{await this.runOutcomeSampling(Date.now(),{snapshotOnly:true});}catch{}
           }
           if(postInfra.mode==="paced"&&(postInfra.budgetBreakdown?.researchRemaining??0)>600&&Date.now()<this.cycle.deadline-6000){
             try{
@@ -1059,7 +1070,9 @@ export class Radar {
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      try{await this.scheduleAlarm(this.infra.delay());this.infra.checkpoint(infra);}
+      const delayMs=this.infra.delay();
+      this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date().toISOString(),scheduledDueMs:Date.now()+delayMs};
+      try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
       catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
       finally{this.alarmRunning=false;}
     }
@@ -1133,6 +1146,10 @@ export class Radar {
       putHealth("provider_health_helius-rpc",{ok:res.ok||Boolean(res.txVersionUnsupported||res.slotUnavailable),state:res.txVersionUnsupported?"unsupported-tx-version":res.slotUnavailable?"slot-unavailable":res.state,authState:res.authState??(res.ok?"authenticated":null),reason:res.reason??null,retryAt:res.retryAt??null,latencyMs:res.latencyMs??null,at:res.at});
       if(res.ok)return res.result;
       if(res.retryAt&&res.retryAt>now)this.put("helius_retry_at",Math.max(this.get("helius_retry_at")??0,res.retryAt));
+      if(res.slotUnavailable&&method==="getBlockTime"){
+        this.skippedSlots=[...(this.skippedSlots??[]),{slot:params?.[0]??null,at:res.at}].slice(-20);
+        const err=Error(res.reason??"Block not available for slot");err.slotUnavailable=true;throw err;
+      }
       if((res.txVersionUnsupported||res.slotUnavailable)&&(!standardMethod||!hasAlchemy||alchemyCooling)){
         const err=Error(res.reason??"Unsupported transaction version or pruned slot");err.txVersionUnsupported=Boolean(res.txVersionUnsupported);err.slotUnavailable=Boolean(res.slotUnavailable);throw err;
       }
@@ -2186,9 +2203,11 @@ export class Radar {
     }
     const aiGateway=aiGatewayStatus(this.env,this.get("ai_gateway_usage"));
     const nextAlarmVal=previewMode?null:await this.ctx.storage.getAlarm?.()??null;
-    const refreshSchedule=buildRefreshSchedule({previewMode,now:Date.now(),nextAlarm:nextAlarmVal,status,top10:top10Result,networkStatus,infrastructure:infraState,activeFreshness:top10Result.registry?.activeFreshness??null});
+    const covMaint=this.get("coverage_v71");
+    const schedulerMeta={actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
+    const refreshSchedule=buildRefreshSchedule({previewMode,now:Date.now(),nextAlarm:nextAlarmVal,status,top10:top10Result,networkStatus,infrastructure:infraState,activeFreshness:top10Result.registry?.activeFreshness??null,scheduler:schedulerMeta});
     const announcementsPublic=listPublishedAnnouncements(this.ctx.storage.sql,3);
-    const payload={version:"v9",release:BUILD_RELEASE,previewMode,miniApp,delivery,nextAlarm:nextAlarmVal,refreshSchedule,announcementsPublic,status,events,evmEvents,infrastructure:infraState,activeFreshness:top10Result.registry?.activeFreshness??null,identityResolution:top10Result.registry?.identityResolution??null,recovery:this.recoveryState(),discoveryIntelligence,eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:top10Result,alphaOutcomes:alphaSummary,hybridIntelligence,aiGateway,top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus,publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth,providersMatrix,alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:telegramState,coverage:previewMode?"Preview mode: scheduled background jobs and Telegram delivery are disabled. Unavailable live data is shown without fabrication.":"GemRadar V9 independent hybrid intelligence + PumpPortal, Helius/Alchemy RPC, Bitget Web3 & GoPlus multi-chain research; external AI disabled by default."};
+    const payload={version:"v9",release:BUILD_RELEASE,previewMode,miniApp,delivery,nextAlarm:nextAlarmVal,refreshSchedule,scheduler:schedulerMeta,announcementsPublic,status,events,evmEvents,infrastructure:infraState,activeFreshness:top10Result.registry?.activeFreshness??null,identityResolution:top10Result.registry?.identityResolution??null,recovery:this.recoveryState(),discoveryIntelligence,eventDiscovery:{bsc:this.get("evm_event_status_bsc"),ethereum:this.get("evm_event_status_ethereum")},top10:top10Result,alphaOutcomes:alphaSummary,hybridIntelligence,aiGateway,top10History:(this.get("top10_history")??[]).slice(0,10),top10LiveHistory:(this.get("top10_live_history")??[]).slice(0,10),networkStatus,publicSocialStatus:this.get("public_social_status"),profileDiscoveryStatus:this.get("profile_discovery_status"),providerHealth,providersMatrix,alerts,tracked,queueDepth:[...this.sql.exec("SELECT COUNT(*) AS n FROM research_queue")][0].n,solQuote:this.get("sol_quote"),research:this.get("lab_evaluation"),alertMode:this.settings().alertMode,estimatedCreditBudget:this.get("credit_budget"),telegram:telegramState,coverage:previewMode?"Preview mode: scheduled background jobs and Telegram delivery are disabled. Unavailable live data is shown without fabrication.":"GemRadar V9 independent hybrid intelligence + PumpPortal, Helius/Alchemy RPC, Bitget Web3 & GoPlus multi-chain research; external AI disabled by default."};
     if(!tgInit)this.readSnapshot={at:Date.now(),payload};
     return json(payload);
   }
