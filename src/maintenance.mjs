@@ -1,5 +1,6 @@
 // A bounded maintenance pass on the existing Radar alarm. No second scanner.
 // It never promotes a token, refreshes an audit or changes a risk threshold.
+import {hotBatchForMarket,hotBatchForAudit} from "./adaptive-tiers.mjs";
 import {reserveMark} from "./venue-coverage.mjs";
 import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
 import {mergeCandidate,refreshFromPairs,validCandidate} from "./competitive-alpha.mjs";
@@ -14,8 +15,28 @@ const chains=["solana","bsc","ethereum"];
 const time=e=>Date.parse(e?.liveMarket?.checkedAt??e?.curveValue?.checkedAt??"");
 const fresh=(t,now)=>t<=now&&now-t<180000;
 const backoffDelay=misses=>misses<2?0:Math.min(6*3600000,900000*2**(misses-2));
+function mergeAuditFields(target,mark){
+ const out={...target};
+ if(mark.sellability&&(!out.sellability||out.sellability.state==="unknown"||Date.parse(mark.sellability.checkedAt??"")>=Date.parse(out.sellability.checkedAt??"")))out.sellability=mark.sellability;
+ if(mark.thirdPartyRisk)out.thirdPartyRisk=mark.thirdPartyRisk;
+ if(mark.evmContractAudit)out.evmContractAudit=mark.evmContractAudit;
+ if(mark.top10OwnerPct!=null)out.top10OwnerPct=mark.top10OwnerPct;
+ if(mark.devHolderPct!=null)out.devHolderPct=mark.devHolderPct;
+ if(mark.holders!=null)out.holders=mark.holders;
+ if(mark.authorities)out.authorities=mark.authorities;
+ if(!sanitizeIdentityLabel(out.name,out.mint)&&sanitizeIdentityLabel(mark.name,out.mint))out.name=mark.name;
+ if(!sanitizeIdentityLabel(out.symbol,out.mint)&&sanitizeIdentityLabel(mark.symbol,out.mint))out.symbol=mark.symbol;
+ if(mark.isPoolContract)out.isPoolContract=true;
+ if(mark.identityStatus)out.identityStatus=mark.identityStatus;
+ return out;
+}
 export function applyMark(token,mark,now){
- if(!mark||key(token)!==key(mark)||!fresh(time(mark),now))return mark?.name&&!token?.name&&!mark?.liveMarket?{...token,name:mark.name,symbol:mark.symbol??token.symbol,isPoolContract:mark.isPoolContract??token.isPoolContract,identityStatus:mark.identityStatus??token.identityStatus}:token;
+ if(!mark||key(token)!==key(mark))return token;
+ if(!fresh(time(mark),now)){
+  const hasMeta=Boolean((mark.name&&!token?.name)||(mark.symbol&&!token?.symbol)||mark.isPoolContract||mark.identityStatus||mark.sellability||mark.thirdPartyRisk||mark.evmContractAudit||mark.top10OwnerPct!=null||mark.devHolderPct!=null||mark.holders!=null||mark.authorities);
+  if(!hasMeta||mark.liveMarket)return token;
+  return mergeAuditFields(token,mark);
+ }
  if(mark.curveValue&&(!token.transactionConfirmed||mark.curveAddress!==token.curveAddress||token.onChainCurve?.complete===true))return token;
  let workingMark=mark;
  if(mark.liveMarket){
@@ -31,11 +52,7 @@ export function applyMark(token,mark,now){
  const seeded=hist.length?{...token,competitiveSamples:[...priorSamples,...hist].filter((s,i,a)=>a.findIndex(x=>x.at===s.at&&x.venue===s.venue&&x.source===s.source)===i).slice(-48)}:token;
  // No discovery timestamp or positive security facts may come from a market mark.
  const {sampleHistory:_sh,...cleanMark}=workingMark;
- const next=mergeCandidate(seeded,{...cleanMark,firstObserved:token.firstObserved??token.observedAt},now);
- if(!sanitizeIdentityLabel(next.name,next.mint)&&sanitizeIdentityLabel(workingMark.name,next.mint))next.name=workingMark.name;
- if(!sanitizeIdentityLabel(next.symbol,next.mint)&&sanitizeIdentityLabel(workingMark.symbol,next.mint))next.symbol=workingMark.symbol;
- if(workingMark.isPoolContract)next.isPoolContract=true;
- if(workingMark.identityStatus)next.identityStatus=workingMark.identityStatus;
+ const next=mergeAuditFields(mergeCandidate(seeded,{...cleanMark,firstObserved:token.firstObserved??token.observedAt},now),workingMark);
  next.lastSeen=token.lastSeen;
  return next;
 }
@@ -50,7 +67,14 @@ export function coverageSummary(rows,now){
 }
 function marketMark(e,m,extra=null){
  const {socialClaims,...market}=m;
- return {network:e.network,mint:e.mint,liveMarket:market,...(extra?.name?{name:extra.name}:{}),...(extra?.symbol?{symbol:extra.symbol}:{})};
+ return {
+  network:e.network,mint:e.mint,liveMarket:market,
+  ...(extra?.name?{name:extra.name}:{}),
+  ...(extra?.symbol?{symbol:extra.symbol}:{}),
+  ...(extra?.top10HolderPct!=null?{top10OwnerPct:extra.top10HolderPct}:{}),
+  ...(extra?.devHolderPct!=null?{devHolderPct:extra.devHolderPct}:{}),
+  ...(extra?.holders!=null?{holders:extra.holders}:{})
+ };
 }
 async function evm(radar,chain,now,records,venueOnly){
  const sources=radar.eventSources(chain),provider=selectEventProvider(chain,sources,now,radar.env);
@@ -76,7 +100,7 @@ async function evm(radar,chain,now,records,venueOnly){
  radar.put("evm_event_status_"+chain,status);
  return {state:status.state,reason:status.reason,at:status.at,received:rows.length,retryAt:info.retryAt,mark,event,rows:rows.slice(-6),candidate};
 }
-async function dex(radar,chain,batch){
+async function dex(radar,chain,batch,{skipBitget=false}={}){
  if(!batch.length)return {state:"empty",marks:[]};
  const r=await radar.providerJSON("competitive-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+batch.map(e=>e.mint).join(","),Array.isArray);
  const t=Date.parse(r.at);
@@ -85,14 +109,15 @@ async function dex(radar,chain,batch){
   const m=refreshFromPairs(e,r.data,t)?.liveMarket;
   if(m&&validCandidate({network:chain,mint:m.pairAddress}))marks.push(marketMark(e,m));
  }
- if((!r.ok||!marks.length)&&radar.env?.BITGET_WEB3_API_KEY&&radar.env?.BITGET_WEB3_API_SECRET&&!radar.env?.PREVIEW_MODE&&typeof radar.runAdapter==="function"){
+ const bgCooling=(radar.get?.("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>Date.now();
+ if(!skipBitget&&!bgCooling&&(!r.ok||!marks.length)&&radar.env?.BITGET_WEB3_API_KEY&&radar.env?.BITGET_WEB3_API_SECRET&&!radar.env?.PREVIEW_MODE&&typeof radar.runAdapter==="function"){
   const bg=await radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now,prior})=>bitgetBatchBaseInfo(chain,batch.map(e=>e.mint),radar.env,{now,prior}));
   if(bg.ok&&bg.items?.length){
-   const byMint=new Map(bg.items.map(x=>[chain==="solana"?x.mint:x.mint.toLowerCase(),x.liveMarket]));
+   const byMint=new Map(bg.items.map(x=>[chain==="solana"?x.mint:x.mint.toLowerCase(),x]));
    for(const e of batch){
     if(marks.some(x=>key(x)===key(e)))continue;
-    const m=byMint.get(chain==="solana"?e.mint:e.mint.toLowerCase());
-    if(m&&m.priceUsd>0)marks.push(marketMark(e,m));
+    const hit=byMint.get(chain==="solana"?e.mint:e.mint.toLowerCase());
+    if(hit?.liveMarket?.priceUsd>0)marks.push(marketMark(e,hit.liveMarket,hit));
    }
    if(marks.length)return {chain,state:"ok",reason:null,retryAt:null,requested:batch.length,marks};
   }
@@ -120,152 +145,181 @@ export async function maintain(radar,release,now=Date.now()){
  const scan=(previous.scan??previous.sequence??0)+(venueOnly?0:1);
  const plan={sequence,started:now,id,policy,state:"started",release,venueOnly,scan,
   lastFull:venueOnly?previous.lastFull:sequence,stride};
- // Retain prior marks if interrupted. A restarted cycle advances the rotation.
- radar.put("coverage_v71",{...previous,...plan});
- const raw=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
- const byKey=new Map(raw.map(r=>[r.k,JSON.parse(r.payload)]));
- const hasBitget=Boolean(radar.env?.BITGET_WEB3_API_KEY&&radar.env?.BITGET_WEB3_API_SECRET&&!radar.env?.PREVIEW_MODE&&typeof radar.runAdapter==="function");
- const bitgetCooling=(radar.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now;
- const saved=previous.marks??{},attempts=previous.attempts??{},savedBackoff=previous.assetBackoff??{};
- const ranked=radar.protectedCandidates();
- const isBackedOff=k=>Number.isFinite(savedBackoff[k]?.retryAt)&&savedBackoff[k].retryAt>now;
- const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
- const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
- const needFresh=e=>!fresh(time(saved[key(e)]),now)&&!isBackedOff(key(e));
- // Priority Bitget multi-chain batch (up to 100 assets across BNB, ETH, and SOL in 1 call)
- let bitgetRes={state:"skipped",marks:[],requested:0,missedKeys:[]};
- if(hasBitget&&!bitgetCooling){
-  const evmStale=records.filter(e=>e.network!=="solana"&&needFresh(e));
-  const solStale=records.filter(e=>e.network==="solana"&&needFresh(e));
-  const bgBatch=[...evmStale.slice(0,40),...solStale.slice(0,100-Math.min(40,evmStale.length))].slice(0,100);
-  if(bgBatch.length){
-   const bg=await guarded(()=>radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(bgBatch.map(e=>({chain:e.network,mint:e.mint})),radar.env,{now:bgNow,prior})));
-   if(bg.ok&&Array.isArray(bg.items)){
-    const byK=new Map(bg.items.map(x=>[key({network:x.chain??"solana",mint:x.mint}),x]));
-    const bgMarks=[],missed=[];
-    for(const e of bgBatch){
-     const k=key(e),hit=byK.get(k);
-     if(hit?.liveMarket?.priceUsd>0)bgMarks.push(marketMark(e,hit.liveMarket,hit));
-     else missed.push(k);
+ let at,checkpoint;
+ try{
+  const raw=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
+  const byKey=new Map(raw.map(r=>[r.k,JSON.parse(r.payload)]));
+  const hasBitget=Boolean(radar.env?.BITGET_WEB3_API_KEY&&radar.env?.BITGET_WEB3_API_SECRET&&!radar.env?.PREVIEW_MODE&&typeof radar.runAdapter==="function");
+  const bitgetCooling=(radar.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now;
+  const saved=previous.marks??{},attempts=previous.attempts??{},savedBackoff=previous.assetBackoff??{};
+  const ranked=radar.protectedCandidates();
+  const isBackedOff=k=>Number.isFinite(savedBackoff[k]?.retryAt)&&savedBackoff[k].retryAt>now;
+  const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
+  const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
+  const needFresh=e=>!fresh(time(saved[key(e)]),now)&&!isBackedOff(key(e));
+  // Single consolidated Bitget multi-chain batch on full passes only (prioritizes Hot + Warm cohorts across SOL/BNB/ETH).
+  let bitgetRes={state:"skipped",marks:[],requested:0,missedKeys:[]};
+  let bitgetAttempted=false;
+  if(!venueOnly&&hasBitget&&!bitgetCooling){
+   const prioritized=hotBatchForMarket(records,now,{limit:100,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
+   const bgBatch=prioritized.filter(needFresh).slice(0,100);
+   if(bgBatch.length){
+    bitgetAttempted=true;
+    const bg=await guarded(()=>radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(bgBatch.map(e=>({chain:e.network,mint:e.mint})),radar.env,{now:bgNow,prior})));
+    if(bg.ok&&Array.isArray(bg.items)){
+     const byK=new Map(bg.items.map(x=>[key({network:x.chain??"solana",mint:x.mint}),x]));
+     const bgMarks=[],missed=[];
+     for(const e of bgBatch){
+      const k=key(e),hit=byK.get(k);
+      if(hit?.liveMarket?.priceUsd>0)bgMarks.push(marketMark(e,hit.liveMarket,hit));
+      else missed.push(k);
+     }
+     bitgetRes={state:"ok",reason:null,retryAt:null,requested:bgBatch.length,marks:bgMarks,missedKeys:missed};
+    }else{
+     bitgetRes={state:bg.state??"degraded",reason:bg.reason??null,retryAt:bg.retryAt??null,requested:bgBatch.length,marks:[],missedKeys:[]};
     }
-    bitgetRes={state:"ok",reason:null,retryAt:null,requested:bgBatch.length,marks:bgMarks,missedKeys:missed};
-   }else{
-    bitgetRes={state:bg.state??"degraded",reason:bg.reason??null,retryAt:bg.retryAt??null,requested:bgBatch.length,marks:[],missedKeys:[]};
    }
   }
- }
- const refreshedByBg=new Set(bitgetRes.marks.map(m=>key(m)));
- const turn=chains[(scan-1)%3],network=scan%2?"bsc":"ethereum";
- const dexEligible=c=>records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e));
- const batch=dexEligible(turn).slice(0,30);
- const evmCatchupChain=turn==="solana"?network:null;
- const evmCatchupBatch=evmCatchupChain?dexEligible(evmCatchupChain).slice(0,20):[];
- const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
+  const refreshedByBg=new Set(bitgetRes.marks.map(m=>key(m)));
+  const turn=chains[(scan-1)%3],network=scan%2?"bsc":"ethereum";
+  const dexEligible=c=>{
+   const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e));
+   return hotBatchForMarket(pool,now,{limit:30,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
+  };
+  const batch=dexEligible(turn).slice(0,30);
+  const evmCatchupChain=turn==="solana"?network:null;
+  const evmCatchupBatch=evmCatchupChain?dexEligible(evmCatchupChain).slice(0,20):[];
+  const curves=records.filter(e=>e.network==="solana"&&e.transactionConfirmed&&e.curveAddress&&e.curveTokenAccount&&!e.onChainCurve?.complete).slice(0,29);
+  const skipBgInDex=bitgetAttempted||bitgetCooling;
 
- const [sol,bsc,ethereum,pairs,pools]=await Promise.all([
-  guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
-  ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
-  venueOnly||!batch.length?{state:venueOnly?"deferred":"empty",marks:[]}:guarded(()=>dex(radar,turn,batch)),
-  venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,network))
- ]);
- const evmCatchupPairs=venueOnly||!evmCatchupBatch.length?{state:"deferred",marks:[]}:await guarded(()=>dex(radar,evmCatchupChain,evmCatchupBatch));
- const marks={},tried={},assetBackoff={};
- for(const [k] of byKey){
-  if(saved[k]&&now-time(saved[k])<86400000)marks[k]=saved[k];
-  if(attempts[k])tried[k]=attempts[k];
-  if(savedBackoff[k]&&(savedBackoff[k].retryAt>now||(savedBackoff[k].misses>=1&&now-(savedBackoff[k].at??0)<3600000)))assetBackoff[k]=savedBackoff[k];
- }
- if(bitgetRes.state==="ok")for(const m of bitgetRes.marks){tried[key(m)]=now;delete assetBackoff[key(m)];}
- if(pairs.state==="ok"){
-  const got=new Set((pairs.marks??[]).map(m=>key(m)));
-  for(const e of batch){
-   const k=key(e);tried[k]=now;
-   if(got.has(k)||refreshedByBg.has(k))delete assetBackoff[k];
-   else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
+  const [sol,bsc,ethereum,pairs,pools]=await Promise.all([
+   guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
+   ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
+   venueOnly||!batch.length?{state:venueOnly?"deferred":"empty",marks:[]}:guarded(()=>dex(radar,turn,batch,{skipBitget:skipBgInDex})),
+   venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,network))
+  ]);
+  const evmCatchupPairs=venueOnly||!evmCatchupBatch.length?{state:"deferred",marks:[]}:await guarded(()=>dex(radar,evmCatchupChain,evmCatchupBatch,{skipBitget:true}));
+  const marks={},tried={},assetBackoff={};
+  for(const [k] of byKey){
+   if(saved[k]&&now-time(saved[k])<86400000)marks[k]=saved[k];
+   if(attempts[k])tried[k]=attempts[k];
+   if(savedBackoff[k]&&(savedBackoff[k].retryAt>now||(savedBackoff[k].misses>=1&&now-(savedBackoff[k].at??0)<3600000)))assetBackoff[k]=savedBackoff[k];
   }
- }
- if(evmCatchupPairs?.state==="ok"){
-  const got=new Set((evmCatchupPairs.marks??[]).map(m=>key(m)));
-  for(const e of evmCatchupBatch){
-   const k=key(e);tried[k]=now;
-   if(got.has(k)||refreshedByBg.has(k))delete assetBackoff[k];
-   else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
+  if(bitgetRes.state==="ok")for(const m of bitgetRes.marks){tried[key(m)]=now;delete assetBackoff[key(m)];}
+  if(pairs.state==="ok"){
+   const got=new Set((pairs.marks??[]).map(m=>key(m)));
+   for(const e of batch){
+    const k=key(e);tried[k]=now;
+    if(got.has(k)||refreshedByBg.has(k))delete assetBackoff[k];
+    else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
+   }
   }
- }
- if(["observed","no comparable quote"].includes(sol.curveState))for(const e of curves)tried[key(e)]=now;
- const remember=m=>{
-  const k=key(m);
-  const existing=marks[k];
-  const prevHist=Array.isArray(existing?.sampleHistory)?existing.sampleHistory:[];
-  const mt=time(m);
-  const samp=Number.isFinite(mt)?marketSample(m,mt):null;
-  const nextHist=samp&&samp.venue&&samp.source&&samp.price>0
-   ?[...prevHist.filter(x=>now-Date.parse(x.at)<=3600000),...(prevHist.some(x=>x.at===samp.at&&x.venue===samp.venue&&x.source===samp.source)?[]:[samp])].slice(-4)
-   :prevHist.filter(x=>now-Date.parse(x.at)<=3600000).slice(-4);
-  if(!existing||time(m)>time(existing)){
-   marks[k]=nextHist.length?{...m,sampleHistory:nextHist}:m;
-  }else if(nextHist.length>prevHist.length){
-   marks[k]={...existing,sampleHistory:nextHist};
+  if(evmCatchupPairs?.state==="ok"){
+   const got=new Set((evmCatchupPairs.marks??[]).map(m=>key(m)));
+   for(const e of evmCatchupBatch){
+    const k=key(e);tried[k]=now;
+    if(got.has(k)||refreshedByBg.has(k))delete assetBackoff[k];
+    else{const misses=(savedBackoff[k]?.misses??0)+1,delay=backoffDelay(misses);assetBackoff[k]={misses,retryAt:delay?now+delay:0,at:now};}
+   }
   }
- };
- for(const m of [...(bitgetRes.marks??[]),...(pairs.marks??[]),...(evmCatchupPairs?.marks??[]),...(sol.marks??[])])remember(m);
- // Bounded identity resolution on full passes so unnamed tokens resolve cleanly across SOL/BNB/ETH
- if(!venueOnly&&typeof radar.resolveIdentity==="function"){
-  const unresolved=[...records.filter(e=>!hasResolvedIdentity(e)&&!e.name&&!marks[key(e)]?.name)].sort((a,b)=>Number(a.network==="solana")-Number(b.network==="solana")).slice(0,3);
-  for(const e of unresolved){
-   try{
-    const idRes=await radar.resolveIdentity(e.network,e.mint,e,{allowRemote:true});
-    if(idRes&&(idRes.name||idRes.symbol||idRes.isPoolContract)){
-     const mk=key(e),prevM=marks[mk]??{network:e.network,mint:e.mint};
-     marks[mk]={...prevM,...(idRes.name?{name:idRes.name}:{}),...(idRes.symbol?{symbol:idRes.symbol}:{}),...(idRes.isPoolContract?{isPoolContract:true}:{}),identityStatus:idRes.status};
+  if(["observed","no comparable quote"].includes(sol.curveState))for(const e of curves)tried[key(e)]=now;
+  const remember=m=>{
+   const k=key(m);
+   const existing=marks[k];
+   const prevHist=Array.isArray(existing?.sampleHistory)?existing.sampleHistory:[];
+   const mt=time(m);
+   const samp=Number.isFinite(mt)?marketSample(m,mt):null;
+   const nextHist=samp&&samp.venue&&samp.source&&samp.price>0
+    ?[...prevHist.filter(x=>now-Date.parse(x.at)<=3600000),...(prevHist.some(x=>x.at===samp.at&&x.venue===samp.venue&&x.source===samp.source)?[]:[samp])].slice(-4)
+    :prevHist.filter(x=>now-Date.parse(x.at)<=3600000).slice(-4);
+   if(!existing||time(m)>time(existing)){
+    const kept=existing?mergeAuditFields(existing,m):{};
+    const baseMark=existing?{...m,...(kept.sellability?{sellability:kept.sellability}:{}),...(kept.thirdPartyRisk?{thirdPartyRisk:kept.thirdPartyRisk}:{}),...(kept.evmContractAudit?{evmContractAudit:kept.evmContractAudit}:{}),...(kept.top10OwnerPct!=null?{top10OwnerPct:kept.top10OwnerPct}:{}),...(kept.devHolderPct!=null?{devHolderPct:kept.devHolderPct}:{}),...(kept.holders!=null?{holders:kept.holders}:{}),...(kept.authorities?{authorities:kept.authorities}:{}),...(kept.name?{name:kept.name}:{}),...(kept.symbol?{symbol:kept.symbol}:{}),...(kept.isPoolContract?{isPoolContract:true}:{}),...(kept.identityStatus?{identityStatus:kept.identityStatus}:{})}:m;
+    marks[k]=nextHist.length?{...baseMark,sampleHistory:nextHist}:baseMark;
+   }else if(nextHist.length>prevHist.length){
+    marks[k]={...existing,sampleHistory:nextHist};
+   }
+  };
+  for(const m of [...(bitgetRes.marks??[]),...(pairs.marks??[]),...(evmCatchupPairs?.marks??[]),...(sol.marks??[])])remember(m);
+  // Bounded identity resolution on full passes so unnamed tokens resolve cleanly across SOL/BNB/ETH
+  if(!venueOnly&&typeof radar.resolveIdentity==="function"){
+   const unresolved=[...records.filter(e=>!hasResolvedIdentity(e)&&!e.name&&!marks[key(e)]?.name)].sort((a,b)=>Number(a.network==="solana")-Number(b.network==="solana")).slice(0,3);
+   for(const e of unresolved){
+    try{
+     const idRes=await radar.resolveIdentity(e.network,e.mint,e,{allowRemote:true});
+     if(idRes&&(idRes.name||idRes.symbol||idRes.isPoolContract)){
+      const mk=key(e),prevM=marks[mk]??{network:e.network,mint:e.mint};
+      marks[mk]={...prevM,...(idRes.name?{name:idRes.name}:{}),...(idRes.symbol?{symbol:idRes.symbol}:{}),...(idRes.isPoolContract?{isPoolContract:true}:{}),identityStatus:idRes.status};
+     }
+    }catch{}
+   }
+  }
+  const additions=[];
+  for(const [c,source] of [["bsc",bsc],["ethereum",ethereum]]){
+   const foundRows=pools.chain===c?(pools.rows??[]).filter(e=>e.market?.priceUsd>0).slice(0,4):[];
+   if(source.candidate)tried[key(source.candidate)]=now;
+   const chainPicks=foundRows.length?foundRows:(Array.isArray(source.rows)&&source.rows.length?source.rows.slice(0,4):[source.event??source.mark].filter(Boolean));
+   for(const pick of chainPicks){
+    additions.push(pick);
+    if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
+   }
+   if(source.mark)remember(marketMark(source.mark,source.mark.market));
+   if(venueOnly)continue;
+   const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
+   radar.put("evm_status_"+c,{at:latest?iso(time(latest)):iso(Date.now()),state:latest?"ok":"degraded",
+    received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
+  }
+  if(sol.event)additions.push({...sol.event,network:"solana"});
+  // Bounded multi-chain automated GoPlus audits on full maintenance passes (up to 3 Hot targets, dirty-written to competitive_candidates).
+  const auditUpdates=[];
+  if(!venueOnly&&!radar.env?.PREVIEW_MODE&&radar.env?.GOPLUS_APP_KEY&&radar.env?.GOPLUS_APP_SECRET&&typeof radar.auditGoPlus==="function"){
+   const auditTargets=hotBatchForAudit(records,now,{limit:3});
+   for(const auditTarget of auditTargets){
+    try{
+     const gp=await radar.auditGoPlus(auditTarget.network,auditTarget.mint);
+     if(gp){
+      const gk=key(auditTarget);
+      const prevM=marks[gk]??{network:auditTarget.network,mint:auditTarget.mint};
+      const patch={
+       ...(gp.sellability?{sellability:gp.sellability}:{}),
+       ...(gp.thirdPartyRisk?{thirdPartyRisk:gp.thirdPartyRisk}:{}),
+       ...(gp.evmContractAudit?{evmContractAudit:gp.evmContractAudit}:{}),
+       ...(gp.authorities?{authorities:gp.authorities}:{}),
+       ...(gp.top10HolderPct!=null?{top10OwnerPct:gp.top10HolderPct}:{})
+      };
+      marks[gk]={...prevM,...patch};
+      if(byKey.has(gk))auditUpdates.push({k:gk,base:byKey.get(gk),patch});
+     }
+    }catch{}
+   }
+  }
+  // Keep writes bounded even if a provider returns hundreds of launches.
+  if(!venueOnly){
+   for(const u of auditUpdates){
+    const merged=mergeAuditFields(u.base,u.patch);
+    const nextJson=JSON.stringify(merged),prevJson=JSON.stringify(u.base);
+    if(nextJson!==prevJson){
+     radar.sql.exec("UPDATE competitive_candidates SET payload=? WHERE k=?",nextJson,u.k);
     }
-   }catch{}
+   }
+   radar.ingestCompetitive(additions,Date.now());
+   radar.trimCompetitive(Date.now(),true);
   }
+  // Durable price-only cache. A full risk job remains due even after a quote.
+  const detail=x=>({state:x.state,reason:x.reason??null,retryAt:x.retryAt??null,received:x.received??null});
+  at=iso(Date.now());
+  checkpoint={...plan,at,state:"completed",attempts:tried,marks,
+   assetBackoff:Object.fromEntries(Object.entries(assetBackoff).filter(([,v])=>v?.retryAt>now||(v?.misses>=1&&now-(v?.at??0)<3600000)).slice(0,300)),
+   sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
+    bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length},
+    dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
+  radar.put("coverage_v71",checkpoint);
+ }catch(err){
+  at=iso(Date.now());
+  checkpoint={...previous,...plan,at,state:"failed",error:err?.message??"Maintenance pass failed"};
+  try{radar.put("coverage_v71",checkpoint);}catch{}
+  throw err;
  }
- const additions=[];
- for(const [c,source] of [["bsc",bsc],["ethereum",ethereum]]){
-  const foundRows=pools.chain===c?(pools.rows??[]).filter(e=>e.market?.priceUsd>0).slice(0,4):[];
-  if(source.candidate)tried[key(source.candidate)]=now;
-  const chainPicks=foundRows.length?foundRows:(Array.isArray(source.rows)&&source.rows.length?source.rows.slice(0,4):[source.event??source.mark].filter(Boolean));
-  for(const pick of chainPicks){
-   additions.push(pick);
-   if(pick?.market?.priceUsd>0)remember(marketMark(pick,pick.market));
-  }
-  if(source.mark)remember(marketMark(source.mark,source.mark.market));
-  if(venueOnly)continue;
-  const latest=Object.values(marks).filter(m=>m.network===c&&fresh(time(m),Date.now())).sort((a,b)=>time(b)-time(a))[0];
-  radar.put("evm_status_"+c,{at:latest?iso(time(latest)):iso(Date.now()),state:latest?"ok":"degraded",
-   received:latest?1:0,source:latest?.liveMarket.source??null,reason:latest?null:source.reason??"Exact pool pending",eventState:source.state});
- }
- if(sol.event)additions.push({...sol.event,network:"solana"});
- // Bounded 1-token authenticated GoPlus audit on full maintenance passes so security telemetry stays live under paced budgets.
- if(!venueOnly&&!radar.env?.PREVIEW_MODE&&radar.env?.GOPLUS_APP_KEY&&radar.env?.GOPLUS_APP_SECRET&&typeof radar.auditGoPlus==="function"){
-  const auditTarget=records.find(e=>e.network===turn&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>e.network!=="solana"&&!e.evmContractAudit&&!e.thirdPartyRisk)??records.find(e=>!e.evmContractAudit&&!e.thirdPartyRisk)??records[0];
-  if(auditTarget){
-   try{
-    const gp=await radar.auditGoPlus(auditTarget.network,auditTarget.mint);
-    if(gp){
-     const gk=key(auditTarget);
-     const prevM=marks[gk]??{network:auditTarget.network,mint:auditTarget.mint};
-     marks[gk]={...prevM,sellability:gp.sellability,thirdPartyRisk:gp.thirdPartyRisk??prevM.thirdPartyRisk,evmContractAudit:gp.evmContractAudit??prevM.evmContractAudit};
-    }
-   }catch{}
-  }
- }
- // Keep writes bounded even if a provider returns hundreds of launches.
- if(!venueOnly){
-  radar.ingestCompetitive(additions,Date.now());
-  radar.trimCompetitive(Date.now(),true);
- }
- // Durable price-only cache. A full risk job remains due even after a quote.
- const detail=x=>({state:x.state,reason:x.reason??null,retryAt:x.retryAt??null,received:x.received??null});
- const at=iso(Date.now());
- const checkpoint={...plan,at,state:"completed",attempts:tried,marks,
-  assetBackoff:Object.fromEntries(Object.entries(assetBackoff).filter(([,v])=>v?.retryAt>now||(v?.misses>=1&&now-(v?.at??0)<3600000)).slice(0,300)),
-  sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
-   bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length},
-   dex:venueOnly?previous.sources?.dex:{...detail(pairs),chain:turn,requested:batch.length,refreshed:pairs.marks?.length??0},gecko:venueOnly?previous.sources?.gecko:{...detail(pools),chain:network,received:pools.rows?.length??0}}};
- radar.put("coverage_v71",checkpoint);
  const rank=radar.top10();
  const previousDecisions=radar.get("maintenance_decisions")??[];
  const infraNow=radar.infra.status();
@@ -273,7 +327,7 @@ export async function maintain(radar,release,now=Date.now()){
  const deltaUnits=priorSameDay?Math.max(0,infraNow.spentUnits-priorSameDay.spentUnits):infraNow.lastCheckpoint?.units??null;
  const freshTotal=Object.values(rank.intelligence.coverage).reduce((n,v)=>n+(v?.fresh??0),0);
  const trackedTotal=Object.values(rank.intelligence.coverage).reduce((n,v)=>n+(v?.tracked??0),0);
- const cooldownCount=Object.values(checkpoint.sources).filter(s=>s?.state==="cooldown"||(Number.isFinite(s?.retryAt)&&s.retryAt>Date.now())).length;
+ const cooldownCount=Object.values(checkpoint.sources??{}).filter(s=>s?.state==="cooldown"||(Number.isFinite(s?.retryAt)&&s.retryAt>Date.now())).length;
  const summary={id,policy,at,venueOnly,scan,stride,reason:rank.qualified?"STRICT_PASS":"ABSTAIN",eligible:rank.qualified,
   coverage:rank.intelligence.coverage,reasons:rank.intelligence.groups,day:infraNow.day,spentUnits:infraNow.spentUnits,
   deltaUnits,sqlRowsWritten:infraNow.reportedSqlRowsThisInstance,freshTotal,trackedTotal,cooldownCount};

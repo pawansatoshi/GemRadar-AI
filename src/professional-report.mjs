@@ -107,12 +107,31 @@ export function researchReport(r){
 export function performanceReport({alphaOutcomes=null,rank=null,telegramLatency=null,infra=null,hybridIntelligence=null}={}){
  const horizons=(alphaOutcomes?.horizons??[]).map(h=>field(h.minutes+"m",num(h.observed)+"/"+num(h.total)+" observed")).join("\n");
  const stages=rank?.registry?.stageTelemetry;
- const stageLines=stages?[field("Discovered",num(stages.discovered)),field("Metadata screened",num(stages.metadataScreened)),field("Market fetched",num(stages.marketFetched)),field("Security checked",num(stages.securityChecked)),field("Under review",num(stages.underReview)),field("Strict eligible",num(stages.eliteEligible)),field("Refresh pending",num(stages.refreshPending)),field("Risk excluded",num(stages.quarantined))].join("\n"):"Stage telemetry unavailable";
+ const hot=rank?.registry?.hotCohort;
+ const stageLines=stages?[
+  field("Discovered",num(stages.discovered)),
+  field("Metadata screened",num(stages.metadataScreened)),
+  field("Market fetched",num(stages.marketFetched)),
+  ...(hot?[field("Hot cohort fresh",num(hot.fresh)+"/"+num(hot.total)+" ("+hot.freshPct+"%)")]:[]),
+  field("Security checked",num(stages.securityChecked)),
+  field("Auto-audits (verified/partial/risk)",num(stages.autoVerified??stages.automatedAudited??0)+" / "+num(stages.partialAudits??0)+" / "+num(stages.failedRiskAudits??0)),
+  field("Under review",num(stages.underReview)),
+  field("Strict eligible",num(stages.eliteEligible)),
+  field("Refresh pending",num(stages.refreshPending)),
+  field("Risk excluded",num(stages.quarantined))
+ ].join("\n"):"Stage telemetry unavailable";
  const lat=telegramLatency;
- const latLines=lat&&lat.count>0?[field("Mode",lat.mode??"polling"),field("Samples",num(lat.count)),field("p50 / p95 / p99",lat.p50Ms+"ms / "+lat.p95Ms+"ms / "+lat.p99Ms+"ms")].join("\n"):"No command latency samples recorded yet";
+ const latLines=lat&&lat.count>0?[
+  field("Mode",lat.mode??"polling"),
+  field("Samples",num(lat.count)),
+  field("Worker p50 / p95 / p99",(lat.postWebhook?.p50Ms??lat.p50Ms)+"ms / "+(lat.postWebhook?.p95Ms??lat.p95Ms)+"ms / "+(lat.postWebhook?.p99Ms??lat.p99Ms)+"ms"),
+  ...(lat.preWebhook?.count>0?[field("Pre-webhook queue p50 / p95",lat.preWebhook.p50Ms+"ms / "+lat.preWebhook.p95Ms+"ms")]:[])
+ ].join("\n"):"No command latency samples recorded yet";
  const cal=alphaOutcomes?.calibration?.find(c=>c?.minutes===60)??alphaOutcomes?.calibration?.[0]??null;
  const calLines=cal?[field("Horizon",cal.minutes+"m"),field("Sampled",num(cal.samples)),field("Brier score",Number.isFinite(cal.brier)?cal.brier.toFixed(4):"Unavailable")].join("\n"):"Insufficient prospective calibration samples";
  const hybridLine=hybridIntelligence?[field("Core mode","Zero-LLM Autonomous ("+num(hybridIntelligence.skillCount)+" skills)"),field("Validation",hybridIntelligence.validation?.status??"pending"),field("Anomalies",num(hybridIntelligence.anomalies?.count))].join("\n"):null;
+ const spent=infra?.budgetBreakdown?.researchSpent??infra?.spentUnits;
+ const limit=infra?.budgetBreakdown?.researchLimit??infra?.limit??30000;
  const blocks=[
   title("V9 · Research & Delivery Performance"),
   bold("STAGE PROGRESSION")+"\n"+stageLines,
@@ -120,7 +139,7 @@ export function performanceReport({alphaOutcomes=null,rank=null,telegramLatency=
   bold("PROSPECTIVE OUTCOME HORIZONS")+"\n"+(horizons||"No outcome horizons recorded yet"),
   bold("CALIBRATION & PROMOTION GATE")+"\n"+calLines+"\n"+field("Gate",alphaOutcomes?.promotionGate?.status??"ABSTAIN"),
   bold("TELEGRAM COMMAND LATENCY")+"\n"+latLines,
-  bold("INFRASTRUCTURE BUDGET")+"\n"+field("Mode",infra?.mode??"Unknown")+" · "+field("Spent",num(infra?.spentUnits)+"/"+num(infra?.limit??30000))+(infra?.daySqlRowsWritten!=null?"\n"+field("Daily SQL writes / reads",num(infra.daySqlRowsWritten)+" / "+num(infra.daySqlReads)):"")
+  bold("INFRASTRUCTURE BUDGET")+"\n"+field("Mode",infra?.mode??"Unknown")+" · "+field("Spent",num(spent)+"/"+num(limit))+(infra?.daySqlRowsWritten!=null?"\n"+field("Daily SQL writes / reads",num(infra.daySqlRowsWritten)+" / "+num(infra.daySqlReads)):"")
  ];
  return bounded(blocks,esc("Observed evidence only. Missing horizons are explicit; no simulated returns."));
 }

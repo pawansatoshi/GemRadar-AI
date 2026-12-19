@@ -222,7 +222,7 @@ export async function bitgetRequest(apiPath, body = undefined, env = {}, { fetch
   const apiSecret = typeof env?.BITGET_WEB3_API_SECRET === "string" ? env.BITGET_WEB3_API_SECRET.trim() : "";
   if (!apiKey || !apiSecret) return { ok: false, state: "unconfigured", reason: "BITGET_WEB3_API_KEY/SECRET not configured", at: new Date(now).toISOString(), data: null };
   if (Number.isFinite(prior?.retryAt) && prior.retryAt > now) {
-    return { ok: false, state: "cooldown", reason: prior.reason ?? "Bitget Web3 cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), http: prior.http ?? null, data: null };
+    return { ok: false, state: "cooldown", reason: prior.reason ?? "Bitget Web3 cooldown", retryAt: prior.retryAt, at: new Date(now).toISOString(), http: prior.http ?? null, authState: prior.authState ?? "configured", rateLimited: Boolean(prior.rateLimited || prior.http === 429), data: null };
   }
   const started = Date.now();
   const base = { at: new Date(now).toISOString(), source: "Bitget Web3 API" };
@@ -239,17 +239,22 @@ export async function bitgetRequest(apiPath, body = undefined, env = {}, { fetch
     if (!res.ok) {
       try { await res.body?.cancel(); } catch {}
       const delay = retryDelay(res.status, res.headers?.get?.("retry-after"), now);
-      const reason = res.status === 403 ? "HTTP 403 (edge WAF or endpoint permission restriction; isolated)" : "HTTP " + res.status;
-      return { ...base, ok: false, state: "degraded", http: res.status, authState: res.status === 403 ? "blocked-403" : "configured", reason, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, data: null };
+      const reason = res.status === 403 ? "HTTP 403 (edge WAF or endpoint permission restriction; isolated)" : res.status === 429 ? "HTTP 429 rate-limit cooldown" : "HTTP " + res.status;
+      const authState = res.status === 401 || res.status === 403
+        ? `blocked-${res.status}`
+        : res.status === 429
+          ? (prior?.authState === "authenticated" ? "authenticated" : "rate-limited")
+          : "configured";
+      return { ...base, ok: false, state: "degraded", http: res.status, authState, rateLimited: res.status === 429, reason, retryAt: delay ? now + delay : null, latencyMs: Date.now() - started, data: null };
     }
     const payload = await boundedJSON(res);
     const okStatus = payload?.status === 0 || payload?.code === 0 || payload?.error_code === 0 || (payload?.status === undefined && payload?.code === undefined && payload?.data !== undefined);
     if (!okStatus || payload?.data === undefined) {
-      return { ...base, ok: false, state: "degraded", reason: typeof payload?.msg === "string" ? payload.msg.slice(0, 80) : "Bitget Web3 rejected request", latencyMs: Date.now() - started, data: null };
+      return { ...base, ok: false, state: "degraded", authState: prior?.authState ?? "configured", reason: typeof payload?.msg === "string" ? payload.msg.slice(0, 80) : "Bitget Web3 rejected request", latencyMs: Date.now() - started, data: null };
     }
-    return { ...base, ok: true, state: "ok", data: payload.data, latencyMs: Date.now() - started };
+    return { ...base, ok: true, state: "ok", authState: "authenticated", rateLimited: false, data: payload.data, latencyMs: Date.now() - started };
   } catch (e) {
-    return { ...base, ok: false, state: "degraded", reason: errorCode(e), latencyMs: Date.now() - started, data: null };
+    return { ...base, ok: false, state: "degraded", authState: prior?.authState ?? "configured", reason: errorCode(e), latencyMs: Date.now() - started, data: null };
   }
 }
 
@@ -459,6 +464,12 @@ export function normalizeGoPlusSecurity(raw, chain, address, now = Date.now()) {
     const nonTransferable = record.non_transferable === "1" || record.non_transferable === true;
     const defaultAccountFreeze = record.default_account_state_upgradable?.status === "1";
     const transferFeePct = gpTaxPct(record.transfer_fee?.fee_rate ?? record.sell_tax);
+    const mintKnown = record.mintable?.status != null || gpBool(record.is_mintable) !== null;
+    const freezeKnown = record.freezable?.status != null || gpBool(record.freezable) !== null;
+    const holderRows = Array.isArray(record.holders) ? record.holders : [];
+    const top10HolderPct = holderRows.length
+      ? Math.round(holderRows.slice(0, 10).reduce((s, h) => s + (Number(h?.percent) || 0) * 100, 0) * 100) / 100
+      : finNum(record.top10_holder_percent);
     const flags = [];
     if (mintActive) flags.push("GoPlus: Mint authority active");
     if (freezeActive) flags.push("GoPlus: Freeze authority active");
@@ -470,6 +481,7 @@ export function normalizeGoPlusSecurity(raw, chain, address, now = Date.now()) {
     return {
       source: "GoPlus Security API",
       checkedAt,
+      authorities: mintKnown || freezeKnown ? { mintRevoked: !mintActive, freezeRevoked: !freezeActive, checkedAt } : null,
       sellability: {
         state: blocked ? "blocked" : "unknown",
         source: "GoPlus Solana security",
@@ -485,6 +497,7 @@ export function normalizeGoPlusSecurity(raw, chain, address, now = Date.now()) {
         fetchedAt: checkedAt,
       },
       holderCount: finNum(record.holder_count),
+      top10HolderPct,
       evmContractAudit: null,
     };
   }
@@ -807,6 +820,8 @@ export function buildProviderMatrix(env = {}, health = {}, extras = {}) {
     state: statusFor(isConfigured, h),
     category: categoryFor(isConfigured, h),
     authenticated: isConfigured && !preview && (h?.state === "ok" || h?.state === "ready" || h?.authState === "authenticated"),
+    authState: h?.authState ?? (isConfigured ? "configured" : "unconfigured"),
+    rateLimited: Boolean(h?.rateLimited || h?.http === 429),
     latencyMs: Number.isFinite(h?.latencyMs) ? h.latencyMs : null,
     reason: h?.reason ?? null,
     lastCheckedAt: h?.at ?? null,

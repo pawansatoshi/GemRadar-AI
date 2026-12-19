@@ -359,12 +359,12 @@ export function buildAutomatedProjectReview(candidate = {}, now = Date.now()) {
   const marketLiquid = Number.isFinite(liquidityUsd) && liquidityUsd >= 5000;
 
   const checks = [
-    { id: "contract-controls", label: isSolana ? "Mint & freeze revoked" : "Owner controls verified clear", passed: contractClear },
-    { id: "exit-sellability", label: "Executable sell quote / simulation", passed: sellVerified },
-    { id: "security-firewall", label: "Multi-provider risk firewall clean", passed: riskClean && riskSourceCount >= 1 },
-    { id: "holder-concentration", label: "Holder & creator concentration bounded", passed: distributionClear },
-    { id: "social-consistency", label: "Corroborated metadata links without conflict", passed: socialConsistent },
-    { id: "market-depth", label: "Active pool depth >= $5,000", passed: marketLiquid },
+    { id: "contract-controls", label: isSolana ? "Mint & freeze revoked" : "Owner controls verified clear", passed: contractClear, detail: isSolana ? (candidate?.authorities ? `mintRevoked=${candidate.authorities.mintRevoked == null ? "unknown" : String(candidate.authorities.mintRevoked)}, freezeRevoked=${candidate.authorities.freezeRevoked == null ? "unknown" : String(candidate.authorities.freezeRevoked)}` : "Authority check pending") : (candidate?.evmContractAudit ? (typeof candidate.evmContractAudit.ownerControlsClear === "boolean" ? `ownerControlsClear=${String(candidate.evmContractAudit.ownerControlsClear)}` : `EVM audit partial (openSource=${candidate.evmContractAudit.isOpenSource == null ? "unknown" : String(candidate.evmContractAudit.isOpenSource)}, mintable=${candidate.evmContractAudit.mintable == null ? "unknown" : String(candidate.evmContractAudit.mintable)})`) : "EVM contract audit pending") },
+    { id: "exit-sellability", label: "Executable sell quote / simulation", passed: sellVerified, detail: `state=${sellState}${candidate?.sellability?.source ? " (" + candidate.sellability.source + ")" : ""}` },
+    { id: "security-firewall", label: "Multi-provider risk firewall clean", passed: riskClean && riskSourceCount >= 1, detail: !riskClean ? "Adverse risk flag present" : riskSourceCount >= 1 ? `${riskSourceCount} security source(s) clean` : "Security source pending" },
+    { id: "holder-concentration", label: "Holder & creator concentration bounded", passed: distributionClear, detail: Number.isFinite(top10) ? `top10=${top10.toFixed(1)}%${Number.isFinite(creatorPct) ? `, creator=${creatorPct.toFixed(1)}%` : ""}` : "Holder distribution pending" },
+    { id: "social-consistency", label: "Corroborated metadata links without conflict", passed: socialConsistent, detail: candidate?.socialConflicts?.length ? `Conflicts: ${candidate.socialConflicts.join(", ")}` : socialLinks.length ? `${socialLinks.length} claimed link(s)` : "No claimed social links" },
+    { id: "market-depth", label: "Active pool depth >= $5,000", passed: marketLiquid, detail: Number.isFinite(liquidityUsd) ? `liquidity=$${Math.round(liquidityUsd).toLocaleString("en-US")}` : "Liquidity unavailable" },
   ];
   const checksPassed = checks.filter((c) => c.passed).length;
   const checksTotal = checks.length;
@@ -375,10 +375,14 @@ export function buildAutomatedProjectReview(candidate = {}, now = Date.now()) {
       : checksPassed >= 3
         ? "PARTIAL_EVIDENCE"
         : "INSUFFICIENT_EVIDENCE";
+  const summary = !riskClean
+    ? `Blocked by risk firewall (${checksPassed}/${checksTotal} checks passed)`
+    : `${checksPassed}/${checksTotal} automated checks passed (${riskSourceCount} security source${riskSourceCount === 1 ? "" : "s"})`;
 
   return {
     method: "Automated multi-provider evidence audit (Zero-LLM)",
     status,
+    summary,
     checksPassed,
     checksTotal,
     checks,

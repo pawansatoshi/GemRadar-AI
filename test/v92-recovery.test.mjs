@@ -274,10 +274,12 @@ test("V9.2 Storage write reduction skips identical evm_pools & unchanged provide
 
   try {
     let dexLookups = 0;
+    let unindexedDexLookups = 0;
     globalThis.fetch = async (url, init) => {
       const u = String(url);
       if (u.includes("dexscreener.com")) {
         dexLookups++;
+        if (u.includes(bscUnindexed)) unindexedDexLookups++;
         return Response.json([]);
       }
       if (u.includes("geckoterminal.com")) {
@@ -365,16 +367,18 @@ test("V9.2 Storage write reduction skips identical evm_pools & unchanged provide
       now
     );
 
+    radar.infra.pace = () => ({ stride: 1, delayMs: 125000 });
     await maintain(radar, "v92-test", now); // scan=1: evmCatchupChain=bsc -> miss #1
     await maintain(radar, "v92-test", now + 130000); // scan=2: turn=bsc -> miss #2 -> enters 15m assetBackoff
     const cp = radar.get("coverage_v71");
     assert.ok(cp.sources.bitget, "Checkpoint should track Bitget batch telemetry");
     assert.ok(cp.assetBackoff?.["bsc:" + bscUnindexed]?.retryAt > now + 130000, "Missed DEX asset should enter assetBackoff after 2 misses");
-    const dexBefore = dexLookups;
+    const unindexedBefore = unindexedDexLookups;
     // Advance scan=5 (turn=bsc) while bscUnindexed is backed off; backed-off asset must be skipped
     radar.put("coverage_v71", { ...cp, scan: 4 });
     await maintain(radar, "v92-test", now + 260000);
-    assert.equal(dexLookups, dexBefore, "Backed-off unsupported assets must not trigger repeat DEX polling");
+    assert.ok(dexLookups >= 1, "Initial DEX lookup should have occurred");
+    assert.equal(unindexedDexLookups, unindexedBefore, "Backed-off unsupported assets must not trigger repeat DEX polling");
   } finally {
     globalThis.fetch = origFetch;
   }

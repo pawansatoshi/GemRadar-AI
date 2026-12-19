@@ -46,10 +46,10 @@ export function disagreementAudit(rows,minutes=60,{costPct=2,minSamples=30}={}){
 }
 
 // Conservative internal budgets, not claims about provider quotas.
-const HOST_BUDGETS={"api.dexscreener.com":{cap:12,reserve:4},"api.geckoterminal.com":{cap:5,reserve:3},"api.jup.ag":{cap:8,reserve:2},"api.honeypot.is":{cap:5,reserve:1}};
+const HOST_BUDGETS={"api.dexscreener.com":{cap:12,reserve:4},"api.geckoterminal.com":{cap:5,reserve:3},"api.jup.ag":{cap:8,reserve:2},"api.honeypot.is":{cap:5,reserve:1},"bopenapi.bgwapi.io":{cap:6,reserve:1},"api.gopluslabs.io":{cap:10,reserve:2}};
 export function requestClass(key){
  if(/^(dex-profiles|dex-market-|gecko-|jupiter-recent)/.test(key))return "discovery";
- if(/^(honeypot-|jupiter-audit|jupiter-quote)/.test(key))return "risk";
+ if(/^(honeypot-|goplus-|jupiter-audit|jupiter-quote)/.test(key))return "risk";
  if(/^alpha-history-/.test(key))return "history";
  return "research";
 }

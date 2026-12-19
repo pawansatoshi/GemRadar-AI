@@ -329,18 +329,23 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
   .more-sheet{display:grid;position:fixed;left:10px;right:10px;bottom:64px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:12px;gap:8px;z-index:45;box-shadow:0 12px 32px rgba(0,0,0,0.32)}
 }
 @media(max-width:480px){
-  .rank-overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .rank-kpi{padding:8px}
-  .rank-kpi strong{font-size:18px}
-  .rank-kpi small{font-size:11px}
-  .rank-shell,.rank-card,article{padding:12px;gap:10px}
+  .topbar{gap:6px;padding:8px 10px}
+  .topbar-actions{flex-wrap:wrap;gap:6px}
+  .rank-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .rank-kpi{padding:8px;min-width:0}
+  .rank-kpi strong{font-size:16px}
+  .rank-kpi small{font-size:11px;word-break:break-word}
+  .rank-shell,.rank-card,article{padding:10px;gap:8px;min-width:0;max-width:100%}
   .rank-title{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
   .rank-num{width:34px;height:34px;font-size:13px}
   .rank-score{font-size:20px}
   .rank-contract{flex-wrap:wrap}
   .rank-history-row{padding:10px}
-  .v5-chain{padding:8px}
-  .v5-chain small{font-size:10px}
+  .v5-coverage{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .v5-chain{padding:6px;min-width:0}
+  .v5-chain small{font-size:10px;word-break:break-word}
+  .ichart{padding:8px}
+  .ichart-tooltip{font-size:10px}
 }
 @media(max-width:360px){
   .topbar{padding:6px 8px}
@@ -365,13 +370,13 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
 }
 
 /* Interactive SVG Charts */
-.ichart{position:relative;border:1px solid var(--edge);background:var(--surface-low);border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0;max-width:100%}
+.ichart{position:relative;border:1px solid var(--edge);background:var(--surface-low);border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0;max-width:100%;overflow:hidden}
 .ichart-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .ichart-title{font-family:var(--font-mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted)}
 .ichart-controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .ichart-btn{min-height:30px!important;padding:3px 7px!important;font-family:var(--font-mono);font-size:11px!important;border-radius:6px!important}
-.ichart-canvas-wrap{position:relative;width:100%;min-height:132px;touch-action:pan-y;user-select:none}
-.ichart-svg{width:100%;height:auto;display:block;overflow:visible}
+.ichart-canvas-wrap{position:relative;width:100%;min-height:132px;touch-action:pan-y;user-select:none;overflow:hidden}
+.ichart-svg{width:100%;max-width:100%;height:auto;display:block;overflow:hidden}
 .ichart-tooltip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--edge);border-radius:6px;background:var(--surface);font-family:var(--font-mono);font-size:11px;font-variant-numeric:tabular-nums}
 .ichart-legend{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
 .ichart-empty{padding:14px 10px;border:1px dashed var(--edge);border-radius:8px;text-align:center;color:var(--muted);font-size:12px}
@@ -825,7 +830,7 @@ function barSvgChart(title,items,opts={}){
   const wrap=node("div",undefined,"ichart");wrap.style.gridColumn="1/-1";
   wrap.append(node("div",title,"ichart-title"));
   if(!items||!items.length){wrap.append(node("div","No telemetry observations yet.","ichart-empty"));return wrap;}
-  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),rowH=28,W=520,H=items.length*rowH+12,padL=132,padR=64;
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),rowH=28,W=580,H=items.length*rowH+12,padL=148,padR=144;
   svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("class","ichart-svg");svg.setAttribute("role","img");svg.setAttribute("aria-label",title);
   const maxVal=Math.max(opts.minMax||1,...items.map(x=>x.max!=null?x.max:(x.value||0)));
   const tip=node("div",opts.caption||"Hover or tap a bar for exact values","ichart-tooltip");
@@ -948,8 +953,10 @@ function renderDossier(){
   }
   if(item.automatedReview){
     const ar=item.automatedReview,ab=node("div",undefined,"rank-why");
-    ab.append(node("strong",t("Automated Multi-Provider Review","स्वचालित मल्टी-प्रोवाइडर समीक्षा")+" · "+ar.status.replaceAll("_"," ")+" ("+ar.checksPassed+"/"+ar.checksTotal+")"),node("small",ar.summary,"rank-meta"));
-    for(const ck of (ar.checks||[]))ab.append(node("small",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+ck.label+": "+ck.detail,"muted"));
+    const statusText=String(ar.status||"PENDING_EVIDENCE").replaceAll("_"," ");
+    const summaryText=ar.summary||((ar.checksPassed||0)+"/"+(ar.checksTotal||0)+" deterministic checks evaluated");
+    ab.append(node("strong",t("Automated Multi-Provider Review","स्वचालित मल्टी-प्रोवाइडर समीक्षा")+" · "+statusText+" ("+(ar.checksPassed||0)+"/"+(ar.checksTotal||0)+")"),node("small",summaryText,"rank-meta"));
+    for(const ck of (ar.checks||[]))ab.append(node("small",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+(ck.label||"Check")+": "+(ck.detail||(ck.passed===true?"Verified":ck.passed===false?"Flagged":"Pending")),"muted"));
     pane.append(ab);
   }
 
@@ -1139,7 +1146,7 @@ function rankCard(e,verified){
   const p=node("div",undefined,"rank-price");p.append(node("div",price(e.priceUsd),"price"),node("small","Observed "+date(e.priceAt),"muted"));a.append(p);
   if(e.lifecycle)a.append(node("small",e.lifecycle.replaceAll("_"," ")+" · "+(e.decisionReason!=null?e.decisionReason:""),"rank-meta"));
   if(e.lifecycle==="REFRESH_PENDING")a.append(node("p","Last known (not live): "+price(e.lastKnownPrice)+" · "+date(e.lastKnownPriceAt),"missing"));
-  if(e.automatedReview){const ar=e.automatedReview,ab=node("div");ab.append(node("p",ar.status.replaceAll("_"," ")+" · "+ar.checksPassed+"/"+ar.checksTotal+" automated checks"),node("small",ar.summary,"rank-meta"));for(const ck of (ar.checks||[]))ab.append(node("p",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+ck.label+" — "+ck.detail));a.append(rankDetail(e.key+":autoreview","Automated multi-provider audit ("+ar.checksPassed+"/"+ar.checksTotal+")",ab));}
+  if(e.automatedReview){const ar=e.automatedReview,ab=node("div"),stTxt=String(ar.status||"PENDING_EVIDENCE").replaceAll("_"," "),sumTxt=ar.summary||((ar.checksPassed||0)+"/"+(ar.checksTotal||0)+" deterministic checks evaluated");ab.append(node("p",stTxt+" · "+(ar.checksPassed||0)+"/"+(ar.checksTotal||0)+" automated checks"),node("small",sumTxt,"rank-meta"));for(const ck of (ar.checks||[]))ab.append(node("p",(ck.passed===true?"✓ ":ck.passed===false?"✕ ":"• ")+(ck.label||"Check")+" — "+(ck.detail||(ck.passed===true?"Verified":ck.passed===false?"Flagged":"Pending"))));a.append(rankDetail(e.key+":autoreview","Automated multi-provider audit ("+(ar.checksPassed||0)+"/"+(ar.checksTotal||0)+")",ab));}
   if(e.socialIntelligence){const x=e.socialIntelligence,b=node("div");b.append(node("p","Claimed platforms: "+x.claimedPlatforms),node("p","Conflicting claims: "+((x.conflicts&&x.conflicts.join(", "))||"None observed")),node("p","Shared claims: "+((x.shared&&x.shared.map(y=>y.platform+" ("+y.count+" tokens)").join(", "))||"None observed")),node("small","Organic growth and identity not established. "+x.scope));a.append(rankDetail(e.key+":social-v5","Social provenance research",b));}
   if(e.walletIntelligence||e.creatorIntelligence){const evidence=node("div"),w=e.walletIntelligence,d=e.creatorIntelligence;if(w)evidence.append(node("p","Sampled buyers: "+w.sampledBuyers+" · Previously observed wallets: "+w.matchedWallets),node("p","Prior token outcomes: "+w.priorTokenObservations+" · Positive: "+w.positiveTokenObservations),node("small",w.scope+" · "+date(w.at)));if(d)evidence.append(node("p","Prior confirmed launches in retained sample: "+d.priorObservedLaunches),node("small",d.scope+" · "+date(d.at)));a.append(rankDetail(e.key+":wallet","Wallet & developer evidence",evidence));}
   if(e.alpha){
@@ -1234,7 +1241,14 @@ function top10Screen(list){
     coverage.append(b);
   }
   head.append(coverage,node("small","Latency is sampled: SOL confirmed creations; BNB/ETH pool creation, not token birth.","rank-meta"));
-  if(cohort){const f=node("div",undefined,"rank-market");f.append(metric("Fresh market evidence",cohort.freshMarket+" / "+cohort.tracked),metric("Awaiting refresh / missing",cohort.marketMissing));head.append(f);}
+  const hotInfo=r&&r.registry&&r.registry.hotCohort,stInfo=r&&r.registry&&r.registry.stageTelemetry;
+  if(cohort||hotInfo){
+    const f=node("div",undefined,"rank-market");
+    if(hotInfo)f.append(metric("Hot cohort fresh",(hotInfo.fresh||0)+" / "+(hotInfo.total||0)+" ("+(hotInfo.freshPct||0)+"%)"));
+    if(cohort)f.append(metric("Awaiting refresh / missing",cohort.marketMissing));
+    if(stInfo&&(stInfo.autoVerified!=null||stInfo.partialAudits!=null||stInfo.failedRiskAudits!=null))f.append(metric("Auto-audits (ok / partial / risk)",(stInfo.autoVerified||0)+" / "+(stInfo.partialAudits||0)+" / "+(stInfo.failedRiskAudits||0)));
+    head.append(f);
+  }
   if(data&&data.nextAlarm&&data.infrastructure&&data.infrastructure.mode!=="normal")head.append(node("small","Next scheduled check · "+date(data.nextAlarm),"rank-meta"));
   if(r&&r.intelligence&&r.intelligence.reviewCount===0)head.append(node("p","No independent project reviews on file. Every live rank requires one.","missing"));
   if(r&&r.intelligence&&r.intelligence.automatedReviewCount>0)head.append(node("small","Automated multi-provider audits evaluated: "+r.intelligence.automatedReviewCount+" candidates (Zero-LLM deterministic verification; manual X-badge reviews remain separate).","rank-meta"));
@@ -1366,13 +1380,24 @@ function top10Screen(list){
     title.append(node("h2",rankView==="lab"?"Research Lab":"System Health"),node("small",rankView==="lab"?"Prospective outcomes, calibrated predictions and delayed paper research.":"Current chain coverage, provider adapters and coordinated telemetry."));
     list.append(title);
     if(rankView==="health"){
-      const af=data&&data.activeFreshness,idRes=(data&&data.identityResolution)||(data&&data.top10&&data.top10.registry&&data.top10.registry.identityResolution),tgLat=data&&data.telegram&&data.telegram.latency,bd=data&&data.infrastructure&&data.infrastructure.budgetBreakdown;
+      const af=data&&data.activeFreshness,hot=r&&r.registry&&r.registry.hotCohort,idRes=(data&&data.identityResolution)||(data&&data.top10&&data.top10.registry&&data.top10.registry.identityResolution),tgLat=data&&data.telegram&&data.telegram.latency,inf=data&&data.infrastructure,bd=inf&&inf.budgetBreakdown;
       const hItems=[];
       if(af)hItems.push({label:"Active Freshness",value:af.pct||0,max:100,display:(af.fresh||0)+"/"+(af.total||0)+" ("+(af.pct||0)+"%)",color:"var(--positive)"});
+      if(hot)hItems.push({label:"Hot Cohort Fresh",value:hot.freshPct||0,max:100,display:(hot.fresh||0)+"/"+(hot.total||0)+" ("+(hot.freshPct||0)+"%)",color:"var(--positive)"});
       if(idRes)hItems.push({label:"Identity Engine",value:idRes.pct||0,max:100,display:(idRes.resolved||0)+"/"+(idRes.total||0)+" ("+(idRes.pct||0)+"%)",color:"var(--accent)"});
-      if(bd)hItems.push({label:"30k Budget Used",value:bd.researchSpent||0,max:bd.researchLimit||30000,display:(bd.researchSpent||0)+"/"+(bd.researchLimit||30000)});
-      if(tgLat)hItems.push({label:"TG Reply p50",value:tgLat.p50Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p50Ms!=null?tgLat.p50Ms+"ms":"—"),color:"var(--info)"},{label:"TG Reply p95",value:tgLat.p95Ms||0,max:Math.max(2000,tgLat.p95Ms||2000),display:(tgLat.p95Ms!=null?tgLat.p95Ms+"ms":"—"),color:"var(--warning)"});
-      if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · 2k strict reserve preserved"}));
+      const spentVal=(bd&&bd.researchSpent!=null)?bd.researchSpent:(bd&&bd.totalSpent!=null)?bd.totalSpent:(inf&&inf.spentUnits!=null)?inf.spentUnits:0;
+      const limitVal=(bd&&bd.researchLimit!=null)?bd.researchLimit:(inf&&inf.researchLimit!=null)?inf.researchLimit:30000;
+      if(bd||inf)hItems.push({label:"30k Budget Used",value:spentVal,max:Math.max(1,limitVal),display:spentVal+"/"+limitVal});
+      if(tgLat){
+        const w50=(tgLat.postWebhook&&tgLat.postWebhook.p50Ms!=null)?tgLat.postWebhook.p50Ms:tgLat.p50Ms;
+        const w95=(tgLat.postWebhook&&tgLat.postWebhook.p95Ms!=null)?tgLat.postWebhook.p95Ms:tgLat.p95Ms;
+        const latMax=Math.max(2000,w95||2000,(tgLat.preWebhook&&tgLat.preWebhook.p95Ms)||0);
+        hItems.push({label:"TG Worker p50",value:w50||0,max:latMax,display:(w50!=null?w50+"ms":"—"),color:"var(--info)"},{label:"TG Worker p95",value:w95||0,max:latMax,display:(w95!=null?w95+"ms":"—"),color:"var(--warning)"});
+        if(tgLat.preWebhook&&tgLat.preWebhook.count>0){
+          hItems.push({label:"TG Queue p50",value:tgLat.preWebhook.p50Ms||0,max:latMax,display:(tgLat.preWebhook.p50Ms!=null?tgLat.preWebhook.p50Ms+"ms":"—"),color:"var(--muted)"},{label:"TG Queue p95",value:tgLat.preWebhook.p95Ms||0,max:latMax,display:(tgLat.preWebhook.p95Ms!=null?tgLat.preWebhook.p95Ms+"ms":"—"),color:"var(--muted)"});
+        }
+      }
+      if(hItems.length)list.append(barSvgChart("Operational Health & Telegram Latency Telemetry",hItems,{caption:"Live Worker metrics · Worker vs pre-webhook queue separated"}));
       const hybridCard=renderHybridIntelligenceCard();if(hybridCard)list.append(hybridCard);
       const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
     }
@@ -1537,7 +1562,11 @@ function render(){
   if(data&&data.previewMode)list.append(note("Preview mode: scheduled background jobs and Telegram delivery are disabled. Production secrets remain in GitHub Actions and Cloudflare; unavailable live data is shown honestly without fabrication.","warn"));
   if(tab==="Status"){
     const a=node("article");
-    a.append(node("h3","Agent health"),node("p","Scanner: "+scanner),node("p","Last completed scan: "+date(data.status&&data.status.finished)),node("p","Last successful scan: "+date(data.status&&data.status.lastSuccessfulScan)),node("p","Discovery source: "+((data.status&&data.status.source)||"Unavailable")),node("p","Telegram: "+((data.telegram&&data.telegram.state)||"unknown")),node("p","Last reply latency: "+((data.telegram&&data.telegram.lastReplyDelaySeconds!=null)?data.telegram.lastReplyDelaySeconds:"unknown")+" sec"),node("p","Research queue: "+(data.queueDepth!=null?data.queueDepth:"unknown")),node("p","Estimated credits: "+((data.estimatedCreditBudget&&data.estimatedCreditBudget.used!=null)?data.estimatedCreditBudget.used:"unknown")+" / 20,000"),node("p",data.coverage||"Sampled coverage"));
+    const tgL=data.telegram&&data.telegram.latency;
+    const w50=tgL&&((tgL.postWebhook&&tgL.postWebhook.p50Ms!=null)?tgL.postWebhook.p50Ms:tgL.p50Ms);
+    const w95=tgL&&((tgL.postWebhook&&tgL.postWebhook.p95Ms!=null)?tgL.postWebhook.p95Ms:tgL.p95Ms);
+    const latStr=w50!=null?("Worker p50 "+w50+"ms / p95 "+(w95!=null?w95+"ms":"—")+((tgL.preWebhook&&tgL.preWebhook.count>0)?" · Queue p50 "+tgL.preWebhook.p50Ms+"ms / p95 "+tgL.preWebhook.p95Ms+"ms":"")):(((data.telegram&&data.telegram.lastReplyDelaySeconds!=null)?data.telegram.lastReplyDelaySeconds:"unknown")+" sec");
+    a.append(node("h3","Agent health"),node("p","Scanner: "+scanner),node("p","Last completed scan: "+date(data.status&&data.status.finished)),node("p","Last successful scan: "+date(data.status&&data.status.lastSuccessfulScan)),node("p","Discovery source: "+((data.status&&data.status.source)||"Unavailable")),node("p","Telegram: "+((data.telegram&&data.telegram.state)||"unknown")),node("p","Reply latency: "+latStr),node("p","Research queue: "+(data.queueDepth!=null?data.queueDepth:"unknown")),node("p","Estimated credits: "+((data.estimatedCreditBudget&&data.estimatedCreditBudget.used!=null)?data.estimatedCreditBudget.used:"unknown")+" / 20,000"),node("p",data.coverage||"Sampled coverage"));
     list.append(a);
     const matrixCard=renderProviderMatrixCard();if(matrixCard)list.append(matrixCard);
     renderDossier();
