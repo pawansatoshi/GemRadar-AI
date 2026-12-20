@@ -188,13 +188,13 @@ export async function maintain(radar,release,now=Date.now()){
   const isBackedOff=k=>Number.isFinite(savedBackoff[k]?.retryAt)&&savedBackoff[k].retryAt>now;
   const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
   const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
-  const needFresh=e=>!fresh(time(saved[key(e)]),now)&&!isBackedOff(key(e));
+  const needFresh=e=>!(now-time(saved[key(e)])<90000)&&!isBackedOff(key(e));
   // Single consolidated Bitget multi-chain batch runs on BOTH full and venueOnly passes when healthy/not cooling
   // (1 signed call covers up to 100 SOL/BNB/ETH assets with per-chain floor + cold rotation).
   let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,missedKeys:[]};
   let bitgetAttempted=false;
   if(hasBitget&&!bitgetCooling){
-   const prioritized=hotBatchForMarket(records,now,{limit:100,minPerChain:20,includeCold:12,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
+   const prioritized=hotBatchForMarket(records.filter(needFresh).map(e=>applyMark(e,saved[key(e)],now)),now,{windowMs:90000,protectedKeys:ranked,limit:100,minPerChain:20,includeCold:12,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
    const bgBatch=prioritized.filter(needFresh).slice(0,100);
    if(bgBatch.length){
     bitgetAttempted=true;
@@ -428,3 +428,47 @@ export function freshnessCostReport(decisions=[],infra=null,now=Date.now()){
  };
 }
 
+
+// Reserve alarm + lease + checkpoint + measured SQL headroom per extra tick.
+// Full maintenance stays on its existing clock. No access to the command reserve.
+export function priorityDelay(infra, now, heavyDelay, start=now){
+ const s=infra.status(),remaining=s.coverageLimit-s.spentUnits-512;
+ const untilReset=86400000-now%86400000;
+ if(!["paced","recovery-only"].includes(s.mode)||s.overrun||!(remaining>0))return heavyDelay;
+ const interval=Math.max(105000,Math.ceil(untilReset*40/remaining));
+ if(interval>120000||interval>=heavyDelay)return heavyDelay;
+ return Math.min(heavyDelay,Math.max(5000,start+interval-now));
+}
+
+export async function priorityMarket(radar,now,heavyDue){
+ const previous=radar.get("coverage_v71")??{};
+ if(now-(previous.priorityAt??previous.started??0)<90000)return;
+ if((radar.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now)return;
+ const marks={...previous.marks};
+ const active=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
+ const rows=active.filter(r=>!(previous.assetBackoff?.[r.k]?.retryAt>now))
+  .map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now)).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
+ const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:100,minPerChain:20,includeCold:12,windowMs:90000});
+ if(!batch.length)return;
+ const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000);
+ // Discard late responses if a newer coverage pass has already committed.
+ const current=radar.get("coverage_v71")??{};
+ if(current.started!==previous.started||current.lastCollectorSeq!==previous.lastCollectorSeq||current.priorityAt!==previous.priorityAt)return;
+ const wanted=new Map(batch.map(e=>[key(e),e]));
+ let updated=0,newest=Date.parse(previous.lastMarketIngestionAt??"")||0;
+ for(const item of result.ok?result.items??[]:[]){
+  const k=key({...item,network:item.network??item.chain}),e=wanted.get(k),at=time(item);
+  if(!e||!fresh(at,Date.now())||!(item.liveMarket?.priceUsd>0)||at<=time(marks[k])||at<=time(e))continue;
+  const mark=marketMark(e,item.liveMarket,item);
+  const prior=marks[k]??{};
+  const sample=marketSample(mark,at);
+  const sampleHistory=[...(prior.sampleHistory??[]),...(sample?.venue?[sample]:[])].slice(-4);
+  marks[k]={...prior,...mark,sampleHistory};
+  newest=Math.max(newest,at);updated++;
+ }
+ const activeKeys=new Set(active.map(r=>r.k));
+ for(const k of Object.keys(marks))if(!activeKeys.has(k))delete marks[k];
+ radar.put("coverage_v71",{...previous,marks,priorityAt:now,heavyDue,priorityUpdated:updated,
+  lastMarketIngestionAt:updated?iso(newest):previous.lastMarketIngestionAt??null});
+ if(updated){radar.readSnapshot=null;radar.publicRankCache=null;radar.lastComputedRank=null;}
+}

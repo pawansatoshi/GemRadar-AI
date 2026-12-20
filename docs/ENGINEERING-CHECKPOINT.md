@@ -1,3 +1,6 @@
+## Checkpoint 9 · priority cadence and browser flow
+Run 50662461473 passed 320px, then the BNB filter locator targeted a button instead of the existing tab. Verify actual tab selection and add a compact snapshot browser case. In paced and recovery modes a protected Bitget-only alarm can run between heavy passes. Projected 40 units per extra tick, six guarded write attempts maximum, 105–120 seconds only when affordable. Telegram inbox metrics use metered SQL with 15s cache. No production evidence yet.
+
 ## Checkpoint 8 · Option B
 Run 50662101343 passed navigation and timed out waiting for the heading. Snapshot returned HTML, parse failed and prevented events fallback. Fixed fallback. Strict competitiveRank now builds a separate public list, with the earliest mandatory expiry, and the dashboard consumes it. Targeted tests passed. Awaiting browser verification.
 

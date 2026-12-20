@@ -248,3 +248,30 @@ test("scanFinalizedPairs records gapRange and sampled-head coverageMode while en
   assert.ok(res.gapRange && res.gapRange.from === 101 && res.gapRange.to > 101);
   assert.ok(chunksSeen.every((size) => size <= 10), "Alchemy eth_getLogs chunk must stay <= 10 blocks");
 });
+
+import {priorityDelay,priorityMarket} from "../src/maintenance.mjs";
+test("priority alarm schedules ahead of a 536s heavy clock only with sufficient reserve",()=>{
+ const infra={status:()=>({coverageLimit:38000,spentUnits:30000,mode:"recovery-only"})};
+ assert.equal(priorityDelay(infra,22*3600000,536000),105000);
+ assert.equal(priorityDelay(infra,22*3600000,50000),50000);
+ assert.equal(priorityDelay(infra,0,536000),536000);
+ infra.status=()=>({coverageLimit:38000,spentUnits:37500,mode:"recovery-only"});
+ assert.equal(priorityDelay(infra,22*3600000,536000),536000);
+});
+test("one priority call refreshes three chains, preserves expiry and skips immediate replay",async()=>{
+ const now=Date.now(),rows=[SOL_MINT,BSC_MINT,ETH_MINT].map((mint,i)=>{
+  const network=["solana","bsc","ethereum"][i];
+  return {k:network+":"+mint,payload:JSON.stringify({network,mint,kind:"provider-pool",name:"Token"})};
+ });
+ let cov={started:now-105000,marks:{}},calls=0;
+ const radar={get:k=>k==="coverage_v71"?cov:null,put:(k,v)=>{cov=v},sql:{exec:()=>rows},
+  protectedCandidates:()=>new Set(rows.map(x=>x.k)),bitgetBatchShared:async entries=>{
+   calls++;
+   return {ok:true,items:entries.map(({chain,mint})=>({network:chain,mint,liveMarket:{priceUsd:1,source:"Bitget",checkedAt:new Date(now-1000).toISOString()}}))};
+  }};
+ await priorityMarket(radar,now,now+430000);
+ assert.equal(cov.priorityUpdated,3);
+ assert.equal(cov.lastMarketIngestionAt,new Date(now-1000).toISOString());
+ await priorityMarket(radar,now+1000,now+430000);
+ assert.equal(calls,1);
+});

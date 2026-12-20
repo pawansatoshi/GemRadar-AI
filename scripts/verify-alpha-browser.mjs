@@ -94,6 +94,19 @@ const viewports=[
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await launcher.launch({headless:true,...(browserName==="chromium"&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try{
+  // Check the deployed compact contract separately from the full events flow.
+  const compact=await browser.newPage({viewport:{width:390,height:844}});
+  await compact.route(u=>u.hostname!=="127.0.0.1",route=>route.abort());
+  await compact.route("**/api/snapshot",route=>route.fulfill({json:{
+    version:"v10-snapshot",snapshotAt:at(now),counts:{evaluated:2,autonomousCount:1},
+    publicTop10:[{name:"Autonomous fixture",network:"solana",mint,rank:1,autonomousQualified:true,publicExpiresAt:now+90000,priceUsd:1,priceAt:at(now)},
+      {name:"Expired fixture",network:"solana",mint,rank:2,autonomousQualified:true,publicExpiresAt:now-1}]
+  }}));
+  await compact.goto("http://127.0.0.1:"+server.address().port+"/");
+  await compact.getByText("Autonomous fixture",{exact:false}).waitFor();
+  assert.equal(await compact.getByText("Expired fixture",{exact:false}).count(),0);
+  assert.ok(await compact.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  await compact.close();
   const primarySet=new Set([320,360,390,768,1440,2560,844]);
   for(const viewport of viewports){
     const p=await browser.newPage({viewport});
@@ -147,7 +160,8 @@ try{
       await p.getByRole("button",{name:"Elite Gems",exact:true}).click();
       await p.getByText("No token passes all mandatory security",{exact:false}).waitFor();
       await p.getByRole("button",{name:"Top 10",exact:true}).click();
-      await p.getByRole("button",{name:"BNB",exact:true}).click();
+      await p.getByRole("tab",{name:"BNB",exact:true}).click();
+      assert.equal(await p.getByRole("tab",{name:"BNB",exact:true}).getAttribute("aria-selected"),"true");
       await p.getByText("No fresh qualifying observation",{exact:false}).waitFor();
       await p.getByRole("heading",{name:"Recent research — not picks"}).waitFor();
       await p.getByText("Unverified BNB fixture",{exact:true}).waitFor();
@@ -155,7 +169,8 @@ try{
       await p.getByText("Browser test research token",{exact:false}).first().waitFor();
       await p.goForward();
       await p.getByText("Unverified BNB fixture",{exact:true}).waitFor();
-      await p.getByRole("button",{name:"All chains",exact:true}).click();
+      await p.getByRole("tab",{name:"All chains",exact:true}).click();
+      assert.equal(await p.getByRole("tab",{name:"All chains",exact:true}).getAttribute("aria-selected"),"true");
       await p.getByText("Advanced Research & History",{exact:true}).click();
       await p.getByText("Opportunity Disagreement Ledger",{exact:true}).click();
       await p.getByText("60m outcome window",{exact:true}).waitFor();

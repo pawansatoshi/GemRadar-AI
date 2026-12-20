@@ -1,4 +1,4 @@
-import {maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
+import {priorityDelay,priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
 import {curveBatch} from "./venue-coverage.mjs";
 import {preferences,allowed,material,digest} from "./notifications.mjs";
 import {plan,policy,evaluate,auditCapabilities,driftAudit,promotionGate,resourceBenchmark} from "./core.mjs";
@@ -256,14 +256,14 @@ export class Radar {
     }catch(e){return record({ok:false,state:"degraded",reason:errorCode(e),at:new Date(now).toISOString()});}
     finally{this.providerLocks.delete(host);}
   }
-  async bitgetBatchShared(entries=[],now=Date.now(),ttlMs=30000){
+  async bitgetBatchShared(entries=[],now=Date.now(),ttlMs=30000,timeout=9000){
     const clean=(Array.isArray(entries)?entries:[]).filter(x=>x?.mint).slice(0,100);
     if(!clean.length)return {ok:false,state:"empty",items:[],requestedCount:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{}};
     const cacheKey=clean.map(x=>{const c=x.chain??x.network??"solana";return c+":"+(c==="solana"?x.mint:String(x.mint).toLowerCase());}).sort().join("|");
     this.bitgetBatchCache??=new Map();
     const cached=this.bitgetBatchCache.get(cacheKey);
     if(cached&&now-cached.at<ttlMs)return {...cached.result,cacheHit:true};
-    const result=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior}));
+    const result=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior,timeout}));
     if(result?.ok){
       if(this.bitgetBatchCache.size>6)this.bitgetBatchCache.clear();
       this.bitgetBatchCache.set(cacheKey,{at:now,result});
@@ -1003,6 +1003,8 @@ export class Radar {
     if(this.env?.PREVIEW_MODE||this.alarmRunning)return;
     this.alarmRunning=true;
     const alarmStart=Date.now();
+    let heavyDue=null;
+    const priorityEnabled=!!(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET);
     const priorScheduled=this.schedulerState?.scheduledDueMs??null;
     const lagMs=priorScheduled!=null?Math.max(0,alarmStart-priorScheduled):null;
     this.schedulerState={...(this.schedulerState??{}),actualStartAt:new Date(alarmStart).toISOString(),schedulerLagMs:lagMs};
@@ -1046,6 +1048,15 @@ export class Radar {
           try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
         }
         if(!this.settings().paused&&this.infra.startCoverage()){
+          const previous=priorityEnabled?this.get("coverage_v71"):null;
+          if(previous?.heavyDue>alarmStart&&previous.heavyDue<=alarmStart+86400000){
+            heavyDue=previous.heavyDue;
+            try{
+              this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
+              await priorityMarket(this,alarmStart,heavyDue);
+            }finally{this.infra.coverageLeft=null;}
+            return;
+          }
           let venueOnly=false,summary=null;
           try{
             summary=await maintain(this,BUILD_RELEASE);
@@ -1093,7 +1104,21 @@ export class Radar {
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      const delayMs=this.infra.delay();
+      const end=Date.now(),fullDelay=this.infra.delay();
+      let delayMs=fullDelay;
+      if(priorityEnabled&&!this.settings().paused){
+        const remaining=heavyDue?Math.max(1000,heavyDue-end):fullDelay;
+        delayMs=priorityDelay(this.infra,end,remaining,alarmStart);
+        if(!heavyDue&&delayMs<remaining){
+          // Keep deadlines across eviction, without extending the maintenance clock on quick ticks.
+          const cov=this.get("coverage_v71");
+          if(cov&&this.infra.startCoverage()){
+            try{this.put("coverage_v71",{...cov,heavyDue:end+remaining});}
+            catch{delayMs=remaining;}
+            finally{this.infra.coverageLeft=null;}
+          }else delayMs=remaining;
+        }
+      }
       this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date().toISOString(),scheduledDueMs:Date.now()+delayMs};
       try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
       catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
@@ -2039,14 +2064,18 @@ export class Radar {
     }finally{this.inboxDraining=false;}
   }
   tgInboxStats(){
+    const now=Date.now();
+    if(this.inboxMetrics&&now-this.inboxMetrics.at<15000)return this.inboxMetrics.value;
     const counts={queued:0,processing:0,done:0,failed:0,shadow:0};
     try{
-      for(const r of this.ctx.storage.sql.exec("SELECT status,COUNT(*) AS n FROM tg_inbox GROUP BY status")){
+      for(const r of this.sql.exec("SELECT status,COUNT(*) AS n FROM tg_inbox GROUP BY status")){
         if(Object.hasOwn(counts,r.status))counts[r.status]=Number(r.n)||0;
       }
-      const samples=[...this.ctx.storage.sql.exec("SELECT received_at,acked_at FROM tg_inbox WHERE acked_at IS NOT NULL ORDER BY received_at DESC LIMIT 60")].map(r=>{const a=Date.parse(r.acked_at)-Date.parse(r.received_at);return Number.isFinite(a)&&a>=0?a:null;}).filter(x=>x!==null).sort((a,b)=>a-b);
+      const samples=[...this.sql.exec("SELECT received_at,acked_at FROM tg_inbox WHERE acked_at IS NOT NULL ORDER BY received_at DESC LIMIT 60")].map(r=>{const a=Date.parse(r.acked_at)-Date.parse(r.received_at);return Number.isFinite(a)&&a>=0?a:null;}).filter(x=>x!==null).sort((a,b)=>a-b);
       const pct=p=>samples.length?samples[Math.min(samples.length-1,Math.floor((samples.length-1)*p))]:null;
-      return {mode:String(this.env?.TG_ACK_FIRST??"off").toLowerCase(),counts,sampleCount:samples.length,p50AckMs:pct(0.5),p95AckMs:pct(0.95)};
+      const value={mode:String(this.env?.TG_ACK_FIRST??"off").toLowerCase(),counts,sampleCount:samples.length,p50AckMs:pct(0.5),p95AckMs:pct(0.95)};
+      this.inboxMetrics={at:now,value};
+      return value;
     }catch{return {mode:String(this.env?.TG_ACK_FIRST??"off").toLowerCase(),counts,sampleCount:0,p50AckMs:null,p95AckMs:null};}
   }
   async pollCommands(limited=false){
