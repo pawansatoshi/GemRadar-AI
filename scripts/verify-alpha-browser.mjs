@@ -2,9 +2,12 @@
 import {chromium, firefox, webkit} from "playwright";
 import {createServer} from "node:http";
 import assert from "node:assert/strict";
-import {page as html} from "../src/dashboard.mjs";
+import {page as rawHtml} from "../src/dashboard.mjs";
+import {nonBlockingShell, assertNonBlocking} from "../src/dashboard-shell.mjs";
 import {competitiveRank} from "../src/competitive-alpha.mjs";
 
+// Verify the page exactly as scripts/build-dashboard.mjs deploys it (third-party scripts/fonts must not gate `load`).
+const html=assertNonBlocking(nonBlockingShell(rawHtml));
 const now=Date.now(),at=x=>new Date(x).toISOString(),mint="A".repeat(44),pair="B".repeat(44);
 const row={
   network:"solana",mint,name:"Browser test research token with a long name",symbol:"FIX",kind:"profile-pool",
@@ -96,6 +99,9 @@ try{
     const p=await browser.newPage({viewport});
     const errors=[];
     p.on("pageerror",e=>errors.push(e.message));
+    // Blackhole every non-local request: it never completes, like an unreachable telegram.org / fonts.googleapis.com. The dashboard must still reach
+    // `load` within the default timeout (regression guard for the blocking third-party <head> resources); result no longer depends on CI egress.
+    await p.route(u=>u.protocol.startsWith("http")&&u.hostname!=="127.0.0.1",()=>{});
     await p.goto("http://127.0.0.1:"+server.address().port+"/");
     await p.getByRole("heading",{name:"GemRadar Intelligence V9"}).waitFor();
     await p.getByText("Browser test research token with a long name",{exact:false}).first().waitFor();

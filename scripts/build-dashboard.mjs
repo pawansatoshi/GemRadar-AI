@@ -1,9 +1,11 @@
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { page } from "../src/dashboard.mjs";
+import { nonBlockingShell, assertNonBlocking } from "../src/dashboard-shell.mjs";
 
 await mkdir("dist", { recursive: true });
-await writeFile("dist/index.html", page);
+// Third-party scripts/fonts must never gate the page load; assertNonBlocking fails the build if a new blocking resource is added to <head>.
+await writeFile("dist/index.html", assertNonBlocking(nonBlockingShell(page)));
 
 if (existsSync("brand-assets")) {
   await mkdir("dist/brand", { recursive: true });
@@ -14,4 +16,3 @@ if (existsSync("brand-assets")) {
     }
   }
 }
-
