@@ -1,58 +1,52 @@
 # Engineering checkpoint (Claude lead engineer) — update after every verified change
 
-Checkpoint 4 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`, draft PR #12. Commits: batch 1 `676ae5f`, checkpoint 3 `cce2abf`, batch 2 `5167064`. Owner authorized a controlled exception: push to this branch before full local tests. **Nothing merges to `main` or deploys without green CI + verifier run + owner approval** (deploy workflow runs only on push to `main`).
+Checkpoint 5 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`, draft PR #12. Commits: batch 1 `676ae5f`, batch 2 `5167064`, browser-timeout fix `3a7d83a`. Owner authorized pushing to this branch before full local tests. **Nothing merges to `main` or deploys without green CI + verifier run + owner approval** (deploy workflows run only on push to `main`; Vercel builds only `main`).
 Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in these two files govern; safety rules never relax.
 
 ## 0. Environment limits (verified)
-- GitHub read/write works from the Claude chat session, EXCEPT writing `.github/workflows/*` (403: the integration lacks the `workflows` permission). I therefore cannot add CI diagnostics.
-- The chat tools cannot read Actions logs or annotations: only check-run status/conclusion. **CI run on `cce2abf` (batch 1) concluded `failure`; the failing step/test is UNKNOWN to Claude.** The verifier must paste the first failing assertion (section 5) or the owner can paste the Actions log.
-- No repo checkout / network in the sandbox; Node 22 + `node:sqlite` exist, so standalone modules run against real SQLite.
-- Fetching `worker.mjs` via the tool truncates at 100,000 of 226,466 characters; later regions are inspected via code search fragments only.
+- GitHub read/write from the Claude chat session works, except `.github/workflows/*` (403). Actions logs are not readable by Claude; the owner supplied the verified failure for run 50600486904: all unit tests passed (batch 1 + 2), only `scripts/verify-alpha-browser.mjs:99` failed with `page.goto: Timeout 30000ms exceeded` on `http://127.0.0.1:<port>/` (waiting for `load`).
+- No repo checkout/network in the sandbox; Node 22, `node:sqlite` and Playwright Chromium (`/opt/pw-browsers`) are available, so modules and browser behavior were executed locally against real engines. `get_file_contents` truncates at 100,000 of 226,466 (worker.mjs) / 195,543 (dashboard.mjs) chars; the second half of those files was not readable.
 
-## 1. Design (why no `worker.mjs` edit)
-`worker.mjs` is 226 KB of long lines and the API can only replace whole files; retyping risks corrupting working Telegram/ranking code.
-- `src/worker-entry.mjs` (now `main` in `wrangler.jsonc`) re-exports `worker.mjs`, replaces only `Radar` with a subclass that installs `src/read-guard.mjs` and gates two methods with the read governor.
-- `read-guard.mjs` wraps one instance's `InfraBudget.exec/status`. Every rule matches ONE exact SQL string copied from `worker.mjs` HEAD; unmatched statements pass through, so a future edit of a string just disables that rule.
-- Rollback: env `READ_GUARD=off`; or `wrangler.jsonc` `main` back to `src/worker.mjs`; or revert. Indexes are additive (`DROP INDEX IF EXISTS <name>`).
+## 1. Browser navigation timeout — root cause and fix (commit 3a7d83a)
+**Root cause (reproduced, not assumed).** `src/dashboard.mjs` `<head>` loads two third-party resources that gate the window `load` event and first render:
+1. `<script src="https://telegram.org/js/telegram-web-app.js">` (parser-blocking; only needed inside a Telegram Mini App)
+2. `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?...">` (render-blocking; cosmetic)
+The verifier's local server only serves local content; `page.goto` waits for `load`, so when either host is slow/filtered/unreachable (CI egress, or users in regions that block telegram.org / Google Fonts) the page never finishes loading. Reproduction in real Chromium with those two hosts blackholed: raw head → `Timeout 8000ms exceeded`, pending requests exactly those two URLs; with the fix → loaded in 42 ms, no pending external requests. Production is affected too: Vercel serves `dist/index.html` built from the same `page` (`scripts/build-dashboard.mjs`), so users on blocked/slow networks saw a blank or stalled dashboard.
+**Fix (nothing disabled, no timeout change, no assertion weakened).**
+- `src/dashboard-shell.mjs` `nonBlockingShell(page)`: removes both blocking tags; injects a tiny loader that (a) loads the Telegram SDK synchronously ONLY for Mini App launches (`tgWebApp*` launch params in the hash/search, or `window.TelegramWebviewProxy`) — same behavior as before for those users; (b) requests Google Fonts after the window `load` event (`display=swap` already in the URL, CSS has system-font fallbacks). `assertNonBlocking()` fails closed if a load-blocking external script/stylesheet/`@import` is ever added to `<head>`.
+- `scripts/build-dashboard.mjs` now writes `assertNonBlocking(nonBlockingShell(page))`, so the deployed page equals the verified page.
+- `scripts/verify-alpha-browser.mjs`: verifies the shell output, and now **blackholes every non-local request** (route handler that never answers) so `goto` succeeds only if no third party gates `load`; result no longer depends on CI egress. All existing assertions are unchanged. (Only changed lines: imports, `const html=...`, the `p.route(...)` line.)
+- `test/dashboard-shell.test.mjs` (6 tests): no blocking resources after the shell, idempotence, rest of document untouched, loader executed in a `vm` sandbox (no SDK outside Telegram, fonts only after `load`, SDK still written for hash launch params / webview proxy).
+- `dashboard.mjs` itself is NOT edited (API cannot patch a 195 KB file); the existing `provider-adapters.test.mjs` assertion on the raw page (`telegram-web-app.js` present) still holds.
+**Executed locally:** shell tests 6/6 against a stub with the real head lines; build script run; Chromium reproduction above. **Not executed locally:** the full `verify-alpha-browser.mjs` (needs real `competitive-alpha.mjs`/dashboard body) and the shell tests against the real 195 KB `page` — CI decides.
+**Known trade-offs:** Chrome may skip a `document.write` SDK on 2G inside a Mini App (then the page runs as standalone, as it does today when the SDK is unavailable); fonts swap in after load (minor layout shift). The Worker/`server.mjs` preview route still serves the raw page (production dashboard is the Vercel build; not changed).
 
-## 2. Implemented (code on branch)
-| ID | Change | Executed tests |
+## 2. Read-amplification work (R1–R4), unchanged by this fix
+Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor levels 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. CI result for batch 2: **all unit tests (existing + new) and syntax checks passed** (owner-verified); rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Details of rules/staleness are in git history of this file (checkpoints 3–4) and the source comments.
+Still open inside R2: status-builder rebuild frequency (code in the unreadable half of `worker.mjs`), `tgInboxStats()` (raw storage, bypasses the wrapper), creator-history OR query. These need a real `worker.mjs` edit with a checkout.
+
+## 3. Remaining mission tasks — honest status
+| ID | Status | Why / next |
 |---|---|---|
-| R1 | Stage-1 indexes (`cc_active_due`, `cc_archived_seen`, `alpha_baselines_step_at`; stage 2 `alpha_outcomes_at`; stage 3 events indexes, size-gated; env `READ_INDEX_STAGE`, default 1). Archived count cached 1 h. Stall probes ≤ every 5 min. Known-alpha-keys read replaced by in-memory set. 9 active-candidate SELECTs forced onto the partial index via `INDEXED BY` only when it exists. Retention deletes: hourly fallback only when their index is missing | local: read-plans (4), read-guard (9) |
-| R2 | TTL cache (scaled ×1/×3/×6/×12 by governor level) for 4 telemetry aggregates that full-scan growing tables: `COUNT(*) FROM events` (5 min), `snapshots GROUP BY mint HAVING` (10 min), `alert_outbox GROUP BY status` (1 min), `alpha_outcomes GROUP BY minutes` incl. `json_extract` (5 min). `top10()` identity map restricted to active candidates (same lookups, fewer rows) | local: read-guard-ttl (4) |
-| R3 | `read-governor.mjs` levels 60/75/85 % of projected core share (2.5 M), hysteresis, day reset; exposed as `infrastructure.readGovernor`. Enforcement: level ≥1 pauses `runOutcomeSampling` (`{ok:false,skipped:"read-governor"}`), level ≥2 also `runAutomatedAuditBatch` (`{audited:0,skipped:"read-governor"}`); market refresh, outbox, webhook, Telegram never gated | local: read-governor (4); enforcement test is in `worker-entry.test.mjs` (UNEXECUTED) |
-| R4 | DML `rowsRead` added to `daySqlReads` (guard wrapper) | local (1) |
-Local total: 21 tests pass (`node --test` on the 5 standalone files, against a simplified copy of `infra-budget.mjs`).
+| S1 scheduler clocks, S2 MARKET_SPLIT shadow parity | NOT started | require edits inside `worker.mjs`/`collector.mjs` scheduler code that the API cannot patch safely (whole-file rewrite of a 226 KB file) and cannot be tested without the real repo checkout; do in Claude Code/Codex/local (Guide §6–7) |
+| T1 Top 10 trace per chain (Option B) | NOT started | needs live `/api/events` data and the unreadable parts of `worker.mjs` |
+| U1 mobile UI/UX | first-load performance defect fixed (section 1); further UI work needs edits in `dashboard.mjs` (195 KB) | do with a checkout; no layout changes were made |
+| A1 Android readiness | NOT started | feasible additive plan (needs a checkout to test): audit `brand-assets/manifest.webmanifest` (name, start_url, 192/512 icons, `display`), add a network-first/no-`/api` service worker registered post-load via the shell, then a TWA wrapper later (₹0). Not implemented because an untested service worker can serve stale rankings |
+| V1 production verification | blocked | needs deploy approval and live data |
 
-## 3. NOT done / unverified
-- **CI failed on batch 1; cause unknown** (see section 0). Latest run on `5167064` was still pending at checkpoint time.
-- Unexecuted: `test/worker-entry.test.mjs` (real `worker.mjs`), all guard tests against the REAL `infra-budget.mjs`, full suite, `wrangler deploy --dry-run`, production behavior.
-- Status-builder rebuild frequency (`readSnapshot=null` after every maintenance pass, `maintenance.mjs` end) NOT changed: its TTL logic sits in the truncated part of `worker.mjs`; needs a real edit in an environment with a checkout. `tgInboxStats()` uses raw `ctx.storage.sql` (bypasses the budget wrapper, not countable/cacheable by the guard). Creator-history OR query (`json_extract`) and `events` mint lookups unchanged (stage-3 indexes exist but no rewrite is wired).
-- Staleness introduced: events count ≤5 min, tracked-snapshots ≤10 min, outbox counts ≤1 min, outcome summary ≤5 min (×3/6/12 under read pressure), archived count ≤1 h.
-- Not started: S1 scheduler clocks, S2 MARKET_SPLIT shadow parity, T1 Top 10 trace (needs live data), U1 mobile UI/UX, A1 Android/PWA, V1 production verification. These need `worker.mjs`/dashboard edits that cannot be done safely through whole-file API writes and cannot be tested without a checkout; do them in Claude Code/Codex/local with this branch.
-
-## 4. Task board
-| ID | Status | Next action |
-|---|---|---|
-| R1/R2/R3/R4 | code pushed, partly tested, **CI red on batch 1** | verifier: section 5; fix first failure |
-| R2b | status-builder TTL + `tgInboxStats` + creator OR query | needs checkout (real `worker.mjs` edit) |
-| S1, S2, T1 | pending | Guide §6–8, checkout required |
-| U1, A1 | not started | Guide §9–10, checkout required |
-| V1 | blocked | needs deploy approval + live `/api/events` JSON and Cloudflare rows_read/written (3 days) |
-
-## 5. Verification-only handoff (Gemini / Google AI Studio / Claude Code / local)
+## 4. Verification-only handoff (Gemini / Google AI Studio / Claude Code / local)
 Do not redesign or rewrite; verify, then report exact output. On the branch:
 ```
 git fetch && git checkout claude/p0-read-amplification-and-pipeline && git pull
-for f in src/*.mjs test/*.mjs; do node --check "$f"; done
-node --test test/read-governor.test.mjs test/read-guard.test.mjs test/read-guard-ttl.test.mjs test/read-plans.test.mjs test/worker-entry.test.mjs
-node --test test/*.test.mjs 2>&1 | grep -E "^(not ok|# (pass|fail))" 
-npm run lint && npm run build
-npx wrangler@4 deploy --dry-run --outdir /tmp/gemradar-bundle   # entry bundles; exports Radar, MarketCollector, default
+npm run lint && npm test && npm run build
+node scripts/verify-alpha-browser.mjs              # needs: npm i playwright && npx playwright install chromium (BROWSER=firefox|webkit also)
+grep -c "telegram-web-app" dist/index.html          # expect 1 (inside the conditional loader only)
+grep -c "<link[^>]*fonts.googleapis" dist/index.html # expect 0
+npx wrangler@4 deploy --dry-run --outdir /tmp/gemradar-bundle
 ```
-Report: pass/fail counts and the first failing assertion verbatim with its stack. Fix only the failing test or the one-line cause; if a guard rule is wrong, disable that rule instead of widening the change.
+Also open `dist/index.html` in a browser with the network blocked: it must reach `load` immediately. Report pass/fail counts and the first failing assertion verbatim.
 
-## 6. Open blockers for owner
-1. The failing step/assertion of the PR #12 `regression` job (paste log excerpt) or a verifier run of section 5.
-2. A checkout-capable agent for the `worker.mjs`, dashboard, scheduler and Android work.
+## 5. Open blockers for owner
+1. CI result of commit `3a7d83a` on PR #12 (browser verification). If it fails, paste the new log line.
+2. A checkout-capable agent for S1, S2, T1, U1, A1 and the remaining R2 edits in `worker.mjs`/`dashboard.mjs`.
 3. `/api/events` JSON + Cloudflare 3-day rows_read/written for calibration; approval before any merge/deploy.
