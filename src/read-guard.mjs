@@ -1,4 +1,4 @@
-// Read guard (R1 wiring, R3 exposure, R4 accounting) without editing the 226 KB src/worker.mjs.
+// Read guard (R1 wiring, R2 aggregates, R3 exposure, R4 accounting) without editing the 226 KB src/worker.mjs.
 // installReadGuard() wraps InfraBudget.exec/status of one Radar instance. Each rule matches ONE exact SQL string issued by worker.mjs
 // (copied from HEAD); any other statement passes through untouched, so a worker.mjs change that alters a string simply disables that rule.
 import { ensureReadIndexes, Q, withActiveIndex } from "./read-optimizations.mjs";
@@ -20,7 +20,23 @@ export const ACTIVE_SELECTS = Object.freeze(new Set([
   "SELECT k FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",
   "SELECT k,due,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC,k LIMIT 260",
   "SELECT k,chain,state,lastSeen FROM competitive_candidates WHERE state!='ARCHIVED'",
+  "SELECT k,chain,state,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260",
+  "SELECT * FROM competitive_candidates WHERE chain=? AND state!='ARCHIVED' AND due<=? ORDER BY due,k LIMIT 240",
+  "SELECT * FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=? ORDER BY due,k LIMIT 260",
+  "SELECT k,payload FROM competitive_candidates WHERE state!='ARCHIVED' LIMIT 260",
 ]));
+// Telemetry aggregates that full-scan growing tables on every status build. Cached by exact SQL text (no parameters); the TTL is multiplied by the
+// read-governor level (x1/x3/x6/x12), so the cache gets stickier exactly when quota is under pressure. Values are display/diagnostic only.
+export const TTL_CACHED = Object.freeze({
+  "SELECT COUNT(*) AS n FROM events": 300000,
+  "SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20": 600000,
+  "SELECT status,COUNT(*) AS n FROM alert_outbox GROUP BY status": 60000,
+  "SELECT minutes,COUNT(*) AS total,SUM(CASE WHEN json_extract(payload,'$.status')='observed' THEN 1 ELSE 0 END) AS observed FROM alpha_outcomes GROUP BY minutes": 300000,
+});
+const TTL_SCALE = [1, 3, 6, 12];
+// top10() loads EVERY identity row but only looks up keys of active candidates (same key format), so restricting to them returns the same lookups.
+export const TOKEN_IDS = "SELECT k,status,name,symbol,decimals,is_pool FROM token_identities";
+const TOKEN_IDS_ACTIVE = TOKEN_IDS + " WHERE k IN (SELECT k FROM competitive_candidates WHERE state!='ARCHIVED')";
 const isSelect = (q) => /^\s*SELECT\b/i.test(q);
 export function installReadGuard(infra, rawSql, opts = {}) {
   const clock = opts.clock ?? Date.now;
@@ -36,7 +52,7 @@ export function installReadGuard(infra, rawSql, opts = {}) {
   const activeIdx = have.has("cc_active_due");
   const governor = new ReadGovernor({ cap: opts.readCap, clock, getUsed: () => { infra.roll(); return infra.dayRowsRead; } });
   const base = infra.exec.bind(infra), baseStatus = infra.status.bind(infra);
-  const last = new Map();
+  const last = new Map(), cache = new Map();
   const due = (key, ms) => clock() - (last.get(key) ?? -Infinity) >= ms;
   const mark = (key) => last.set(key, clock());
   let archived = null, known = null, knownAt = 0;
@@ -79,6 +95,13 @@ export function installReadGuard(infra, rawSql, opts = {}) {
       }
       default: {
         if (isSelect(q)) {
+          const ttl = TTL_CACHED[q];
+          if (ttl && args.length === 0) {
+            const t = clock(), c = cache.get(q);
+            if (c && t - c.at < ttl * TTL_SCALE[governor.evaluate().level]) { hit("ttlCache"); return c.rows.map((r) => ({ ...r })); }
+            const rows = base(q); cache.set(q, { at: t, rows: rows.map((r) => ({ ...r })) }); return rows;
+          }
+          if (q === TOKEN_IDS) { hit("tokenIdsActive"); return base(activeIdx ? withActiveIndex(TOKEN_IDS_ACTIVE) : TOKEN_IDS_ACTIVE, ...args); }
           if (activeIdx && ACTIVE_SELECTS.has(q)) { hit("activeIndexed"); return base(withActiveIndex(q), ...args); }
           return base(query, ...args);
         }

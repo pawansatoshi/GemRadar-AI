@@ -30,3 +30,13 @@ test("READ_GUARD=off leaves the stock behaviour", () => {
   assert.equal(r.readGuard.installed, false);
   assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='cc_active_due'").get(), undefined);
 });
+test("R3 enforcement: governor-denied outcome sampling and audit batches skip with the base return shapes; allowed calls reach the base class", async () => {
+  const { ctx: c } = ctx(); const r = new entry.Radar(c, {});
+  const real = r.readGuard.allowRead;
+  r.readGuard.allowRead = () => false;
+  assert.deepEqual(await r.runOutcomeSampling(), { ok: false, skipped: "read-governor" });
+  assert.deepEqual(await r.runAutomatedAuditBatch(), { audited: 0, skipped: "read-governor" });
+  r.readGuard.allowRead = real;
+  const out = await r.runOutcomeSampling(); // base behaviour with a fresh fixture: not paused, budget fields absent -> must not be the governor skip
+  assert.notEqual(out?.skipped, "read-governor");
+});

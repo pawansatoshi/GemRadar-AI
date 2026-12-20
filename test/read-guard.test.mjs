@@ -106,9 +106,9 @@ test("active-candidate SELECTs are rewritten to the partial index and return exa
   for (let i = 0; i < 600; i++) f.sql.exec(ins, chains[i % 3] + ":t" + i, chains[i % 3], i < 120 ? "RESEARCH_PENDING" : "ARCHIVED", iso(T0), iso(T0 - i * 60000), iso(T0 + (i % 40 - 20) * 60000), null, 0, "{}");
   f.db.exec("COMMIT");
   for (const q of ACTIVE_SELECTS) {
-    const a = /\?/.test(q) ? [iso(T0)] : [];
+    const n = (q.match(/\?/g) ?? []).length, a = n === 2 ? ["solana", iso(T0)] : n === 1 ? [iso(T0)] : [];
     const guarded = f.infra.exec(q, ...a), direct = f.db.prepare(q).all(...a);
-    assert.deepEqual(guarded.map((r) => JSON.stringify(r)), direct.map((r) => JSON.stringify(r)), q);
+    const norm = (xs) => xs.map((r) => JSON.stringify(r)); assert.deepEqual(/ORDER BY/.test(q) ? norm(guarded) : norm(guarded).sort(), /ORDER BY/.test(q) ? norm(direct) : norm(direct).sort(), q);
   }
   assert.equal(f.guard.hits.activeIndexed, ACTIVE_SELECTS.size);
 });
