@@ -275,3 +275,31 @@ test("one priority call refreshes three chains, preserves expiry and skips immed
  await priorityMarket(radar,now+1000,now+430000);
  assert.equal(calls,1);
 });
+
+import {pendingRanges,commitFinalizedScan} from "../src/evm-events.mjs";
+test("bounded finalized recovery leaves failed ranges intact and retains new gaps before advancing",async()=>{
+ const gap={from:101,to:158};
+ let failed=true;
+ const fetcher=async(_,init)=>{
+  const {method,params}=JSON.parse(init.body);
+  if(method==="eth_chainId")return Response.json({id:1,result:"0x38"});
+  if(method==="eth_getBlockByNumber")return Response.json({id:1,result:{number:"0x1000",hash:"0x"+"a".repeat(64)}});
+  if(params[0].fromBlock==="0x65"&&failed)return new Response("",{status:429});
+  return Response.json({id:1,result:[]});
+ };
+ const scan=()=>scanFinalizedPairs("bsc",200,{gap,fetcher});
+ const first=await scan();
+ assert.equal(first.recoveredRange,null);
+ assert.ok(first.retryAt>0);
+ failed=false;
+ const next=await scan();
+ assert.deepEqual(next.recoveredRange,{from:101,to:110});
+ const state=new Map([["evm_gaps_bsc",[gap]]]);
+ commitFinalizedScan({get:k=>state.get(k),put:(k,v)=>state.set(k,v)},"bsc",next);
+ assert.deepEqual(state.get("evm_gaps_bsc"),[{from:111,to:158},next.gapRange]);
+ assert.equal(state.get("evm_event_cursor_bsc"),4096);
+ const many=Array.from({length:80},(_,i)=>({from:i*4,to:i*4+1}));
+ const compact=pendingRanges(many);
+ assert.equal(compact.length,64);
+ assert.ok(many.every(x=>compact.some(y=>y.from<=x.from&&y.to>=x.to)));
+});

@@ -49,7 +49,7 @@ export function decodePairLogs(chain,logs,range,now=Date.now()){
  }
  return [...rows.values()].slice(0,30);
 }
-export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null,venueOnly=false,env=null}={}){
+export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(...args),now=Date.now(),provider=null,observe=null,venueOnly=false,gap=null,env=null}={}){
  const cfg=EVM_EVENT_CONFIG[chain],alchemyId=alchemyRedactedId(chain);
  const isAlchemy=provider&&provider===alchemyId;
  const url=isAlchemy?(env?.PREVIEW_MODE?null:alchemyEndpoint(chain,env?.ALCHEMY_API_KEY)):(provider??cfg?.url);
@@ -82,6 +82,49 @@ export async function scanFinalizedPairs(chain,cursor,{fetcher=(...args)=>fetch(
   }
   const rows=decodePairLogs(chain,logs,range,Date.now());
   const gapRange=range.skipped>0&&Number.isSafeInteger(cursor)?{from:cursor+1,to:range.from-1}:null;
-  return {ok:true,mark,cursor:range.to,rows,scannedBlocks:range.to-range.from+1,skipped:range.skipped,gapRange,coverageMode:gapRange?"sampled-head":"contiguous",matchedLogs:logs.length,chunks:chunks.length,partial:logs.length>30};
+  let recoveredRange=null,recoveredRows=[],recoveryRetryAt=0;
+  if(gap&&gap.from>=0&&gap.from<=gap.to&&gap.to<range.from&&calls<16&&Date.now()<end-6000){
+   const part={from:gap.from,to:Math.min(gap.to,gap.from+9)};
+   try{
+    const history=await read("eth_getLogs",[{address:cfg.factory,fromBlock:hex(part.from),toBlock:hex(part.to),topics:[PAIR_TOPIC]}]);
+    if(Array.isArray(history)&&history.length<=30){
+     recoveredRows=decodePairLogs(chain,history,part,Date.now()).map(e=>({...e,historicalRecovery:true}));
+     recoveredRange=part;
+    }
+   }catch(e){recoveryRetryAt=e.retryAt??now+180000;}
+  }
+  return {ok:true,mark,cursor:range.to,rows,recoveredRange,recoveredRows,retryAt:recoveryRetryAt,scannedBlocks:range.to-range.from+1,skipped:range.skipped,gapRange,coverageMode:gapRange?"sampled-head":"contiguous",matchedLogs:logs.length,chunks:chunks.length,partial:logs.length>30};
  }catch(e){return {ok:false,mark,httpStatus:e.httpStatus??null,reason:/^HTTP \d{3}$/.test(e.message)?e.message:"Finalized event source unavailable",retryAt:e.retryAt??now+180000};}
+}
+
+// Maintain disjoint inclusive ranges. At the storage bound, rescan the narrowest
+// intervening span instead of dropping any unresolved blocks.
+export function pendingRanges(old=[],added=null,done=null){
+ const ranges=[];
+ for(const gap of [...old,added].filter(Boolean).sort((a,b)=>a.from-b.from)){
+  if(!Number.isSafeInteger(gap.from)||!Number.isSafeInteger(gap.to)||gap.from<0||gap.to<gap.from)throw Error("Invalid finalized gap");
+  const prev=ranges.at(-1);
+  if(prev&&gap.from<=prev.to+1)prev.to=Math.max(prev.to,gap.to);
+  else ranges.push({...gap});
+ }
+ if(done&&ranges[0]?.from===done.from&&done.to<=ranges[0].to){
+  if(done.to===ranges[0].to)ranges.shift();
+  else ranges[0].from=done.to+1;
+ }
+ while(ranges.length>64){
+  let i=1;
+  for(let j=2;j<ranges.length;j++)if(ranges[j].from-ranges[j-1].to<ranges[i].from-ranges[i-1].to)i=j;
+  ranges[i-1].to=ranges[i].to;ranges.splice(i,1);
+ }
+ return ranges;
+}
+
+export function commitFinalizedScan(radar,chain,result){
+ const k="evm_gaps_"+chain,prior=radar.get(k)??[];
+ // Retain any historical discoveries before acknowledging recovery.
+ for(const ev of result.recoveredRows??[])radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,ev.mint,ev.observedAt,JSON.stringify(ev));
+ const next=pendingRanges(prior,result.gapRange,result.recoveredRange);
+ if(prior.length||next.length)radar.put(k,next);
+ radar.put("evm_event_cursor_"+chain,result.cursor);
+ return next.reduce((sum,r)=>sum+r.to-r.from+1,0);
 }

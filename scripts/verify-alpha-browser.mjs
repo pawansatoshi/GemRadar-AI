@@ -184,6 +184,8 @@ try{
       await p.getByRole("heading",{name:"Research Lab",exact:true}).waitFor();
       await p.getByRole("button",{name:"System Health",exact:true}).first().click();
       await p.getByRole("heading",{name:"System Health",exact:true}).waitFor();
+      await p.locator("details.adv-diag > summary").click();
+      assert.equal(await p.locator("details.adv-diag").evaluate(el=>el.open),true);
       await p.getByRole("heading",{name:"Provider implementation matrix"}).waitFor();
       await p.getByText("Bitget Web3 OpenAPI",{exact:true}).waitFor();
       await p.getByText("Infrastructure quota controller",{exact:true}).click();

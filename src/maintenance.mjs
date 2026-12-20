@@ -2,7 +2,7 @@
 // It never promotes a token, refreshes an audit or changes a risk threshold.
 import {hotBatchForMarket,hotBatchForAudit} from "./adaptive-tiers.mjs";
 import {reserveMark} from "./venue-coverage.mjs";
-import {scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
+import {commitFinalizedScan,scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
 import {mergeCandidate,refreshFromPairs,validCandidate} from "./competitive-alpha.mjs";
 import {bitgetBatchBaseInfo,bitgetMultiChainBatch} from "./provider-adapters.mjs";
 import {marketSample} from "./early-alpha.mjs";
@@ -87,8 +87,8 @@ async function evm(radar,chain,now,records,venueOnly){
  const candidate=records.find(e=>e.market?.pairAddress&&(
   e.poolEvent?.pairAddress===e.market.pairAddress||e.market.provisional===true));
  if(venueOnly&&!candidate)return {state:"pending",reason:"Awaiting factory pool"};
- const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,env:radar.env,observe:read=>reserveMark(chain,read,candidate)});
- const {rows=[],mark,...info}=result;
+ const result=await scanFinalizedPairs(chain,cursor,{provider,venueOnly,gap:venueOnly?null:radar.get("evm_gaps_"+chain)?.[0],env:radar.env,observe:read=>reserveMark(chain,read,candidate)});
+ const {rows=[],mark,recoveredRows,...info}=result;
  sources[provider]={lastAttempt:now,retryAt:info.retryAt??0,state:result.ok?"ok":"degraded",reason:result.reason??null};
  if(provider.startsWith("alchemy://")&&typeof radar.put==="function"){
   radar.put("provider_health_alchemy-"+chain,{ok:Boolean(result.ok),state:result.ok?"ok":info.retryAt?"cooldown":"degraded",reason:result.reason??null,http:info.httpStatus??null,retryAt:info.retryAt??null,at:iso(now)});
@@ -99,7 +99,7 @@ async function evm(radar,chain,now,records,venueOnly){
  const ingested=rows.slice(-8);
  for(const ev of ingested)radar.sql.exec("INSERT OR IGNORE INTO evm_pools VALUES(?,?,?,?)",chain,ev.mint,ev.observedAt,JSON.stringify(ev));
  const event=rows.at(-1);
- if(result.ok)radar.put("evm_event_cursor_"+chain,result.cursor);
+ if(result.ok)info.pendingBlocks=commitFinalizedScan(radar,chain,result);
  const status={...info,provider,sources,received:rows.length,sampled:ingested.length,partial:info.partial||rows.length>ingested.length,state:result.ok?"ok":"degraded",at:iso(Date.now())};
  radar.put("evm_event_status_"+chain,status);
  return {state:status.state,reason:status.reason,at:status.at,received:rows.length,retryAt:info.retryAt,mark,event,rows:rows.slice(-6),candidate};

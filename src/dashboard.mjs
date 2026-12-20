@@ -772,7 +772,10 @@ function setTab(v){
   else if(v==="Research Lab"||v==="System Health"){tab="AI Top 10";rankView=v==="Research Lab"?"lab":"health";}
   else if(v==="AI Top 10"){tab=v;rankView="live";}
   else tab=v;
-  if(tab==="AI Top 10")changeView(rankView,rankChain);else render();
+  if(tab==="AI Top 10")changeView(rankView,rankChain);else{
+    render();
+    if(data?.snapshotOnly&&["New","Signals","Discover"].includes(tab))load();
+  }
   window.scrollTo({top:0,behavior:"auto"});
 }
 function button(label,fn,selected){const b=node("button",label);b.type="button";b.onclick=fn;if(selected!==undefined)b.setAttribute("aria-pressed",String(selected));return b;}
@@ -1030,7 +1033,7 @@ function resolveCandidateByKey(k){
   if(!k||!data)return null;
   const r=data.top10;
   if(r){
-    const pools=[...(r.allCandidates||[]),...(r.live||[]),...(r.overall||[]),...(r.pending||[]),...(r.refresh||[]),...Object.values(r.views||{}).flatMap(v=>[...(v.live||[]),...(v.gems||[]),...(v.momentum||[])])];
+    const pools=[...(r.allCandidates||[]),...(r.publicTop10||[]),...Object.values(r.publicTop10ByChain||{}).flat(),...(r.live||[]),...(r.overall||[]),...(r.pending||[]),...(r.refresh||[]),...Object.values(r.views||{}).flatMap(v=>[...(v.live||[]),...(v.gems||[]),...(v.momentum||[])])];
     const hit=pools.find(x=>(x.key||watchId(x))===k||x.mint===k);
     if(hit)return hit;
   }
@@ -1055,7 +1058,7 @@ function renderDossier(){
   pane.hidden=false;
   backdrop.hidden=false;
   pane.replaceChildren();
-  const isRank=Boolean(item.alpha||(item.score!=null&&item.breakdown));
+  const isRank=Boolean(item.autonomousQualified||item.alpha||(item.score!=null&&item.breakdown));
   const chain=chainLabel(item.network);
   const name=item.name||item.symbol||shortAddr(item.mint);
   const hd=node("div",undefined,"dossier-head");
@@ -1631,6 +1634,11 @@ function top10Screen(list){
         node("p",price(e.priceUsd)+" · "+t("Liquidity","लिक्विडिटी")+" "+price(e.liquidityUsd)),
         node("small",t("Automated checks","स्वचालित जाँच")+" · "+date(e.priceAt)),
         node("div",e.mint,"muted"));
+      const actions=node("div",undefined,"actions");
+      const copyButton=button(t("Copy","कॉपी"),()=>copy(e.mint,copyButton));
+      actions.append(button(t("Inspect dossier","डोज़ियर देखें"),()=>openDossier(e.key||watchId(e))),
+        button(isWatched(e)?"★ Watch":"☆ Watch",()=>toggle(e.key||watchId(e)),isWatched(e)),copyButton);
+      card.append(actions);
       list.append(card);
     }
     addAdvanced();return;

@@ -1,3 +1,6 @@
+## Checkpoint 10 · bounded recovery and collector isolation
+BNB and Ethereum persist gaps before cursor advance. One extra ten-block request per progressing scan can recover a prior range. Failed scans leave it queued. Audit selection now merges market marks. Shadow uses the existing batch, signs a redacted transport probe and records delivery metadata only in the collector. No independent 24h parity data. Live delta ingestion requires explicit on mode. Browser run 50662839427 reached System Health. The test must open the Advanced Diagnostics disclosure before checking the matrix. All prior assertions retained.
+
 ## Checkpoint 9 · priority cadence and browser flow
 Run 50662461473 passed 320px, then the BNB filter locator targeted a button instead of the existing tab. Verify actual tab selection and add a compact snapshot browser case. In paced and recovery modes a protected Bitget-only alarm can run between heavy passes. Projected 40 units per extra tick, six guarded write attempts maximum, 105–120 seconds only when affordable. Telegram inbox metrics use metered SQL with 15s cache. No production evidence yet.
 

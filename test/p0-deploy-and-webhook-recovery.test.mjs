@@ -165,7 +165,7 @@ test("P0 Telegram recovery-only: TG_ACK_FIRST=on queues and drains /start withou
 test("P0 collector-delta defers safely when budget reserve is protected instead of throwing 500", async () => {
   const { sql } = makeRealSql();
   const secret = "internal-hmac-secret-32-chars-minimum!!";
-  const radar = new Radar({ storage: { sql, getAlarm: async () => null, setAlarm: async () => {} } }, { INTERNAL_DELTA_SECRET: secret });
+  const radar = new Radar({ storage: { sql, getAlarm: async () => null, setAlarm: async () => {} } }, { MARKET_SPLIT: "on", INTERNAL_DELTA_SECRET: secret });
   seedRecoveryOnlyBudget(sql, 37800); // coverageCeiling is 38000, so 37800 + 512 > 38000
 
   const now = Date.now();
