@@ -1369,6 +1369,7 @@ function changeView(view,chain){
   rankView=view;rankChain=chain;
   const u=new URL(location.href);u.searchParams.set("section",view);u.searchParams.set("network",chain);u.searchParams.set("view","top10");
   history.pushState(null,"",u);render();
+  if(data?.snapshotOnly&&view!=="live")load();
 }
 function restoreView(){
   const q=new URLSearchParams(location.search),v=q.get("section"),c=q.get("network");
@@ -1394,7 +1395,7 @@ function top10Screen(list){
   const c=rankChain==="all"?null:(r&&r.countsByChain&&r.countsByChain[rankChain]),tracked=c?Object.values(c).reduce((s,n)=>s+n,0):((r&&r.registry&&r.registry.active)!=null?r.registry.active:(r&&r.evaluated)),watchCount=c?c.WATCHLIST_ELIGIBLE:Object.values((r&&r.countsByChain)||{}).reduce((n,x)=>n+x.WATCHLIST_ELIGIBLE,0),elite=c?c.ELITE_ELIGIBLE:(r&&r.qualified);
   const cohort=r&&r.summary&&r.summary[rankChain];
   const kpis=node("div",undefined,"stats");
-  for(const [label,value] of [[t("Eligible","योग्य"),(apiStale||!(r&&r.views))?"—":(elite!=null?elite:"—")],[t("Under review","समीक्षाधीन"),watchCount!=null?watchCount:"—"],[t("Tracked","ट्रैक किए गए"),tracked!=null?tracked:"—"],[t("Fresh evidence","ताज़ा डेटा"),cohort?(cohort.freshMarket+" / "+cohort.tracked):"—"]]){kpis.append(stat(label,String(value)));}
+  for(const [label,value] of [[t("Eligible","योग्य"),apiStale?"—":rankView==="live"&&r?.publicTop10?(rankChain==="all"?r.autonomousCount:r.publicTop10ByChain?.[rankChain]?.length)??"—":(elite!=null?elite:"—")],[t("Under review","समीक्षाधीन"),watchCount!=null?watchCount:"—"],[t("Tracked","ट्रैक किए गए"),tracked!=null?tracked:"—"],[t("Fresh evidence","ताज़ा डेटा"),cohort?(cohort.freshMarket+" / "+cohort.tracked):"—"]]){kpis.append(stat(label,String(value)));}
   head.append(kpis);
 
   const modes=node("div",undefined,"rank-filters");
@@ -1420,7 +1421,7 @@ function top10Screen(list){
     head.append(f);
   }
   if(data&&data.nextAlarm&&data.infrastructure&&data.infrastructure.mode!=="normal")head.append(node("small","Next scheduled check · "+date(data.nextAlarm),"rank-meta"));
-  if(r&&r.intelligence&&r.intelligence.reviewCount===0)head.append(node("p","No independent project reviews on file. Every live rank requires one.","missing"));
+  if(r&&r.intelligence&&r.intelligence.reviewCount===0)head.append(node("p","Independent review is required for Elite Gems. Public Top 10 uses automated checks.","missing"));
   if(r&&r.intelligence&&r.intelligence.automatedReviewCount>0)head.append(node("small","Automated multi-provider audits evaluated: "+r.intelligence.automatedReviewCount+" candidates (Zero-LLM deterministic verification; manual X-badge reviews remain separate).","rank-meta"));
   head.append(node("small","No verified KOL evidence","rank-meta"));
   const budget=data&&data.infrastructure;if(budget&&budget.mode!=="normal")head.append(node("small","Infrastructure: "+budget.mode+" · research cadence reduced to preserve free usage.","missing"));
@@ -1614,6 +1615,25 @@ function top10Screen(list){
       for(const x of h){const a=node("article",undefined,"rank-history-row");a.append(node("h3",date(x.at)),node("p","Entered: "+((x.entered||[]).map(e=>e.name).join(", ")||"None")),node("p","Removed: "+((x.removed||[]).map(e=>e.name).join(", ")||"None")),node("p","Rank changes: "+((x.moved||[]).map(e=>e.name+" "+e.from+" → "+e.to).join(", ")||"None")));list.append(a);}
     }
     return;
+  }
+  if(rankView==="live"&&Array.isArray(r.publicTop10)){
+    const ranked=rankChain==="all"?r.publicTop10:r.publicTop10ByChain?.[rankChain]||[];
+    const q=$("search").value.trim().toLowerCase();
+    const visible=ranked.filter(e=>e.autonomousQualified===true&&e.publicExpiresAt>Date.now()&&
+      [e.name,e.mint,e.symbol].some(x=>String(x||"").toLowerCase().includes(q)));
+    list.append(node("h2",t("Public Top 10","पब्लिक टॉप 10")));
+    if(!visible.length)list.append(note(q?"No matching token.":t("No token currently passes every public check. Open the research queue for details.","अभी कोई टोकन सभी जाँचों में पास नहीं हुआ। विवरण के लिए रिसर्च सूची खोलें।")));
+    for(const e of visible){
+      const card=node("article",undefined,"rank-shell");
+      card.dataset.expires=String(e.publicExpiresAt);
+      card.style.overflowWrap="anywhere";
+      card.append(node("strong","#"+e.rank+" · "+e.name+" · "+e.network),
+        node("p",price(e.priceUsd)+" · "+t("Liquidity","लिक्विडिटी")+" "+price(e.liquidityUsd)),
+        node("small",t("Automated checks","स्वचालित जाँच")+" · "+date(e.priceAt)),
+        node("div",e.mint,"muted"));
+      list.append(card);
+    }
+    addAdvanced();return;
   }
   const snapshot=r.views&&r.views[rankChain];
   const kind=rankView==="qualified"?"gems":rankView;
@@ -2371,18 +2391,22 @@ function hydrateFromSnapshot(s){
 }
 async function load(){
   const seq=++loadSequence;
-  const needsFullEvents=Boolean((tg&&tg.initData)||tab==="System Health"||tab==="Admin"||tab==="New"||tab==="Signals"||tab==="Discover");
+  const needsFullEvents=Boolean((tab==="AI Top 10"&&rankView!=="live")||(tg&&tg.initData)||tab==="System Health"||tab==="Admin"||tab==="New"||tab==="Signals"||tab==="Discover");
   try{
     if(!needsFullEvents){
       const sHeaders=new Headers();
       if(lastSnapshotEtag)sHeaders.set("If-None-Match",lastSnapshotEtag);
       const sr=await fetch("/api/snapshot",{headers:sHeaders,signal:AbortSignal.timeout(10000)});
       if(seq!==loadSequence)return;
-      if(sr.status===304&&data){
+      if(sr.status===304&&data?.snapshotOnly){
+        const age=Date.now()-Date.parse(data.top10.at);
+        apiStale=!(age>=0&&age<240000);
+        render();
         pollFailures=0;lastLoadedAt=Date.now();dataSourceMode="snapshot-304";return;
       }
       if(sr.ok){
-        const snap=await sr.json();
+        const snap=await sr.json().catch(()=>null);
+        if(seq!==loadSequence)return;
         if(snap&&snap.version==="v10-snapshot"){
           lastSnapshotEtag=sr.headers.get("ETag")||lastSnapshotEtag;
           pollFailures=0;dataSourceMode="snapshot";
@@ -2402,7 +2426,7 @@ async function load(){
     const j=await r.json();
     if(!Array.isArray(j.events))throw Error();
     if(seq!==loadSequence)return;
-    pollFailures=0;dataSourceMode="events";
+    lastSnapshotEtag=null;pollFailures=0;dataSourceMode="events";
     const age=Date.now()-Date.parse((j.top10&&j.top10.registry&&j.top10.registry.lastCycle&&j.top10.registry.lastCycle.at)||(j.top10&&j.top10.at)||"");
     apiStale=!(age>=0&&age<240000);
     lastLoadedAt=Date.now();
@@ -2460,7 +2484,9 @@ restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();
 setInterval(()=>{
   if(document.visibilityState!=="visible")return;
   const cd=$("sr-countdown");if(cd)cd.textContent=fmtCountdown(Date.now());
-  if(!apiStale&&data&&data.top10&&data.top10.views){
+  if(!apiStale&&rankView==="live"&&Array.isArray(data?.top10?.publicTop10)){
+    if([...document.querySelectorAll("[data-expires]")].some(el=>Number(el.dataset.expires)<=Date.now()))render();
+  }else if(!apiStale&&data&&data.top10&&data.top10.views){
     const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
     if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}
   }

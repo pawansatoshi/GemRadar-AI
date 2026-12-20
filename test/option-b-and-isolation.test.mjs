@@ -228,3 +228,16 @@ test("Dashboard uses cached /api/snapshot for public polling and tgInboxStats re
   assert.equal(st.sampleCount, 1);
   assert.ok(st.p50AckMs >= 20 && st.p50AckMs <= 100);
 });
+
+import { competitiveRank, V4_CONFIG } from "../src/competitive-alpha.mjs";
+test("Worker strict competition exposes Option B separately and expires the earliest evidence", () => {
+  const now = Date.now(), e = baseQualifiedSol(now);
+  const rank = (token, at=now) => competitiveRank([token], [], at, {}, {...V4_CONFIG, strict:true});
+  const r = rank(e);
+  assert.equal(r.publicTop10.length, 1);
+  assert.equal(r.publicTop10ByChain.solana[0].publicExpiresAt, now+180000);
+  assert.equal(r.overall.length, 0);
+  assert.equal(rank(e,now+180001).publicTop10.length, 0);
+  assert.equal(rank({...e,sellability:null}).publicTop10.length, 0);
+  assert.equal(rank({...e,thirdPartyRisk:{materialFlag:true}}).publicTop10.length, 0);
+});

@@ -1,3 +1,6 @@
+## Checkpoint 8 · Option B
+Run 50662101343 passed navigation and timed out waiting for the heading. Snapshot returned HTML, parse failed and prevented events fallback. Fixed fallback. Strict competitiveRank now builds a separate public list, with the earliest mandatory expiry, and the dashboard consumes it. Targeted tests passed. Awaiting browser verification.
+
 ## Checkpoint 7 · PR #12 · Codex
 Run 50659185776 timed out at goto line 105. Dynamic artwork, thumbnail and loading handlers now detach before a fallback. Local shell tests passed. GitHub CI must verify the full browser flow. Next inspect snapshot expiry, Option B rendering and paced refresh. No merge, deployment or flag change.
 

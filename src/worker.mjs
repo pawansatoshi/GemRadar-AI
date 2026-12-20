@@ -797,7 +797,7 @@ export class Radar {
     result.registry={requestMetrics:this.get("adaptive_request_metrics"),researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle"),identityResolution,tiers,hotCohort:tiers.hotCohort};
     result.intelligence.coverage=coverageSummary(rows,now);
     const activeDue=new Set([...this.sql.exec("SELECT k FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date(now).toISOString())].map(row=>row.k));
-    let nextExpiry=Infinity;
+    let nextExpiry=Math.min(Infinity,...Object.values(result.publicTop10ByChain??{}).flat().map(e=>e.publicExpiresAt));
     const covered=rows.filter(e=>{
       const m=marketSample(e,now);
       const at=Date.parse(m?.at);
@@ -2326,19 +2326,22 @@ export class Radar {
     if(path==="/snapshot"&&request.method==="GET"){
       const cached=this.readSnapshot?.payload;
       const nowMs=Date.now();
-      const top=cached?.top10??this.lastComputedRank??this.top10();
+      const prior=[cached?.top10,this.lastComputedRank,this.publicRankCache].filter(Boolean).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
+      const age=nowMs-Date.parse(prior?.at);
+      const top=age>=0&&age<15000&&nowMs<(prior.registry?.nextMarketExpiry??Infinity)?prior:this.top10();
+      this.publicRankCache=top;
       const infraState=cached?.infrastructure??this.infra.status();
       const nextAlarmVal=previewMode?null:(cached?.nextAlarm??await this.ctx.storage.getAlarm?.()??null);
       const covMaint=this.get("coverage_v71");
       const schedulerMeta=cached?.scheduler??{actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
       const refreshSchedule=cached?.refreshSchedule??buildRefreshSchedule({previewMode,now:nowMs,nextAlarm:nextAlarmVal,status:this.get("status")??(previewMode?previewStatus:{state:"not yet scanned"}),top10:top,networkStatus:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},infrastructure:infraState,activeFreshness:top?.registry?.activeFreshness??null,scheduler:schedulerMeta});
       // Strictly allowlisted public snapshot: NO subscriber IDs, wallets, admin fields, secrets, or Telegram init data.
-      const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,fieldAges:x.fieldAges??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),autonomousQualified:Boolean(x.autonomousQualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
+      const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,fieldAges:x.fieldAges??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),publicExpiresAt:x.publicExpiresAt??null,autonomousQualified:Boolean(x.autonomousQualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
       const publicBody={
         version:"v10-snapshot",
         release:BUILD_RELEASE,
         previewMode,
-        snapshotAt:cached?.top10?.at??top?.at??new Date(nowMs).toISOString(),
+        snapshotAt:top.at,
         nextAlarm:nextAlarmVal,
         refreshSchedule,
         scheduler:schedulerMeta,
@@ -2352,8 +2355,8 @@ export class Radar {
         announcementsPublic:listPublishedAnnouncements(this.ctx.storage.sql,3).map(a=>({id:a.id,title:a.title,body:a.body,xPostUrl:a.xPostUrl??null,imageUrl:a.imageUrl??null,publishedAt:a.publishedAt??null})),
       };
       const serialized=JSON.stringify(publicBody);
-      const stableAt=cached?.top10?.at??this.lastComputedRank?.at??null;
-      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,publicTop10:publicBody.publicTop10,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
+      const stableAt=top.at;
+      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,publicTop10:publicBody.publicTop10,publicTop10ByChain:publicBody.publicTop10ByChain,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(etagSource));
       const etag='W/"'+[...new Uint8Array(digest)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
       const cacheHeaders={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30, stale-while-revalidate=60","Vary":"Accept-Encoding","X-Content-Type-Options":"nosniff"};

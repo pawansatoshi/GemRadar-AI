@@ -98,7 +98,7 @@ try{
   for(const viewport of viewports){
     const p=await browser.newPage({viewport});
     const errors=[];
-    p.on("pageerror",e=>errors.push(e.message));
+    p.on("pageerror",e=>{errors.push(e.message);console.error(e.stack);});
     // Blackhole every non-local request: it never completes, like an unreachable telegram.org / fonts.googleapis.com. The dashboard must still reach
     // `load` within the default timeout (regression guard for the blocking third-party <head> resources); result no longer depends on CI egress.
     await p.route(u=>u.protocol.startsWith("http")&&u.hostname!=="127.0.0.1",()=>{});

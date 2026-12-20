@@ -101,7 +101,7 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
  const reason=poolMismatch?"Contract is a liquidity pool/pair rather than a token":!identityResolved?"Token identity resolution pending (diagnostic queue)":critical?a.critical.join("; "):cfg.strict&&!elite?decision.next:!m?"Fresh market observation unavailable; refresh scheduled":elite?"All original strict gates and v4 thresholds passed":watch?"Fresh market, liquidity, social claim and v4 thresholds met":"Below threshold or incomplete evidence";
  const thresholdReasons=[...Object.entries(cfg.watch).filter(([k,v])=>s[k]<v).map(([k,v])=>k+" "+s[k]+"/"+v+" watchlist minimum"),...(!m?["Fresh market observation missing"]:[]),...(!identityResolved?["Token identity pending"]:[]),...(poolMismatch?["Pool contract mismatch"]:[])];
  const lastRank=prior?.ranks?.["live:all"]?.rank??prior?.ranks?.["verified:all"]?.rank??prior?.lastRank??null;
- all.push({...base,decision,acceleration,identityResolved,isPoolContract:poolMismatch,identityStatus:poolMismatch?"pool-mismatch":identityResolved?"resolved":(e.identityStatus??"pending"),createdAt:e.network==="solana"?e.chainBlockTime:e.tokenCreatedAt,alpha:{...a,policy:V4},lifecycle,decisionReason:reason,lastRank,previousRank:lastRank,qualified:elite,liveLead:!cfg.strict&&watch&&!elite,watchlistEligible:watch,priceUsd:m?.price??null,priceAt:m?.at??null,lastKnownPrice:e.liveMarket?.priceUsd??e.market?.priceUsd??e.curveValue?.priceUsd??null,lastKnownPriceAt:e.liveMarket?.checkedAt??e.market?.checkedAt??e.curveValue?.checkedAt??null,liquidityUsd:m?.liquidity??null,marketCap:m?.valuationKind==="market cap"?m.valuation:null,impliedValue:m?.valuationKind!=="market cap"?m?.valuation??null:null,valuationKind:m?.valuationKind??null,firstObserved:e.firstObserved,lastSeen:e.lastSeen,liveReasons:thresholdReasons,reasons:[...new Set([...base.reasons,...thresholdReasons,...a.critical])],riskState:critical?"Quarantined — adverse evidence":base.riskState,symbol:e.symbol??null,socials:{...base.socials,discord:p.discord,github:p.github},socialObservations:p.observations??{},walletIntelligence:e.walletIntelligence??null,creatorIntelligence:e.creatorIntelligence??null});
+ all.push({...base,autonomousQualified:base.autonomousQualified&&!critical&&!poolMismatch&&identityResolved&&base.publicExpiresAt>now&&!["PRICE_CONFLICT","CONFLICT"].includes(decision.reason),decision,acceleration,identityResolved,isPoolContract:poolMismatch,identityStatus:poolMismatch?"pool-mismatch":identityResolved?"resolved":(e.identityStatus??"pending"),createdAt:e.network==="solana"?e.chainBlockTime:e.tokenCreatedAt,alpha:{...a,policy:V4},lifecycle,decisionReason:reason,lastRank,previousRank:lastRank,qualified:elite,liveLead:!cfg.strict&&watch&&!elite,watchlistEligible:watch,priceUsd:m?.price??null,priceAt:m?.at??null,lastKnownPrice:e.liveMarket?.priceUsd??e.market?.priceUsd??e.curveValue?.priceUsd??null,lastKnownPriceAt:e.liveMarket?.checkedAt??e.market?.checkedAt??e.curveValue?.checkedAt??null,liquidityUsd:m?.liquidity??null,marketCap:m?.valuationKind==="market cap"?m.valuation:null,impliedValue:m?.valuationKind!=="market cap"?m?.valuation??null:null,valuationKind:m?.valuationKind??null,firstObserved:e.firstObserved,lastSeen:e.lastSeen,liveReasons:thresholdReasons,reasons:[...new Set([...base.reasons,...thresholdReasons,...a.critical])],riskState:critical?"Quarantined — adverse evidence":base.riskState,symbol:e.symbol??null,socials:{...base.socials,discord:p.discord,github:p.github},socialObservations:p.observations??{},walletIntelligence:e.walletIntelligence??null,creatorIntelligence:e.creatorIntelligence??null});
  }
  const streaks={};
  function rank(input,view){
@@ -125,6 +125,18 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
  for(const [view,list] of [["live:all",result.live],["verified:all",result.overall],...chains.flatMap(c=>[["live:"+c,result.liveByChain[c]],["verified:"+c,result.chains[c]]])])for(const e of list){snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};snapshots[e.key].lastRank=e.rank;}
  for(const e of all)for(const reason of e.liveReasons)result.diagnostics[reason]=(result.diagnostics[reason]??0)+1;
  if(cfg.strict){
+  // Public research and reviewed alerts use distinct cohorts and rank histories.
+  const research=all.filter(x=>x.autonomousQualified).map(x=>({...x,
+   priceUsd:x.livePriceUsd,priceAt:x.livePriceAt,liquidityUsd:x.liveLiquidityUsd,marketCap:x.liveMarketCap}));
+  result.autonomousCount=research.length;
+  result.publicTop10ByChain={};
+  for(const chain of ["all",...chains]){
+   const view="autonomous:"+chain;
+   const ranked=rank(chain==="all"?research:research.filter(x=>x.network===chain),view);
+   if(chain==="all")result.publicTop10=ranked;
+   else result.publicTop10ByChain[chain]=ranked;
+   for(const e of ranked)snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};
+  }
   result.intelligence=summarize(all);
   result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now)]));
   result.live=result.overall;
