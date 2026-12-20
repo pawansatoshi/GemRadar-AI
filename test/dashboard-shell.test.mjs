@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { page } from "../src/dashboard.mjs";
-import { nonBlockingShell, blockingThirdParty, assertNonBlocking } from "../src/dashboard-shell.mjs";
+import { nonBlockingShell, blockingThirdParty, assertNonBlocking, loopingFallbacks } from "../src/dashboard-shell.mjs";
 const FONT = /href="(https:\/\/fonts\.googleapis\.com\/[^"]+)"/.exec(page)?.[1];
 function runLoader(html, { hash = "", proxy = false } = {}) {
   const m = /<script>(\(function\(\)\{[\s\S]*?\}\)\(\);)<\/script>/.exec(html);
@@ -26,7 +26,7 @@ test("shell removes every load-blocking third-party resource from <head> and is 
 });
 test("shell leaves the rest of the document untouched", () => {
   const out = nonBlockingShell(page), strip = (s) => s.replace(/<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>\s*/, "");
-  const orig = page.replace(/<link\b[^>]*fonts\.[^>]*>\s*/gi, "").replace(/<script\b[^>]*telegram-web-app\.js"[^>]*><\/script>\s*/i, "");
+  const orig = page.replace(/<link\b[^>]*fonts\.[^>]*>\s*/gi, "").replace(/<script\b[^>]*telegram-web-app\.js"[^>]*><\/script>\s*/i, "").replace(/onerror="this\.src=/g, 'onerror="this.onerror=null;this.src=');
   assert.equal(strip(out), orig);
 });
 test("outside Telegram the SDK is not requested and fonts load only after the window load event", () => {
@@ -51,4 +51,12 @@ test("pages without those tags pass through unchanged", () => {
   assert.equal(nonBlockingShell(plain), plain);
   assert.deepEqual(blockingThirdParty(plain + "<script src=\"https://x.test/a.js\"></script>"), []);
   assert.deepEqual(blockingThirdParty("<head><style>@import url(https://x.test/a.css);</style></head>").map((x) => x.tag), ["@import"]);
+});
+test("image onerror fallbacks are single-shot so a failing fallback cannot loop and hold the load event open", () => {
+  const out = nonBlockingShell(page);
+  assert.deepEqual(loopingFallbacks(out), []);
+  assert.ok(!/onerror="this\.src=/.test(out));
+  assert.equal((out.match(/onerror="this\.onerror=null;this\.src=/g) ?? []).length, (page.match(/onerror="this\.src=/g) ?? []).length);
+  assert.throws(() => assertNonBlocking(out + "<img onerror=\"this.src='/x.svg'\">"), /loop forever/);
+  assert.equal(nonBlockingShell(out), out);
 });

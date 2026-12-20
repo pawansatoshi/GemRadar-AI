@@ -8,10 +8,15 @@
 //   - Telegram SDK: injected synchronously ONLY for Mini App launches (launch params in the URL hash, or Telegram's webview proxy), exactly as
 //     before for those users; skipped everywhere else (the page already supports `window.Telegram` being absent).
 //   - Google Fonts: requested after the window `load` event (font-display=swap is already in the URL; the CSS has system-font fallbacks).
+// Second, independent root cause (reproduced in Chromium: 1,450 asset requests in 8 s, `load` never fires): the brand <img> tags use
+// onerror="this.src='<fallback>'". Whenever the fallback URL ALSO fails to decode (missing asset, or any server answering HTML/404 for it, as the
+// verifier's tiny server does) the handler re-assigns src and fires again forever, which keeps the window `load` event pending. The shell makes
+// every such fallback single-shot (onerror=null first): the same fallback chain, but it terminates.
 // dashboard.mjs stays the source of truth and is not edited; build-dashboard.mjs and the browser verifier both go through this function so what is
-// tested is what is deployed. Known trade-off: Chrome's document.write intervention can skip the SDK on 2G connections inside a Mini App.
+// tested is what is deployed.
 const PRECONNECT = /<link\b[^>]*\brel="preconnect"[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com\/?"[^>]*>\s*/gi;
 const FONT_STYLESHEET = /<link\b[^>]*\bhref="(https:\/\/fonts\.googleapis\.com\/[^"]*)"[^>]*\brel="stylesheet"[^>]*>\s*/i;
+const FALLBACK_LOOP = /onerror="this\.src=/g;
 const TELEGRAM_SCRIPT = /<script\b[^>]*\bsrc="https:\/\/telegram\.org\/js\/telegram-web-app\.js"[^>]*><\/script>\s*/i;
 function loader(fontHref, telegram) {
   return "<script>(function(){"
@@ -21,6 +26,7 @@ function loader(fontHref, telegram) {
 }
 export function nonBlockingShell(html) {
   let out = String(html), fontHref = null;
+  out = out.replace(FALLBACK_LOOP, 'onerror="this.onerror=null;this.src=');
   out = out.replace(PRECONNECT, "");
   out = out.replace(FONT_STYLESHEET, (_m, href) => { fontHref = href; return ""; });
   const telegram = TELEGRAM_SCRIPT.test(out);
@@ -44,8 +50,12 @@ export function blockingThirdParty(html) {
   for (const m of head.matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/gi)) if (external(m[1])) found.push({ tag: "@import", url: m[1] });
   return found;
 }
+// <img onerror="this.src=..."> without onerror=null can loop forever (see above). Returns the offending handlers.
+export function loopingFallbacks(html) { return [...String(html).matchAll(/onerror="this\.src=[^"]*"/g)].map((m) => m[0]); }
 export function assertNonBlocking(html) {
-  const found = blockingThirdParty(html);
-  if (found.length) throw new Error("Dashboard <head> has load-blocking third-party resources: " + found.map((x) => x.tag + " " + x.url).join(", "));
+  const found = blockingThirdParty(html), loops = loopingFallbacks(html), problems = [];
+  if (found.length) problems.push("Dashboard <head> has load-blocking third-party resources: " + found.map((x) => x.tag + " " + x.url).join(", "));
+  if (loops.length) problems.push("Dashboard has onerror image fallbacks that can loop forever: " + loops.join(", "));
+  if (problems.length) throw new Error(problems.join(" | "));
   return html;
 }
