@@ -1,3 +1,6 @@
+## Checkpoint 7 · PR #12 · Codex
+Run 50659185776 timed out at goto line 105. Dynamic artwork, thumbnail and loading handlers now detach before a fallback. Local shell tests passed. GitHub CI must verify the full browser flow. Next inspect snapshot expiry, Option B rendering and paced refresh. No merge, deployment or flag change.
+
 # Engineering checkpoint (Claude lead engineer) — update after every verified change
 
 Checkpoint 6 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`, draft PR #12. Commits: batch 1 `676ae5f`, batch 2 `5167064`, browser fix part 1 `3a7d83a`, browser fix part 2 `4a1210e`. Owner authorized pushing to this branch before full local tests. **Nothing merges to `main` or deploys without green CI + verifier run + owner approval** (deploy workflows run only on push to `main`; Vercel builds only `main`).

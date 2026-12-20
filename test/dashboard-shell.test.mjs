@@ -60,3 +60,20 @@ test("image onerror fallbacks are single-shot so a failing fallback cannot loop 
   assert.throws(() => assertNonBlocking(out + "<img onerror=\"this.src='/x.svg'\">"), /loop forever/);
   assert.equal(nonBlockingShell(out), out);
 });
+
+test("dynamic brand fallbacks stop after a missing secondary asset", () => {
+  const handlers = [...page.matchAll(/(\w+)\.onerror=\(\)=>\{([^}]+)\}/g)];
+  assert.ok(handlers.length >= 3);
+  for (const [, name, body] of handlers) {
+    let attempts = 0;
+    const image = { set src(value) {
+      assert.ok(value);
+      attempts++;
+      assert.equal(this.onerror, null, name + " must detach before retrying");
+    }};
+    image.onerror = new Function(name, "tokenArtMode", "file", body).bind(null, image, "ticker", "missing.png");
+    image.onerror();
+    image.onerror?.();
+    assert.equal(attempts, 1);
+  }
+});

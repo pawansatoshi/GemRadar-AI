@@ -1813,7 +1813,7 @@ function renderTokenScreen(list){
   artImg.src=tokenArtMode==="ticker"?"/brand/GemRadarAI-GRADAR-Token.webp":"/brand/GemRadarAI-PumpFun-Token.webp";
   artImg.alt=tokenArtMode==="ticker"?"$GRADAR ticker medallion artwork":"$GRADAR symbol-only Pump.fun artwork";
   artImg.dataset.crop=tokenArtMode==="symbol"?"circle":"square";
-  artImg.onerror=()=>{artImg.src=tokenArtMode==="ticker"?"/brand/GemRadarAI-GRADAR-Token.png":"/brand/GemRadarAI-PumpFun-Token.png";};
+  artImg.onerror=()=>{artImg.onerror=null;artImg.src=tokenArtMode==="ticker"?"/brand/GemRadarAI-GRADAR-Token.png":"/brand/GemRadarAI-PumpFun-Token.png";};
   const sw=node("div",undefined,"token-switch");
   sw.append(button("Symbol-only",()=>{tokenArtMode="symbol";render();},tokenArtMode==="symbol"),button("Ticker art",()=>{tokenArtMode="ticker";render();},tokenArtMode==="ticker"));
   artBox.append(artImg,sw);
@@ -1966,7 +1966,7 @@ function renderBrandKitPage(list){
     pv.dataset.bg=bg;
     const im=node("img");im.src="/brand/"+previewFile;im.alt=label;im.loading="lazy";
     if(circle)im.dataset.circle="true";
-    im.onerror=()=>{im.src="/brand/"+file;};
+    im.onerror=()=>{im.onerror=null;im.src="/brand/"+file;};
     pv.append(im);
     const meta=node("small",dims+" · "+fmt+(circle?" · Circular-crop safe":""),"muted");
     const dl=node("div",undefined,"actions");
@@ -2265,7 +2265,7 @@ function render(){
     const list=$("list");list.replaceChildren();
     if(!apiStale){
       const ld=node("div",undefined,"brand-loading");
-      const li=node("img");li.src="/brand/GemRadarAI-PumpFun-Token.webp";li.alt="Loading";li.onerror=()=>{li.src="/favicon.svg";};
+      const li=node("img");li.src="/brand/GemRadarAI-PumpFun-Token.webp";li.alt="Loading";li.onerror=()=>{li.onerror=null;li.src="/favicon.svg";};
       ld.append(li,node("span","Loading live GemRadar AI observations…"));
       list.append(ld);
       renderSkeletons(list);
