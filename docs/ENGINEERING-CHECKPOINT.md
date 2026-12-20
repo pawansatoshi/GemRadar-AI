@@ -1,59 +1,58 @@
 # Engineering checkpoint (Claude lead engineer) — update after every verified change
 
-Checkpoint 3 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`. Batch 1 commit: `676ae5f` (on top of checkpoint 2 `a427a34`). Owner authorized a controlled exception: code may be pushed to this branch before full local tests; **nothing merges to `main` or deploys without CI green + owner approval** (deploy workflow only runs on push to `main`).
+Checkpoint 4 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`, draft PR #12. Commits: batch 1 `676ae5f`, checkpoint 3 `cce2abf`, batch 2 `5167064`. Owner authorized a controlled exception: push to this branch before full local tests. **Nothing merges to `main` or deploys without green CI + verifier run + owner approval** (deploy workflow runs only on push to `main`).
 Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in these two files govern; safety rules never relax.
 
-## 0. Access / environment (verified)
-GitHub read+write OK from Claude chat. No repo checkout, no network in the chat sandbox, so the full suite (`npm test`) was NOT run. Node 22 with `node:sqlite` exists in the sandbox, so standalone modules were executed against real SQLite.
+## 0. Environment limits (verified)
+- GitHub read/write works from the Claude chat session, EXCEPT writing `.github/workflows/*` (403: the integration lacks the `workflows` permission). I therefore cannot add CI diagnostics.
+- The chat tools cannot read Actions logs or annotations: only check-run status/conclusion. **CI run on `cce2abf` (batch 1) concluded `failure`; the failing step/test is UNKNOWN to Claude.** The verifier must paste the first failing assertion (section 5) or the owner can paste the Actions log.
+- No repo checkout / network in the sandbox; Node 22 + `node:sqlite` exist, so standalone modules run against real SQLite.
+- Fetching `worker.mjs` via the tool truncates at 100,000 of 226,466 characters; later regions are inspected via code search fragments only.
 
-## 1. Design decision (why no `worker.mjs` edit)
-`src/worker.mjs` is 226 KB of long lines and the GitHub tool can only replace whole files. A retyped rewrite risks silent corruption of working Telegram/ranking code. Instead:
-- `src/worker-entry.mjs` (new, now `main` in `wrangler.jsonc`) re-exports everything from `worker.mjs` and replaces only the `Radar` class with a subclass whose constructor calls `installReadGuard(this.infra, ctx.storage.sql, …)`.
-- `src/read-guard.mjs` wraps `InfraBudget.exec/status` of that instance. Each rule matches ONE exact SQL string copied from `worker.mjs` HEAD; unmatched statements pass through unchanged, so a future `worker.mjs` edit that changes a string only disables that rule.
-- Rollback options: set env `READ_GUARD=off` (no wrapping, no index build); or set `wrangler.jsonc` `main` back to `src/worker.mjs`; or revert the commit. Indexes are additive (`DROP INDEX IF EXISTS <name>`).
+## 1. Design (why no `worker.mjs` edit)
+`worker.mjs` is 226 KB of long lines and the API can only replace whole files; retyping risks corrupting working Telegram/ranking code.
+- `src/worker-entry.mjs` (now `main` in `wrangler.jsonc`) re-exports `worker.mjs`, replaces only `Radar` with a subclass that installs `src/read-guard.mjs` and gates two methods with the read governor.
+- `read-guard.mjs` wraps one instance's `InfraBudget.exec/status`. Every rule matches ONE exact SQL string copied from `worker.mjs` HEAD; unmatched statements pass through, so a future edit of a string just disables that rule.
+- Rollback: env `READ_GUARD=off`; or `wrangler.jsonc` `main` back to `src/worker.mjs`; or revert. Indexes are additive (`DROP INDEX IF EXISTS <name>`).
 
-## 2. Done in batch 1 (commit 676ae5f)
-| ID | What | Test evidence |
+## 2. Implemented (code on branch)
+| ID | Change | Executed tests |
 |---|---|---|
-| R1 | Stage-1 indexes (`cc_active_due`, `cc_archived_seen`, `alpha_baselines_step_at`) built via raw storage (DDL bypasses the budget guard; rows recorded with `recordRawWrite`); `READ_INDEX_STAGE` env (default 1; stage 2 `alpha_outcomes_at`, stage 3 events indexes, size-gated). Archived count cached 1 h. Stall probes (research_queue, DISCOVERED) at most every 5 min. Known-alpha-keys full-table read replaced by an in-memory set (insert-tracked, invalidated by deletes, 1 h TTL). Five active-candidate SELECTs forced onto the partial index with `INDEXED BY` only when the index exists (same rows). Retention DELETEs: with their index no extra guard throttle (budget's 5 min / 32-row batch applies); without it hourly fallback | **executed locally**: `node --test` on `read-governor`, `read-guard`, `read-plans` → 17 pass / 0 fail |
-| R3 | `src/read-governor.mjs`: levels at 60/75/85 % of projected daily reads vs 2.5 M core share, hysteresis 5 %, day reset, essential/interactive never refused, `cachedOnly()` from L2. Exposed as `readGovernor` (and `readGuard`) in `infra.status()` → `/api/events` `infrastructure` | executed locally (4 tests) |
-| R4 | UPDATE/INSERT/DELETE cursor `rowsRead` added to `rowsRead`/`dayRowsRead` in the guard wrapper (`daySqlReads` now includes them) | executed locally (1 test) |
-Note: local guard tests ran against a **simplified copy** of `infra-budget.mjs` (same `exec`/`roll`/`recordRawWrite` paths); CI runs them against the real file.
+| R1 | Stage-1 indexes (`cc_active_due`, `cc_archived_seen`, `alpha_baselines_step_at`; stage 2 `alpha_outcomes_at`; stage 3 events indexes, size-gated; env `READ_INDEX_STAGE`, default 1). Archived count cached 1 h. Stall probes ≤ every 5 min. Known-alpha-keys read replaced by in-memory set. 9 active-candidate SELECTs forced onto the partial index via `INDEXED BY` only when it exists. Retention deletes: hourly fallback only when their index is missing | local: read-plans (4), read-guard (9) |
+| R2 | TTL cache (scaled ×1/×3/×6/×12 by governor level) for 4 telemetry aggregates that full-scan growing tables: `COUNT(*) FROM events` (5 min), `snapshots GROUP BY mint HAVING` (10 min), `alert_outbox GROUP BY status` (1 min), `alpha_outcomes GROUP BY minutes` incl. `json_extract` (5 min). `top10()` identity map restricted to active candidates (same lookups, fewer rows) | local: read-guard-ttl (4) |
+| R3 | `read-governor.mjs` levels 60/75/85 % of projected core share (2.5 M), hysteresis, day reset; exposed as `infrastructure.readGovernor`. Enforcement: level ≥1 pauses `runOutcomeSampling` (`{ok:false,skipped:"read-governor"}`), level ≥2 also `runAutomatedAuditBatch` (`{audited:0,skipped:"read-governor"}`); market refresh, outbox, webhook, Telegram never gated | local: read-governor (4); enforcement test is in `worker-entry.test.mjs` (UNEXECUTED) |
+| R4 | DML `rowsRead` added to `daySqlReads` (guard wrapper) | local (1) |
+Local total: 21 tests pass (`node --test` on the 5 standalone files, against a simplified copy of `infra-budget.mjs`).
 
-## 3. NOT executed / unverified (verifier must run)
-- `test/worker-entry.test.mjs` (3 tests): imports real `worker.mjs`; **unexecuted**.
-- `test/read-guard.test.mjs` and `test/read-governor.test.mjs` against the REAL `src/infra-budget.mjs`: unexecuted.
-- Entire existing suite after `wrangler.jsonc` `main` change. Possible failure: a test in `test/p0-deploy-and-webhook-recovery.test.mjs` may assert `wrangler.jsonc` contents (reads files with `fs`); if it pins `"main": "src/worker.mjs"` update the assertion to `src/worker-entry.mjs`.
-- Production behavior: real Durable Object `cursor.rowsRead` for DML, `export *` + local class override in the Cloudflare bundler (wrangler 4 esbuild; spec-compliant, but verify with a `wrangler deploy --dry-run` in CI/locally), index build cost (~6k rows written once), rows_read reduction (no live measurement exists).
-- Behavior changes to review: archived count may be up to 1 h stale; stall repair may start up to 5 min later (threshold itself is 15 min).
+## 3. NOT done / unverified
+- **CI failed on batch 1; cause unknown** (see section 0). Latest run on `5167064` was still pending at checkpoint time.
+- Unexecuted: `test/worker-entry.test.mjs` (real `worker.mjs`), all guard tests against the REAL `infra-budget.mjs`, full suite, `wrangler deploy --dry-run`, production behavior.
+- Status-builder rebuild frequency (`readSnapshot=null` after every maintenance pass, `maintenance.mjs` end) NOT changed: its TTL logic sits in the truncated part of `worker.mjs`; needs a real edit in an environment with a checkout. `tgInboxStats()` uses raw `ctx.storage.sql` (bypasses the budget wrapper, not countable/cacheable by the guard). Creator-history OR query (`json_extract`) and `events` mint lookups unchanged (stage-3 indexes exist but no rewrite is wired).
+- Staleness introduced: events count ≤5 min, tracked-snapshots ≤10 min, outbox counts ≤1 min, outcome summary ≤5 min (×3/6/12 under read pressure), archived count ≤1 h.
+- Not started: S1 scheduler clocks, S2 MARKET_SPLIT shadow parity, T1 Top 10 trace (needs live data), U1 mobile UI/UX, A1 Android/PWA, V1 production verification. These need `worker.mjs`/dashboard edits that cannot be done safely through whole-file API writes and cannot be tested without a checkout; do them in Claude Code/Codex/local with this branch.
 
 ## 4. Task board
-| ID | Task | Status | Next action |
-|---|---|---|---|
-| R1 | Indexes + bounded reads | **code pushed**, partly tested | verifier runs section 5 |
-| R2 | Remaining read paths (status builder caching, snapshot/outcome aggregates, token_identities in `top10()`, creator OR query) | pending: needs exact SQL strings from `worker.mjs` (L2365-2410, L927, L1446, L2044, L2383, L2392) | batch 2: read those regions, add exact-string rules + plan tests |
-| R3 | Read governor | module + status exposure **pushed**; enforcement not wired | batch 2: gate `runOutcomeSampling`/aggregates through `readGuard.allowRead`, status TTL by level |
-| R4 | DML read accounting | **pushed** (in guard) | verify against dashboard |
-| S1 | Scheduler clocks | pending | Guide §6 |
-| S2 | MARKET_SPLIT shadow parity | pending | Guide §7 |
-| T1 | Top 10 trace / Option B | pending, needs live data | Guide §8 |
-| U1 | Mobile UI/UX | not started | Guide §9 |
-| A1 | Android/PWA | not started | Guide §10 |
-| V1 | Production verification | blocked on deploy approval | owner |
+| ID | Status | Next action |
+|---|---|---|
+| R1/R2/R3/R4 | code pushed, partly tested, **CI red on batch 1** | verifier: section 5; fix first failure |
+| R2b | status-builder TTL + `tgInboxStats` + creator OR query | needs checkout (real `worker.mjs` edit) |
+| S1, S2, T1 | pending | Guide §6–8, checkout required |
+| U1, A1 | not started | Guide §9–10, checkout required |
+| V1 | blocked | needs deploy approval + live `/api/events` JSON and Cloudflare rows_read/written (3 days) |
 
 ## 5. Verification-only handoff (Gemini / Google AI Studio / Claude Code / local)
-Do not redesign or rewrite; verify, then report exact output. On branch `claude/p0-read-amplification-and-pipeline`:
+Do not redesign or rewrite; verify, then report exact output. On the branch:
 ```
 git fetch && git checkout claude/p0-read-amplification-and-pipeline && git pull
 for f in src/*.mjs test/*.mjs; do node --check "$f"; done
-node --test test/read-governor.test.mjs test/read-guard.test.mjs test/read-plans.test.mjs test/worker-entry.test.mjs
-node --test test/*.test.mjs
+node --test test/read-governor.test.mjs test/read-guard.test.mjs test/read-guard-ttl.test.mjs test/read-plans.test.mjs test/worker-entry.test.mjs
+node --test test/*.test.mjs 2>&1 | grep -E "^(not ok|# (pass|fail))" 
 npm run lint && npm run build
-npx wrangler@4 deploy --dry-run --outdir /tmp/gemradar-bundle   # confirms src/worker-entry.mjs bundles and exports Radar + MarketCollector + default
+npx wrangler@4 deploy --dry-run --outdir /tmp/gemradar-bundle   # entry bundles; exports Radar, MarketCollector, default
 ```
-Report per command: pass/fail counts and the first failing assertion verbatim. If only `wrangler.jsonc` pinning tests fail, change the expected `main` string and re-run. Any other failure: record it here, do not patch around it.
+Report: pass/fail counts and the first failing assertion verbatim with its stack. Fix only the failing test or the one-line cause; if a guard rule is wrong, disable that rule instead of widening the change.
 
 ## 6. Open blockers for owner
-1. CI result of the draft PR (workflow "Early Alpha regression" runs `node --test test/*.test.mjs`) or a verifier run of section 5.
-2. `/api/events` JSON and 3 days of Cloudflare rows_read/written (calibration, V1).
-3. Approval before any merge/deploy; first deploy stage 1 only.
+1. The failing step/assertion of the PR #12 `regression` job (paste log excerpt) or a verifier run of section 5.
+2. A checkout-capable agent for the `worker.mjs`, dashboard, scheduler and Android work.
+3. `/api/events` JSON + Cloudflare 3-day rows_read/written for calibration; approval before any merge/deploy.
