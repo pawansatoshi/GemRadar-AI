@@ -45,7 +45,7 @@ const candidate={...top10.live[0],lifecycle:"ELITE_ELIGIBLE",decisionReason:"Syn
 top10.countsByChain.solana.WATCHLIST_ELIGIBLE=0;
 top10.countsByChain.solana.ELITE_ELIGIBLE=1;
 top10.qualified=1;top10.liveCount=1;
-top10.views={all:{live:[candidate],momentum:[{...candidate,momentumPct:8}],gems:[]},bsc:{live:[]}};
+top10.views={all:{live:[candidate,{...candidate,key:"expired",name:"Expired legacy row",decision:{state:"eligible",expires:now-1}},{...candidate,key:"missing",name:"Missing decision row",decision:null}],momentum:[{...candidate,momentumPct:8}],gems:[]},bsc:{live:[]}};
 
 let fail=false;
 const server=createServer((req,res)=>{
@@ -118,12 +118,13 @@ try{
     await p.goto("http://127.0.0.1:"+server.address().port+"/");
     await p.getByRole("heading",{name:"GemRadar Intelligence V9"}).waitFor();
     await p.getByText("Browser test research token with a long name",{exact:false}).first().waitFor();
+    assert.equal(await p.getByText(/Expired legacy row|Missing decision row/).count(),0);
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true,"Horizontal overflow "+viewport.width+"x"+viewport.height+" on "+browserName);
 
     if(primarySet.has(viewport.width)){
       await p.locator("#theme").click();assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"light");
+      await p.locator("#theme").click();assert.equal(await p.locator("#theme").textContent(),"Auto");
       await p.locator("#theme").click();assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"dark");
-      await p.locator("#theme").click();
 
       // Verify 7 languages & RTL Arabic switch
       await p.locator("#lang-select").selectOption("ar");
