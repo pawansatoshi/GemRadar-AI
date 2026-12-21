@@ -73,3 +73,5 @@ The historical instructions above predate the merged pipeline. Do not reapply th
 G15 replaces the public build source with web/ on the existing Vercel project. Use the current deployment notes in UNIFIED-EXECUTION-STATUS.md. Do not restore polling of full events, external charts, news requests, wallet scripts, public diagnostics or separate social requests.
 
 G16 · Use the G16 section of UNIFIED-EXECUTION-STATUS for the verified schema, bounded market refresh, test evidence and rollback. Preserve wallet-free access and the existing production targets.
+
+G16d · 9a63800. See G16d status for live evidence, the signed chart admission change and coverage pacing. Protect alarm headroom. Continue from fix/bitget-evidence.

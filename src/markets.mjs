@@ -268,11 +268,16 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
     const volFromMark=Date.parse(mark?.liveMarket?.checkedAt)===at?number(mark.liveMarket.volume24h):null;
     const volFromCandidate=Date.parse(e.liveMarket?.checkedAt)===at?number(e.liveMarket.volume24h):null;
     const vol24=volFromMark??retained?.vol24??volFromCandidate??nonNeg(scanRow?.volume24h);
+    // Unversioned maintenance marks can mix provider ratios and percentage
+    // points. Use the next measured set instead of guessing the legacy units.
+    const shares=mark?.providerShares;
+    const checked=Date.parse(shares?.at);
+    const current=checked<=now&&now-checked<SECURITY_FRESH_MS?shares:null;
     const holderDist={
-      top10:number(e.holders?.top10OwnerPct??e.top10HolderPct??mark?.top10OwnerPct??scanRow?.top10HolderPct),
-      dev:number(e.creatorHoldingPct??e.devHolderPct??mark?.devHolderPct??scanRow?.devHolderPct),
-      insider:number(e.insiderPct??mark?.insiderPct??scanRow?.insiderPct),
-      sniper:number(e.sniperPct??mark?.sniperPct??scanRow?.sniperPct),
+      top10:number(e.holders?.top10OwnerPct??e.top10HolderPct??current?.top10??scanRow?.top10HolderPct),
+      dev:number(e.creatorHoldingPct??current?.dev??(!mark?e.devHolderPct:null)??scanRow?.devHolderPct),
+      insider:number(e.insiderPct??current?.insider??scanRow?.insiderPct),
+      sniper:number(e.sniperPct??current?.sniper??scanRow?.sniperPct),
     };
     const gates=buildGates({e,scanRow,flaggedAt:mark?.warningAt??scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
     const row={

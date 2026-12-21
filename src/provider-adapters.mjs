@@ -267,6 +267,14 @@ const finNum = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
+// V3 snake_case holder shares are ratios. Older percentage-point payloads
+// above one and internal camelCase fields are already on the 0–100 scale.
+function bitgetShare(raw,points){
+  const n=finNum(raw??points);
+  if(n===null||n<0||n>100)return null;
+  return raw!=null&&n<=1?n*100:n;
+}
+
 export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   const contract = typeof raw.contract === "string" ? raw.contract : typeof raw.address === "string" ? raw.address : null;
@@ -285,10 +293,10 @@ export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
     mint: chain === "solana" ? contract : contract.toLowerCase(),
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : null,
     symbol: typeof raw.symbol === "string" && raw.symbol.trim() ? raw.symbol.trim().slice(0, 24) : null,
-    top10HolderPct: finNum(raw.top10_holder_percent ?? s.top10_holder_percent ?? raw.top10HolderPct),
-    insiderPct: finNum(raw.insider_holder_percent ?? s.insider_holder_percent ?? raw.insiderPct),
-    sniperPct: finNum(raw.sniper_holder_percent ?? s.sniper_holder_percent ?? raw.sniperPct),
-    devHolderPct: finNum(raw.dev_holder_percent ?? s.dev_holder_percent ?? raw.devHolderPct),
+    top10HolderPct: bitgetShare(raw.top10_holder_percent ?? s.top10_holder_percent,raw.top10HolderPct),
+    insiderPct: bitgetShare(raw.insider_holder_percent ?? s.insider_holder_percent,raw.insiderPct),
+    sniperPct: bitgetShare(raw.sniper_holder_percent ?? s.sniper_holder_percent,raw.sniperPct),
+    devHolderPct: bitgetShare(raw.dev_holder_percent ?? s.dev_holder_percent,raw.devHolderPct),
     liveMarket: {
       ...(typeof raw.icon==="string" && raw.icon.length<=512 && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\//i.test(raw.icon)?{icon:raw.icon}:{}),
       priceUsd,
@@ -430,7 +438,7 @@ export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) 
       openSource: typeof sec.openSource === "boolean" ? sec.openSource : sec.is_open_source === "1" ? true : sec.is_open_source === "0" ? false : null,
       freezeAuth: typeof sec.freezeAuth === "boolean" ? sec.freezeAuth : null,
       mintAuth: typeof sec.mintAuth === "boolean" ? sec.mintAuth : null,
-      top10HolderPct: finNum(d.top10_holder_percent),
+      top10HolderPct: bitgetShare(d.top10_holder_percent),
       holders: finNum(d.holders),
     },
   };

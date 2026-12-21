@@ -158,8 +158,10 @@ export class InfraBudget {
  workDelay(start,elapsed=0){
   const s=this.status(),now=this.clock(),base=this.delay();
   if(!start||start.day!==s.day||s.overrun||!this.canCommand())return base;
-  const recovery=s.mode==="recovery-only";
-  const ceiling=recovery?this.coverageCeiling():this.policy.researchLimit;
+  // During recovery, delay() already prices the full/venue rotation.
+  // Charging a second full discovery interval here would starve cheap passes.
+  if(s.mode==="recovery-only")return base;
+  const ceiling=this.policy.researchLimit;
   const available=ceiling-s.spentUnits-512;
   if(available<=0)return base;
   const remaining=nextUtc(now)-now;

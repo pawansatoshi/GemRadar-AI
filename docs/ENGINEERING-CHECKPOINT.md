@@ -75,3 +75,8 @@ Local npm run lint, npm test (60 files) and npm run build passed. Run the manual
 G16b · Base ddffe12, probe 4954095. scripts/verify-runtime.py, src/{bitget-scanner,dashboard,gradar-token,infra-budget,maintenance,markets,provider-adapters,worker}.mjs, web/assets/app.{js,css}, test/{bitget-scanner,branding-token,infra-budget}.test.mjs and the status/guide updated. Local npm run lint, npm test (60 files), npm run build, node --test --test-isolation=none test/*.test.mjs (362/362) passed. CI and runtime checks next. Revert G16 changes to roll back. Leave the active ledger intact.
 
 G16c · Baseline correction on 72a9a55. Count case-sensitive Website, X and Telegram keys. 12 distinct assets had links. No code changes. Prior verification still applies.
+
+G16d · 9a63800 live follow-up. Normalize Bitget holder fractions before applying percentage thresholds. Preserve historical records, avoid scaling native percentage-point values or normalizing the same field twice.
+G16d · src/{bitget-budget,infra-budget,maintenance,markets,provider-adapters,worker}.mjs and test/{bitget-scanner,infra-budget}.test.mjs. Local node --test --test-isolation=none test/*.test.mjs passed 365/365, npm run lint, npm test (60 files) and npm run build passed. See status for deferred chart and budget findings. Verify CI then the deployed inspector. Revert this follow-up to roll back without modifying the ledger.
+
+G16e · f818971 follow-up in src/bitget-budget.mjs and test/bitget-scanner.test.mjs. Run 50843496078 confirmed 696 local charges including forfeited reservations. Isolated recovery now reserves one request instead of eight. No credits reset. Local lint, 366/366 individual tests, 60 test files and build passed. Verify the PR head, then runtime. Roll back with a revert.

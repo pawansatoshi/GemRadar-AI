@@ -358,7 +358,7 @@ test('FullInfo accepts exact Solana identities, preserves real fields and propag
   const item=result.items[0];
   assert.equal(item.warningAt,now);
   const key='solana:AbC';
-  const row=marketFeed({allCandidates:[{key,network:'solana',mint:'AbC'}]},{},{[key]:{...item,listed:{website:a.website},top10OwnerPct:18}},now).rows[0];
+  const row=marketFeed({allCandidates:[{key,network:'solana',mint:'AbC'}]},{},{[key]:{...item,listed:{website:a.website},providerShares:{at:new Date(now).toISOString(),top10:18}}},now).rows[0];
   assert.deepEqual([row.mcap,row.fdv,row.vol24,row.logo,row.links.Website,row.holderDist.top10,row.status],[10,14,8,a.icon,'https://example.org/',18,'fail']);
   assert.equal(row.gates.length,8);
   assert.equal(row.reviewed,false);
@@ -370,4 +370,41 @@ test('Kline rejects incomplete, duplicate or inconsistent candles and retains me
       [now-10000,1,2,1,1],[now-5000,1,1,1,2,1],[now,1,2,1,2,0],[now,1,2,1,2,1]
     ]}})});
   assert.deepEqual(r.candles,[{t:now,o:1,h:2,l:1,c:2,v:0}]);
+});
+
+test('Bitget fractions convert once while explicit percentage points stay unchanged',async()=>{
+ const {normalizeBitgetMarketItem}=await import('../src/provider-adapters.mjs');
+ const m=normalizeBitgetMarketItem({contract:'A',price:1,top10_holder_percent:'0.5',dev_holder_percent:1,insiderPct:0.15,sniper_holder_percent:2.5},'solana',now);
+ assert.deepEqual([m.top10HolderPct,m.devHolderPct,m.insiderPct,m.sniperPct],[50,100,0.15,2.5]);
+ const key='solana:A',top={allCandidates:[{network:'solana',mint:'A',key}]};
+ const marks={[key]:{top10OwnerPct:0.5}};
+ assert.equal(marketFeed(top,{},marks,now).rows[0].holderDist.top10,null);
+ marks[key].providerShares={top10:m.top10HolderPct,at:new Date(now).toISOString()};
+ assert.equal(marketFeed(top,{},marks,now).rows[0].gates.find(g=>g.key==='top10').state,'fail');
+ assert.equal(marketFeed(top,{},marks,now+900000).rows[0].holderDist.top10,null);
+});
+
+test('chart reservations survive eviction and leave the scheduled lease intact',async()=>{
+ const {admitChart,admitBitget,usage}=await import('../src/bitget-budget.mjs');
+ const state=new Map(),radar={get:k=>state.get(k),put:(k,v)=>state.set(k,v),env:{},infra:{
+  status:()=>({spentUnits:33384,coverageLimit:38000,mode:'recovery-only'}),
+  startCoverage:()=>true,checkpoint:()=>true}};
+ assert.equal(admitChart(radar,now).ok,true);
+ assert.equal(admitBitget(radar,now+5000).ok,true);
+ assert.equal(usage(radar,now+5000).charged,2);
+ delete radar.bitgetLease;
+ assert.equal(admitChart(radar,now+600000).ok,false);
+ assert.equal(admitChart(radar,now+900000).ok,true);
+ radar.infra.status=()=>({spentUnits:37000,coverageLimit:38000});
+ assert.equal(admitChart(radar,now+1800000).ok,false);
+});
+
+test('isolated recovery batches do not forfeit seven extra requests per eviction',()=>{
+ const state=new Map();
+ for(let i=0;i<4;i++){
+  const radar={get:k=>state.get(k),put:(k,v)=>state.set(k,v),env:{},infra:{status:()=>({mode:'recovery-only'})}};
+  assert.equal(admitBitget(radar,now+i*300000).ok,true);
+  assert.equal(usage(radar,now+i*300000).reserved,i+1);
+  assert.equal(usage(radar,now+i*300000).charged,i+1);
+ }
 });
