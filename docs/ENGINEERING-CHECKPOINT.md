@@ -1,3 +1,17 @@
+# GemRadar engineering handoff · PR #12 · 21 December 2026
+
+## Checkpoint 11
+
+Local Node 24 lint, 324 tests, dashboard build and service worker syntax passed. GitHub run 50663173847 passed 11 Chromium sizes before the 2560px dossier selector matched both the card chart and the inspector. Scoped all dossier chart controls to the inspector, preserving assertions. Check the newest run for Chromium, Firefox and WebKit before proceeding.
+
+The Android web foundation includes the existing manifest, install control, deep links, a typed public snapshot reader and schema, privacy information and an offline screen. Offline storage is restricted to a dated coverage count, never cached rankings or API responses. Device installation, Lighthouse and independent TypeScript compilation remain unverified.
+
+## Next verification
+
+1. Keep this branch as the sole writer. Run npm run lint, npm test, npm run build and scripts/verify-alpha-browser.mjs in all three engines. Inspect the actual failed step before editing.
+2. Before any release, verify the Worker bundle, index migration headroom and resource accounting against Cloudflare. Check the priority-only schedule under real loads and trace representative candidates across all chains. Full independent task clocks, remaining status and creator read costs, mobile performance and language parity remain open.
+3. No merge, deployment or flag activation without owner approval. Shadow transport is not provider parity. Require 24 hours of parity before considering collector activation. Verify live freshness for 30 minutes and stability for 24–48 hours. No production recovery claim.
+
 ## Checkpoint 10 · bounded recovery and collector isolation
 BNB and Ethereum persist gaps before cursor advance. One extra ten-block request per progressing scan can recover a prior range. Failed scans leave it queued. Audit selection now merges market marks. Shadow uses the existing batch, signs a redacted transport probe and records delivery metadata only in the collector. No independent 24h parity data. Live delta ingestion requires explicit on mode. Browser run 50662839427 reached System Health. The test must open the Advanced Diagnostics disclosure before checking the matrix. All prior assertions retained.
 
@@ -10,7 +24,7 @@ Run 50662101343 passed navigation and timed out waiting for the heading. Snapsho
 ## Checkpoint 7 · PR #12 · Codex
 Run 50659185776 timed out at goto line 105. Dynamic artwork, thumbnail and loading handlers now detach before a fallback. Local shell tests passed. GitHub CI must verify the full browser flow. Next inspect snapshot expiry, Option B rendering and paced refresh. No merge, deployment or flag change.
 
-# Engineering checkpoint (Claude lead engineer) — update after every verified change
+## Historical notes through checkpoint 6 (superseded above)
 
 Checkpoint 6 — 2026-12-20. Branch `claude/p0-read-amplification-and-pipeline`, draft PR #12. Commits: batch 1 `676ae5f`, batch 2 `5167064`, browser fix part 1 `3a7d83a`, browser fix part 2 `4a1210e`. Owner authorized pushing to this branch before full local tests. **Nothing merges to `main` or deploys without green CI + verifier run + owner approval** (deploy workflows run only on push to `main`; Vercel builds only `main`).
 Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in these two files govern; safety rules never relax.
@@ -35,29 +49,3 @@ Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in thes
 ## 2. Read-amplification work (R1–R4)
 Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. All unit tests (existing + new) passed in owner-verified CI for batch 2. Rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Still open in R2: status-builder rebuild frequency, `tgInboxStats()` (raw storage), creator-history OR query — need a real `worker.mjs` edit with a checkout.
 
-## 3. Remaining mission tasks — honest status
-| ID | Status | Why / next |
-|---|---|---|
-| S1 scheduler clocks, S2 MARKET_SPLIT shadow parity | NOT started | need edits inside `worker.mjs`/`collector.mjs` (API cannot patch a 226 KB file; no test environment); do in Claude Code/Codex/local (Guide §6–7) |
-| T1 Top 10 trace per chain (Option B) | NOT started | needs live `/api/events` data and the unreadable parts of `worker.mjs` |
-| U1 mobile UI/UX | load-time defects fixed (section 1); layout work needs `dashboard.mjs` edits | with a checkout |
-| A1 Android readiness | NOT started | plan: audit `brand-assets/manifest.webmanifest` (start_url, 192/512 icons, display), network-first/no-`/api` service worker registered post-load via the shell, TWA wrapper later (₹0); not implemented because an untested service worker can serve stale rankings |
-| V1 production verification | blocked | needs deploy approval and live data |
-
-## 4. Verification-only handoff (Gemini / Google AI Studio / Claude Code / local)
-Do not redesign or rewrite; verify, then report exact output. On the branch:
-```
-git fetch && git checkout claude/p0-read-amplification-and-pipeline && git pull
-npm run lint && npm test && npm run build
-node scripts/verify-alpha-browser.mjs              # needs: npm i playwright && npx playwright install chromium (BROWSER=firefox|webkit also)
-grep -c "telegram-web-app" dist/index.html          # expect 1 (inside the conditional loader only)
-grep -c "<link[^>]*fonts.googleapis" dist/index.html # expect 0
-grep -c 'onerror="this.src=' dist/index.html         # expect 0
-npx wrangler@4 deploy --dry-run --outdir /tmp/gemradar-bundle
-```
-Also open `dist/index.html` with the network blocked: it must reach `load` immediately. Report pass/fail counts and the first failing assertion verbatim.
-
-## 5. Open blockers for owner
-1. CI result of `4a1210e` on PR #12; if it fails, paste the failing log line (Claude cannot read logs).
-2. A checkout-capable agent for S1, S2, T1, U1, A1 and the remaining R2 edits in `worker.mjs`/`dashboard.mjs`.
-3. `/api/events` JSON + Cloudflare 3-day rows_read/written for calibration; approval before any merge/deploy.

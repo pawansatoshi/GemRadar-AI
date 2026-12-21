@@ -136,11 +136,11 @@ try{
 
       // Open dossier and test interactive SVG chart + explicit sampled price line
       await p.getByRole("button",{name:"Inspect"}).first().click();
-      await p.getByText("Token Price & Liquidity Timeline").waitFor();
-      await p.getByText("Sampled price line (OHLC unavailable)").waitFor();
-      await p.getByRole("button",{name:"1H",exact:true}).click();
-      await p.getByRole("button",{name:"Reset",exact:true}).first().click();
-      await p.getByRole("button",{name:"✕ Close"}).click();
+      await p.locator("#inspector").getByText("Token Price & Liquidity Timeline").waitFor();
+      await p.locator("#inspector").getByText("Sampled price line (OHLC unavailable)").waitFor();
+      await p.locator("#inspector").getByRole("button",{name:"1H",exact:true}).click();
+      await p.locator("#inspector").getByRole("button",{name:"Reset",exact:true}).click();
+      await p.locator("#inspector").getByRole("button",{name:"✕ Close"}).click();
     }
 
     if(viewport.width===360||viewport.width===1440){

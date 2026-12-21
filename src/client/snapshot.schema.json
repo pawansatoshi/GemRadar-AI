@@ -1,0 +1,23 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"GemRadar public snapshot",
+  "type":"object",
+  "required":["version","snapshotAt","publicTop10"],
+  "properties":{
+    "version":{"const":"v10-snapshot"},
+    "snapshotAt":{"type":"string","format":"date-time"},
+    "publicTop10":{"type":"array","maxItems":10,"items":{
+      "type":"object",
+      "required":["network","mint","rank","name","priceUsd","autonomousQualified","publicExpiresAt"],
+      "properties":{
+        "network":{"enum":["solana","bsc","ethereum"]},
+        "mint":{"type":"string","minLength":1},
+        "name":{"type":"string"},
+        "rank":{"type":"integer","minimum":1,"maximum":10},
+        "priceUsd":{"type":"number","exclusiveMinimum":0},
+        "autonomousQualified":{"const":true},
+        "publicExpiresAt":{"type":"integer"}
+      }
+    }}
+  }
+}

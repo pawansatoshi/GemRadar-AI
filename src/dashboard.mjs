@@ -666,6 +666,8 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
             <a href="mailto:gemradarai.support@gmail.com">gemradarai.support@gmail.com</a>
             <a href="https://gemradar-ai.vercel.app/" target="_blank" rel="noopener noreferrer">gemradar-ai.vercel.app</a>
             <a href="?view=brand">Media Kit</a>
+            <a href="/privacy.html">Privacy</a>
+            <button hidden id="install-app">Install GemRadar</button>
           </nav>
         </div>
         <small>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody, seed phrases, or trades. Website watchlist is local to this browser; Telegram watchlist is separate. $GRADAR has not launched unless verified on-chain; official token is strictly separated from independent V9 rankings.</small>
@@ -2379,7 +2381,7 @@ function hydrateFromSnapshot(s){
     scheduler:s.scheduler||null,
     announcementsPublic:Array.isArray(s.announcementsPublic)?s.announcementsPublic:[],
     evidencePolicy:s.evidencePolicy||null,
-    top10:Object.assign({},(data&&data.top10)||{},{
+    top10:Object.assign({},{
       policy:(s.evidencePolicy&&s.evidencePolicy.mode)||"option-b-v4",
       at:s.snapshotAt||new Date().toISOString(),
       evaluated:(s.counts&&s.counts.evaluated)||0,
@@ -2399,7 +2401,7 @@ function hydrateFromSnapshot(s){
 }
 async function load(){
   const seq=++loadSequence;
-  const needsFullEvents=Boolean((tab==="AI Top 10"&&rankView!=="live")||(tg&&tg.initData)||tab==="System Health"||tab==="Admin"||tab==="New"||tab==="Signals"||tab==="Discover");
+  const needsFullEvents=Boolean(deepLink||(tab==="AI Top 10"&&rankView!=="live")||(tg&&tg.initData)||tab==="System Health"||tab==="Admin"||tab==="New"||tab==="Signals"||tab==="Discover");
   try{
     if(!needsFullEvents){
       const sHeaders=new Headers();
@@ -2422,6 +2424,9 @@ async function load(){
           apiStale=!(age>=0&&age<240000);
           lastLoadedAt=Date.now();
           data=hydrateFromSnapshot(snap);
+          if(!apiStale&&Number.isSafeInteger(snap.counts?.evaluated)){
+            try{localStorage.setItem("gemradar-coverage",JSON.stringify({total:snap.counts.evaluated,at:Date.parse(snap.snapshotAt)}));}catch{}
+          }
           if(tab!=="Help")render();
           return;
         }
@@ -2435,7 +2440,7 @@ async function load(){
     if(!Array.isArray(j.events))throw Error();
     if(seq!==loadSequence)return;
     lastSnapshotEtag=null;pollFailures=0;dataSourceMode="events";
-    const age=Date.now()-Date.parse((j.top10&&j.top10.registry&&j.top10.registry.lastCycle&&j.top10.registry.lastCycle.at)||(j.top10&&j.top10.at)||"");
+    const age=Date.now()-Date.parse(j.top10?.at||j.top10?.registry?.lastCycle?.at||"");
     apiStale=!(age>=0&&age<240000);
     lastLoadedAt=Date.now();
     data=j;
@@ -2473,7 +2478,7 @@ document.addEventListener("keydown",ev=>{
 });
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="hidden"){clearTimeout(pollTimer);}
-  else if(Date.now()-lastLoadedAt>30000){load();loadTokenData();loadNews(false);}
+  else if(Date.now()-lastLoadedAt>30000){apiStale=true;render();load();loadTokenData();loadNews(false);}
   else{scheduleNextPoll();}
 });
 
@@ -2484,10 +2489,20 @@ if(reqView==="token"||reqView==="gradar")tab="Token";
 if(reqView==="brand"||reqView==="assets")tab="Brand Kit";
 if(reqView==="news")tab="News";
 if(reqView==="admin")tab="Admin";
-const requestedNetwork=new URLSearchParams(location.search).get("network");
+const deepLink=location.pathname.match(/^\/token\/(solana|bsc|ethereum)\/([a-zA-Z0-9]+)$/);
+const requestedNetwork=deepLink?.[1]||new URLSearchParams(location.search).get("network");
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
-const initial=new URLSearchParams(location.search).get("mint");
+const initial=deepLink?.[2]||new URLSearchParams(location.search).get("mint");
 if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
+if(location.protocol==="https:"&&!tg?.initData&&"serviceWorker" in navigator){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}),{once:true});
+  window.addEventListener("beforeinstallprompt",ev=>{
+    ev.preventDefault();
+    const install=$("install-app");
+    install.hidden=false;
+    install.onclick=async()=>{install.hidden=true;await ev.prompt();};
+  });
+}
 restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
 setInterval(()=>{
   if(document.visibilityState!=="visible")return;

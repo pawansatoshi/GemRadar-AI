@@ -42,22 +42,17 @@
     {
       "source": "/api/admin/announcements/:action",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/announcements/:action"
+    },
+    {
+      "source": "/api/v1/snapshot",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/snapshot"
+    },
+    {
+      "source": "/token/:chain/:mint",
+      "destination": "/index.html"
     }
   ],
   "headers": [
-    {
-      "source": "/api/snapshot",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=15, s-maxage=30, stale-while-revalidate=60"
-        },
-        {
-          "key": "Vary",
-          "value": "Accept-Encoding"
-        }
-      ]
-    },
     {
       "source": "/api/events",
       "headers": [
@@ -113,6 +108,32 @@
         {
           "key": "X-Content-Type-Options",
           "value": "nosniff"
+        }
+      ]
+    },
+    {
+      "source": "/api/snapshot",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=15, s-maxage=30, stale-while-revalidate=60"
+        },
+        {
+          "key": "Vary",
+          "value": "Accept-Encoding"
+        }
+      ]
+    },
+    {
+      "source": "/api/v1/snapshot",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=15, s-maxage=30, stale-while-revalidate=60"
+        },
+        {
+          "key": "Vary",
+          "value": "Accept-Encoding"
         }
       ]
     }

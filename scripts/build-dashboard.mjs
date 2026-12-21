@@ -16,3 +16,6 @@ if (existsSync("brand-assets")) {
     }
   }
 }
+
+for(const file of ["sw.js","privacy.html","snapshot.schema.json"])
+  await cp("src/client/"+file,"dist/"+file);
