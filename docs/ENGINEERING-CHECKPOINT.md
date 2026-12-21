@@ -54,3 +54,19 @@ Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in thes
 
 ## 2. Read-amplification work (R1–R4)
 Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. All unit tests (existing + new) passed in owner-verified CI for batch 2. Rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Still open in R2: status-builder rebuild frequency, `tgInboxStats()` (raw storage), creator-history OR query — need a real `worker.mjs` edit with a checkout.
+
+## BG1 — base d0c5e93
+Implement isolated Bitget-only scanner and mobile price history without switching production or migrating existing tables.
+BG1 branch feat/bitget-simple. Separate wrangler.bitget.jsonc, src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Lint, 335 Node tests and build passed. Chromium fixture smoke passed 360/412/1280 px. No authenticated trial or production cutover. Next validate quota and discovery ordering in isolation. Rollback by keeping trial flag off.
+
+## BG2 — base 26b379b
+Reduce upstream and browser reads, expose social links and observed movers, validate mobile and desktop.
+BG2 changes in src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, wrangler.bitget.jsonc, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Local npm run lint, npm test (337/337), npm run build and Wrangler 4.50 dry run passed. Chromium checks with fixtures and archived observations at 320, 360, 412, 768 and 1280 px passed. UTC day simulation used 1,008 calls. No live account quota, security coverage or 24h uptime verified. Production unchanged. Keep flag disabled pending shared quota validation. Next check production key allowance before trial.
+
+## BG3 — base ca50a1c
+Rebuild project link visibility and brand presentation on the isolated trial.
+BG3 updated src/simple-page.mjs, src/bitget-scanner.mjs and test/bitget-trial.test.mjs. Branded explorer distinguishes reported URLs, empty fields, unavailable metadata and excluded links. The local offline preview reconstructed links only from matching Bitget source records by chain and contract. Local npm run lint, 338/338 tests, npm run build and trial Wrangler dry run passed. Chromium 320, 360, 412, 768 and 1280 px passed with snapshot and fixtures. No ownership or reachability verification. Production unchanged. Rollback to ca50a1c in the isolated trial if needed. Next verify live Bitget coverage before rollout.
+
+## BG4 — PR 13 base 0f2c7f6 (local tree c1cdf03)
+Next: harden trial risk retention and field coverage, integrate a mobile market board into the original dashboard using shared snapshots. No production switch.
+Scanner phase: src/bitget-scanner.mjs, src/simple-page.mjs, test/bitget-trial.test.mjs. Targeted 10/10 passed including UTC simulation and 401/403. Revert this commit to undo. Next original UI and shared snapshot. No live trial.
