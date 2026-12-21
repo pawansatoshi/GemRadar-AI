@@ -65,3 +65,5 @@ Report real before/after rows per operation (use `daySqlReads`, `daySqlRowsWritt
 
 ## Gemini paste prompt
 "Continue the GemRadar AI mission. Read `docs/ENGINEERING-CHECKPOINT.md` and `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md` on the repo, then `git log -5` and current HEAD. Resume at the first task on the checkpoint board that is not done. Do not redo completed work; re-verify it with the listed command. Work on branch `claude/p0-read-amplification-and-pipeline`, run `node --test test/*.test.mjs` before each commit, open a PR, never push untested code to main, never deploy or enable flags without owner approval, keep ₹0 budget and all security gates. Update the checkpoint after every verified change."
+
+BG1 on feat/bitget-simple is a separate opt-in trial. Follow docs/BITGET-TRIAL.md for validation and rollback. Preserve production ranking and Telegram.

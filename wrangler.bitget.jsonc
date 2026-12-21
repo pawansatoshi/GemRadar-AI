@@ -1,0 +1,9 @@
+{
+  "name":"gemradar-bitget-trial",
+  "main":"src/bitget-trial.mjs",
+  "compatibility_date":"2026-01-01",
+  "vars":{"BITGET_ONLY":"false"},
+  "triggers":{"crons":["*/2 * * * *"]},
+  "durable_objects":{"bindings":[{"name":"SCANNER","class_name":"Scanner"}]},
+  "migrations":[{"tag":"bg1","new_sqlite_classes":["Scanner"]}]
+}

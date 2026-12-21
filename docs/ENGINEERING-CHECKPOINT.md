@@ -54,3 +54,7 @@ Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in thes
 
 ## 2. Read-amplification work (R1–R4)
 Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. All unit tests (existing + new) passed in owner-verified CI for batch 2. Rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Still open in R2: status-builder rebuild frequency, `tgInboxStats()` (raw storage), creator-history OR query — need a real `worker.mjs` edit with a checkout.
+
+## BG1 — base d0c5e93
+Implement isolated Bitget-only scanner and mobile price history without switching production or migrating existing tables.
+BG1 branch feat/bitget-simple. Separate wrangler.bitget.jsonc, src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Lint, 335 Node tests and build passed. Chromium fixture smoke passed 360/412/1280 px. No authenticated trial or production cutover. Next validate quota and discovery ordering in isolation. Rollback by keeping trial flag off.
