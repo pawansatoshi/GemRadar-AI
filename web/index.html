@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>GemRadar AI</title>
+  <script>if(!document.hidden&&navigator.onLine){window.firstMarketRead=fetch("/api/markets",{signal:AbortSignal.timeout(12000)}).then(r=>r.ok?r.json():null).catch(()=>null)}</script>
+  <link rel="preload" href="/assets/app.js" as="script">
   <meta name="description" content="GemRadar AI — security-first token discovery and research across Bitget Web3 markets.">
   <meta name="theme-color" content="#0A0B0E">
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">

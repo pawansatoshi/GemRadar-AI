@@ -25,6 +25,8 @@ try{
       const u=new URL(route.request().url());
       if(u.hostname!=='localhost')return route.abort();
       if(u.pathname.startsWith('/api/'))requests.push(u.pathname);
+      if(u.pathname==='/api/candles')return route.fulfill({json:{ok:true,at:new Date(now).toISOString(),candles:
+        Array.from({length:20},(_,i)=>({t:now-(20-i)*900000,o:1,h:2,l:1,c:2,v:i}))}});
       if(u.pathname==='/api/markets')return route.fulfill({json:feed});
       if(u.pathname==='/api/token')return route.fulfill({json:launched?
         {verified:true,launched:true,buyEnabled:true,identity:{network:'Solana',mintAddress:mint},market:{priceUsd:1,liquidityUsd:100,fetchedAt:new Date(now).toISOString()}}:
@@ -46,7 +48,15 @@ try{
       await page.goto('http://localhost/#/'+route);
       await page.waitForFunction(name=>document.title.toLowerCase().startsWith(name),route.startsWith('token')?'test':route);
       if(route==='saved')assert.equal(await page.locator('.trow').count(),1);
-      if(route.startsWith('token'))assert.equal(await page.locator('circle').count()>=2,true);
+      if(route.startsWith('token')){
+        await page.locator('svg.kline').waitFor();
+        assert.equal(await page.locator('[data-candle-i]').count(),20);
+        await page.locator('[data-zoom="in"]').click();
+        assert.ok(await page.locator('[data-candle-i]').count()<20);
+        await page.locator('svg.kline').hover();
+        assert.equal(await page.locator('#xh-v[hidden]').count(),0);
+        assert.equal(await page.locator('[data-tf]').count(),5);
+      }
       if(route==='research'){
         for(const k of ['gems','momentum','top']){
           await page.locator('[data-research="'+k+'"]').click();
@@ -59,7 +69,7 @@ try{
       if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))console.log(await page.evaluate(()=>[...document.querySelectorAll("body *")].filter(el=>el.getBoundingClientRect().right>innerWidth).slice(0,8).map(el=>[el.tagName,el.className,el.getBoundingClientRect().right])));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),route+' overflow '+width);
     }
-    assert.deepEqual(requests.sort(),['/api/markets','/api/token']);
+    assert.deepEqual(requests.sort(),['/api/candles','/api/markets','/api/token']);
     assert.equal(await page.locator('footer a[download]').count(),1);
     assert.equal(await page.locator('a[href*="owner"],script[src*="wallet"]').count(),0);
     launched=true;

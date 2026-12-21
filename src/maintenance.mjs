@@ -1,3 +1,4 @@
+import {selectWindow,observations} from './research-window.mjs';
 // A bounded maintenance pass on the existing Radar alarm. No second scanner.
 // It never promotes a token, refreshes an audit or changes a risk threshold.
 import {hotBatchForMarket,hotBatchForAudit} from "./adaptive-tiers.mjs";
@@ -80,6 +81,7 @@ function marketMark(e,m,extra=null){
   ...(providerSocial?{providerSocial}:{}),
   ...(/Bitget/i.test(m.source??"")?{providerShares:{at:market.checkedAt,top10:extra?.top10HolderPct??null,
     dev:extra?.devHolderPct??null,insider:extra?.insiderPct??null,sniper:extra?.sniperPct??null}}:{}),
+  ...(extra?.facts?{facts:extra.facts}:{}),
   ...(extra?.warningAt?{warningAt:extra.warningAt}:{}),
   ...(extra?.insiderPct!=null?{insiderPct:extra.insiderPct}:{}),
   ...(extra?.sniperPct!=null?{sniperPct:extra.sniperPct}:{}),
@@ -204,8 +206,8 @@ export async function maintain(radar,release,now=Date.now()){
   let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,missedKeys:[]};
   let bitgetAttempted=false;
   if(hasBitget&&!bitgetCooling){
-   const prioritized=hotBatchForMarket(records.filter(needFresh).map(e=>applyMark(e,saved[key(e)],now)),now,{windowMs:90000,protectedKeys:ranked,limit:50,minPerChain:10,includeCold:8,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
-   const bgBatch=prioritized.filter(needFresh).slice(0,50);
+   const window=selectWindow(records.filter(needFresh),saved,attempts,now,key,ranked);
+   const bgBatch=window.rows;
    if(bgBatch.length){
     bitgetAttempted=true;
     const reqEntries=bgBatch.map(e=>({chain:e.network,mint:e.mint}));
@@ -218,6 +220,7 @@ export async function maintain(radar,release,now=Date.now()){
       if(hit?.liveMarket?.priceUsd>0)bgMarks.push(marketMark(e,hit.liveMarket,hit));
       else missed.push(k);
      }
+     plan.slots=window.slots;
      bitgetRes={state:"ok",reason:null,retryAt:null,requested:bgBatch.length,returnedCount:bg.returnedCount??bg.items.length,pricedCount:bg.pricedCount??bgMarks.length,holdersCount:bg.holdersCount??0,socialCount:bg.socialCount??0,byChain:bg.byChain??{},schemaSample:bg.schemaSample??null,marks:bgMarks,missedKeys:missed};
     }else{
      bitgetRes={state:bg.state??"degraded",reason:bg.reason??null,retryAt:bg.retryAt??null,requested:bgBatch.length,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,marks:[],missedKeys:[]};
@@ -294,6 +297,8 @@ export async function maintain(radar,release,now=Date.now()){
    if(!existing||time(m)>time(existing)){
     const kept=existing?mergeAuditFields(existing,m):{};
     const baseMark=existing?{...(existing.warningAt?{warningAt:existing.warningAt}:{}),...m,...(kept.sellability?{sellability:kept.sellability}:{}),...(kept.thirdPartyRisk?{thirdPartyRisk:kept.thirdPartyRisk}:{}),...(kept.evmContractAudit?{evmContractAudit:kept.evmContractAudit}:{}),...(kept.top10OwnerPct!=null?{top10OwnerPct:kept.top10OwnerPct}:{}),...(kept.devHolderPct!=null?{devHolderPct:kept.devHolderPct}:{}),...(kept.holders!=null?{holders:kept.holders}:{}),...(kept.authorities?{authorities:kept.authorities}:{}),...(kept.name?{name:kept.name}:{}),...(kept.symbol?{symbol:kept.symbol}:{}),...(kept.isPoolContract?{isPoolContract:true}:{}),...(kept.identityStatus?{identityStatus:kept.identityStatus}:{})}:m;
+    baseMark.observations=observations(existing?.observations,m.liveMarket);
+    baseMark.discovery=existing?.discovery??(m.liveMarket?.priceUsd>0?{at:mt,price:m.liveMarket.priceUsd}:undefined);
     marks[k]=nextHist.length?{...baseMark,sampleHistory:nextHist}:baseMark;
    }else if(nextHist.length>prevHist.length){
     marks[k]={...existing,sampleHistory:nextHist};
@@ -339,7 +344,12 @@ export async function maintain(radar,release,now=Date.now()){
   // Bounded multi-chain automated GoPlus audits on full maintenance passes (up to 3 Hot targets, dirty-written to competitive_candidates).
   const auditUpdates=[];
   if(!venueOnly&&!radar.env?.PREVIEW_MODE&&radar.env?.GOPLUS_APP_KEY&&radar.env?.GOPLUS_APP_SECRET&&typeof radar.auditGoPlus==="function"){
-   const auditTargets=hotBatchForAudit(records,now,{limit:3});
+   const auditTargets=hotBatchForAudit(records.filter(e=>{
+    const m=marks[key(e)];
+    return !m?.warningAt&&!m?.thirdPartyRisk?.materialFlag&&
+      !(Date.parse(m?.sellability?.checkedAt)>now-900000&&
+        (e.network==="solana"?m.authorities:m.evmContractAudit));
+   }),now,{limit:3});
    for(const auditTarget of auditTargets){
     try{
      const gp=await radar.auditGoPlus(auditTarget.network,auditTarget.mint);
@@ -376,7 +386,7 @@ export async function maintain(radar,release,now=Date.now()){
   const freshIngestedCount=(bitgetRes.marks?.length??0)+(pairs.marks?.length??0)+catchupMarks.length+(sol.marks?.length??0);
   at=iso(Date.now());
   const lastMarketIngestionAt=freshIngestedCount>0?at:(previous.lastMarketIngestionAt??null);
-  checkpoint={...plan,at,finishedAt:at,durationMs:Math.max(0,Date.now()-now),lastMarketIngestionAt,state:"completed",attempts:tried,marks,
+  checkpoint={...plan,slots:plan.slots??previous.slots,at,finishedAt:at,durationMs:Math.max(0,Date.now()-now),lastMarketIngestionAt,state:"completed",attempts:tried,marks,
    assetBackoff:Object.fromEntries(Object.entries(assetBackoff).filter(([,v])=>v?.retryAt>now||(v?.misses>=1&&now-(v?.at??0)<3600000)).slice(0,300)),
    sources:{solana:{...detail(sol),curves:sol.marks?.length??0,curveState:sol.curveState},bsc:detail(bsc),ethereum:detail(ethereum),
     bitget:{state:bitgetRes.state,reason:bitgetRes.reason??null,retryAt:bitgetRes.retryAt??null,requested:bitgetRes.requested,received:bitgetRes.marks.length,returnedCount:bitgetRes.returnedCount??0,pricedCount:bitgetRes.pricedCount??bitgetRes.marks.length,holdersCount:bitgetRes.holdersCount??0,socialCount:bitgetRes.socialCount??0,byChain:bitgetRes.byChain??{},schemaSample:bitgetRes.schemaSample??null},
@@ -474,7 +484,7 @@ export async function priorityMarket(radar,now,heavyDue){
   const prior=marks[k]??{};
   const sample=marketSample(mark,at);
   const sampleHistory=[...(prior.sampleHistory??[]),...(sample?.venue?[sample]:[])].slice(-4);
-  marks[k]={...prior,...mark,sampleHistory};
+  marks[k]={...prior,...mark,sampleHistory,observations:observations(prior.observations,mark.liveMarket)};
   newest=Math.max(newest,at);updated++;
  }
  const activeKeys=new Set(active.map(r=>r.k));

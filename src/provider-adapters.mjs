@@ -386,6 +386,10 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
     if (!normalized) continue;
     if (opts.fullInfo && (!seen.has(BITGET_CHAINS[radarChain]+":"+normalized.mint) || chainTag!==BITGET_CHAINS[radarChain])) continue;
     if(opts.fullInfo){
+      const count=x=>{const n=finNum(x);return Number.isSafeInteger(n)&&n>=0?n:null;};
+      normalized.facts={at:stamp,rugs:count(item.dev_rug_coin_count),
+        launches:count(item.dev_issue_coin_count),locked:bitgetShare(item.lock_lp_percent)};
+
       const security=item.security;
       const match=security?.chain===chainTag&&typeof security.contract==="string"&&
         (chainTag==="sol"?security.contract:security.contract.toLowerCase())===normalized.mint;
@@ -503,7 +507,9 @@ export async function bitgetGetKline(chain, contract, period = "15m", size = 60,
     const v = finNum(Array.isArray(row) ? row[5] : row?.volume ?? row?.turnover ?? row?.v);
     if (!Number.isFinite(t) || o === null || h === null || l === null || c === null) continue;
     if(t<=0 || v===null || v<0 || h<Math.max(o,c) || l>Math.min(o,c) || candles.some(x=>x.t===t))continue;
-    candles.push({ t, o, h, l, c, v });
+    const buy=finNum(row?.buyTurnover),sell=finNum(row?.sellTurnover);
+    const split=buy!==null&&sell!==null&&buy>=0&&sell>=0?{buy,sell}:{};
+    candles.push({ t, o, h, l, c, v, ...split });
   }
   candles.sort((a, b) => a.t - b.t);
   return { ...res, period: safePeriod, candles: candles.slice(-120) };

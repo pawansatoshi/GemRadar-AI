@@ -75,3 +75,6 @@ G15 replaces the public build source with web/ on the existing Vercel project. U
 G16 · Use the G16 section of UNIFIED-EXECUTION-STATUS for the verified schema, bounded market refresh, test evidence and rollback. Preserve wallet-free access and the existing production targets.
 
 G16d · 9a63800. See G16d status for live evidence, the signed chart admission change and coverage pacing. Protect alarm headroom. Continue from fix/bitget-evidence.
+
+### G17 · Product utility
+Explore reads one shared snapshot independently of GRADAR. Device cache is for dated observations only. Revalidate before trusting decisions. Open an inspector to check automatic 15m OHLCV and change intervals to check cache and backoff. Distinguish sampled prices from candles. Compare same-source, same-venue observations for hourly trends. Keep unfinished Early Watchlist candidates out of qualified lists and Telegram rankings. The 20 priority, 15 newest and 15 rotating targets apply to available candidates. Never manufacture evidence to fill them.

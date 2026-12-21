@@ -7,7 +7,7 @@ const positive=x=>typeof x==='number'&&Number.isFinite(x)&&x>0?x:null;
 const nonNeg=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
 const MARKET_FRESH_MS=240000;
 const SECURITY_FRESH_MS=900000;
-const INTERNAL_EVENT_CODES=/^(ARCHIVE_CAPACITY|INTERNAL_|DEBUG_|BUDGET_DEFER|CURSOR_)/i;
+const INTERNAL_EVENT_CODES=/^(ARCHIVED?_CAPACITY|INTERNAL_|DEBUG_|BUDGET_DEFER|CURSOR_)/i;
 
 function mergePoints(lists,now){
   const byAt=new Map();
@@ -193,7 +193,7 @@ function buildGates({e,scanRow,flaggedAt,liq,mcap,holderDist,marketAt,now}){
   return gates;
 }
 
-export function marketFeed(top={},scan={},marks={},now=Date.now()){
+export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
   const rows=new Map();
   const scanByKey=new Map();
   for(const e of [...(scan.retained??[]),...(scan.rows??[])]){
@@ -255,7 +255,9 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
     const hist=(mark?.sampleHistory??[])
       .filter(p=>(!venue||p.venue===venue)&&positive(p.price)&&Date.parse(p.at)<=now)
       .map(p=>[Date.parse(p.at),p.price]);
-    const points=mergePoints([hist,Number.isFinite(at)&&positive(price)?[[at,price]]:[]],now);
+    const history=(mark?.observations??[]).filter(x=>x.at<=at&&x.venue===mark.liveMarket?.pairAddress&&x.source===mark.liveMarket?.source&&x.at>now-4500000);
+    const baseline=history.findLast(x=>at-x.at>=3600000&&at-x.at<=4200000);
+    const points=mergePoints([hist,history.map(x=>[x.at,x.price]),Number.isFinite(at)&&positive(price)?[[at,price]]:[]],now);
     const blocked=mark?.warningAt||scan.flagged?.[key]||e.tier==='rejected'||e.alpha?.critical?.length||e.automatedReview?.status==='FAIL_RISK';
     const observedStale=!hasFreshMarket&&Boolean(retained||Number.isFinite(mAt));
     const until=blocked||observedStale?null:expiry.get(key);
@@ -279,8 +281,16 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
       insider:number(e.insiderPct??current?.insider??scanRow?.insiderPct),
       sniper:number(e.sniperPct??current?.sniper??scanRow?.sniperPct),
     };
-    const gates=buildGates({e,scanRow,flaggedAt:mark?.warningAt??scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
+    const facts=mark?.facts, check=facts&&facts.at<=now&&now-facts.at<SECURITY_FRESH_MS?facts:null;
+    const checkedAt=check?new Date(check.at).toISOString():null;
+    const evidence={...e};
+    if(check?.rugs!=null&&check.launches!=null&&!e.devHistory&&!e.creatorHistory)
+      evidence.devHistory={rugs:check.rugs,launches:check.launches,source:'Bitget FullInfo',checkedAt};
+    if(check?.locked!=null&&!e.lpLock&&e.lpLockedPct==null)
+      evidence.lpLock={lockedPct:check.locked,source:'Bitget FullInfo',checkedAt};
+    const gates=buildGates({e:evidence,scanRow,flaggedAt:mark?.warningAt??scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
     const row={
+      active:slots?.keys?.includes(e.key)??false,
       chain:tags[e.network],address:e.mint,logo:lm.icon??scanRow?.logo??null,name:mark?.name||e.name,symbol:mark?.symbol||e.symbol,
       created:e.createdAt??e.poolCreatedAt,pool,launchpad:detectLaunchpad(e),
       at:number(at),price,source:hasFreshMarket?(m?.source??null):(retained?.source??null),
@@ -296,10 +306,10 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
       holders:nonNeg(e.holders?.count??lm.holders??retained?.holders??scanRow?.holders),
       circ:positive(lm.circulatingSupply??retained?.circ??scanRow?.circulatingSupply),
       supply:positive(lm.totalSupply??retained?.supply??scanRow?.totalSupply),
-      liq1h:positive(e.liquidity1h??mark?.liquidity1h),
-      holders1h:positive(e.holders1h??mark?.holders1h),
-      priceAtDiscovery:positive(e.baselinePrice??points[0]?.[1]),
-      discoveredAt:e.discoveredAt??e.observedAt??e.createdAt??points[0]?.[0]??null,
+      liq1h:positive(e.liquidity1h??mark?.liquidity1h??baseline?.liquidity),
+      holders1h:positive(e.holders1h??mark?.holders1h??baseline?.holders),
+      priceAtDiscovery:positive(e.baselinePrice??mark?.discovery?.price),
+      discoveredAt:e.discoveredAt??e.firstObserved??e.observedAt??mark?.discovery?.at??e.createdAt??null,
       stale:!hasFreshMarket&&!(until>now&&!observedStale),
       points,candles:normalizeCandles(mark?.candles??e.candles??scanRow?.candles),
       links,holderDist,gates,
@@ -320,6 +330,10 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
         stale:prior.stale??!(prior.at<=now&&now-prior.at<=MARKET_FRESH_MS),
         ch5m:!(prior.at<=now&&now-prior.at<=MARKET_FRESH_MS)?null:prior.ch5m,
       });
+    }
+    if(row.gates.some(g=>g.state==='fail')){
+      row.status='fail';row.until=null;
+      row.reason=row.gates.find(g=>g.state==='fail').detail;
     }
     rows.set(key,row);
   }
@@ -351,7 +365,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
   return {
     at:top.at,networks,views,rows:allRows,slower:scan.status==='degraded',
     events:publicEvents,
-    slotBreakdown:scan.slotBreakdown??null,
+    slotBreakdown:slots?.keys?{priority:slots.priority,newlyDiscovered:slots.newlyDiscovered,rotating:slots.rotating,total:slots.total,at:slots.at}:scan.slotBreakdown??null,
     scoringModel:{
       provisional:'provisional-eq4-v1',
       weights:{liqGrowth:0.25,holderGrowth:0.25,buyPressure:0.25,earlyStage:0.25},
