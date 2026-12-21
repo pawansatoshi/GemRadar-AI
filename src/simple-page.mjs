@@ -449,7 +449,9 @@ function render(){
  el('coin').replaceChildren(avatar(current));el('asset').textContent=label(current);el('network').textContent=names[current.chain];
  el('age').textContent=stale(current)?'Stale':archived?'Archived':'Updated '+time(points.at(-1)[0]);
  el('price').textContent=usd(points.at(-1)[1]);el('address').textContent=current.contract;
- el('evidence').textContent='Holders '+(current.holders??'unknown')+' · '+(current.risk==='flagged'?'Risk flagged':'Verification incomplete');
+ const usd=v=>Number.isFinite(v)?'$'+v.toLocaleString('en-US',{maximumSignificantDigits:5}):'—';
+ const m=current.market||{};
+ el('evidence').textContent='Market cap '+usd(m.marketCap)+' · FDV '+usd(m.fdv)+' · Liquidity '+usd(m.liquidityUsd)+' · 24h volume '+usd(m.volume24h)+' · Collected '+new Date(current.points.at(-1)[0]).toLocaleString()+' · Provider time unknown · Holders '+(current.holders??'unknown')+' · '+(current.risk==='flagged'?'Risk flagged':'Verification incomplete');
  el('social').replaceChildren(...channels.map(c=>chip(current,c,true)));
  el('linkCount').textContent=count(current)+' of 3 listed';
  el('notice').textContent=count(current)?'Bitget listings · Project ownership unverified.':'Unknown means no data. Excluded links failed our filters.';

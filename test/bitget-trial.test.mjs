@@ -88,3 +88,25 @@ test('link report distinguishes absent fields, empty values and rejected posts',
  assert.equal(linkReport({website:'https://example.com@127.0.0.1'}).states.Website,'excluded');
  assert.equal(linkReport({twitter:'https://x.com/example/status/123'}).states.X,'excluded');
 });
+for(const http of [401,403])test('auth cooldown '+http,async()=>{
+ let n=0;
+ const s=await collect({},env,now,async()=>{n++;return {ok:false,http}});
+ assert.equal(s.status,'degraded');
+ assert.equal(s.next,now+1800000);
+ assert.equal(await collect(s,env,now+120000),s);
+ assert.equal(n,1);
+});
+test('adverse evidence survives rotation and missing valuations remain null',async()=>{
+ const old={chain:'sol',contract:'old',audit:{at:now-60000,risk:true},points:[]};
+ const previous={rows:[...Array.from({length:99},(_,i)=>({chain:'sol',contract:'p'+i,points:[]})),old]};
+ const read=async(path,body)=>path.endsWith('historical-coins')?{ok:true,data:{tokenList:[{chain:'sol',contract:'new'}]}}:
+ path.endsWith('batchGetBaseInfo')?{ok:true,data:{list:body.list.map(r=>({...r,market:{price:1,liquidity:0,fdv:20,volume_usd_24h:11}}))}}:{ok:true,data:[]};
+ const s=await collect(previous,env,now,read);
+ assert.ok(!s.rows.some(r=>r.contract==='old'));
+ const t=await collect(s,env,now+600000,(p,b)=>p.endsWith('historical-coins')?{ok:true,data:{tokenList:[old]}}:read(p,b));
+ const view=snapshot(t,now+600000);
+ assert.equal(view.rows[0].risk,'flagged');
+ assert.deepEqual(view.rows[0].market,{marketCap:null,liquidityUsd:0,volume24h:11,fdv:20,collectedAt:now+600000,providerAt:null});
+ assert.equal(view.coverage.marketCap,0);
+ assert.equal(view.coverage.volume24h,100);
+});

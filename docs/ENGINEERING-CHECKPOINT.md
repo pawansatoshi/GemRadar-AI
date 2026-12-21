@@ -66,3 +66,7 @@ BG2 changes in src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs
 ## BG3 — base ca50a1c
 Rebuild project link visibility and brand presentation on the isolated trial.
 BG3 updated src/simple-page.mjs, src/bitget-scanner.mjs and test/bitget-trial.test.mjs. Branded explorer distinguishes reported URLs, empty fields, unavailable metadata and excluded links. The local offline preview reconstructed links only from matching Bitget source records by chain and contract. Local npm run lint, 338/338 tests, npm run build and trial Wrangler dry run passed. Chromium 320, 360, 412, 768 and 1280 px passed with snapshot and fixtures. No ownership or reachability verification. Production unchanged. Rollback to ca50a1c in the isolated trial if needed. Next verify live Bitget coverage before rollout.
+
+## BG4 — PR 13 base 0f2c7f6 (local tree c1cdf03)
+Next: harden trial risk retention and field coverage, integrate a mobile market board into the original dashboard using shared snapshots. No production switch.
+Scanner phase: src/bitget-scanner.mjs, src/simple-page.mjs, test/bitget-trial.test.mjs. Targeted 10/10 passed including UTC simulation and 401/403. Revert this commit to undo. Next original UI and shared snapshot. No live trial.

@@ -71,3 +71,4 @@ BG1 on feat/bitget-simple is a separate opt-in trial. Follow docs/BITGET-TRIAL.m
 BG2 updates the trial pace and UI. See docs/BITGET-TRIAL.md and the BG2 checkpoint for rollout limits and verification.
 
 BG3 distinguishes listed, missing, unknown and excluded URLs. Never convert link availability into verified ownership. See docs/ENGINEERING-CHECKPOINT.md.
+BG4 scanner: field coverage is per batch. Provider time unknown. At archive pressure admission stops. Never enable without storage and account checks.

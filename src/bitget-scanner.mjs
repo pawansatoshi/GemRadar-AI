@@ -1,4 +1,4 @@
-import {bitgetRequest} from './provider-adapters.mjs';
+import {bitgetRequest, normalizeBitgetMarketItem} from './provider-adapters.mjs';
 
 // https://web3.bitget.com/en/docs/authentication/supported-chains
 // Market support does not imply audit or exit coverage.
@@ -84,9 +84,9 @@ export function socials(item){
 
 export function snapshot(state={}, now=Date.now()){
   return {networks, status:state.status??'waiting', checked:state.checked??null,
-    next:state.next??null, calls:state.calls??0,
-    rows:(state.rows??[]).filter(r=>r.points.length).map(({chain,contract,symbol,points,holders,audit,links,states})=>({
-      chain,contract,symbol,points,holders,links:links??{},states:states??{},
+    next:state.next??null, calls:state.calls??0, coverage:state.coverage??null,
+    rows:(state.rows??[]).filter(r=>r.points.length).map(({chain,contract,symbol,points,holders,audit,links,states,market})=>({
+      chain,contract,symbol,points,holders,market:market??null,links:links??{},states:states??{},
       stale:now-points.at(-1)[0]>4*minute,
       risk:audit?.risk?'flagged':audit?.at>now-15*minute?'incomplete':'unknown'
     }))};
@@ -136,8 +136,13 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   }
   if(!Array.isArray(discovery?.tokenList))state.status='degraded';
   const discovered=unique((Array.isArray(discovery?.tokenList)?discovery.tokenList:[]).map(identity).filter(Boolean));
+  // Keep adverse evidence independent of market rotation. Stop admitting
+  // new identities before the bounded archive could lose a warning.
+  state.flagged??={};
+  for(const row of state.rows)if(row.audit?.risk)state.flagged[key(row)]??=row.audit.at;
+  const room=1000-Object.keys(state.flagged).length;
   const old=new Map(state.rows.map(r=>[key(r),r]));
-  const incoming=discovered.filter(r=>!old.has(key(r))).map(r=>({...r,points:[]}));
+  const incoming=(room>=100?discovered:[]).filter(r=>!old.has(key(r))).map(r=>({...r,points:[],audit:state.flagged[key(r)]?{at:state.flagged[key(r)],risk:true}:null}));
   // Retain continuity while reserving 20 slots for newly indexed assets.
   const pool=[...incoming.slice(0,old.size?20:100),...state.rows];
   const queues=networks.map(n=>pool.filter(r=>r.chain===n.chain));
@@ -150,18 +155,28 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   if(!Array.isArray(market?.list)){state.status='degraded';return state;}
   const matches=new Map(market.list.filter(identity).map(r=>[key(identity(r)),r]));
   let count=0;
+  const coverage={requested:rows.length,price:0,marketCap:0,fdv:0,volume24h:0,liquidityUsd:0,holders:0};
+  state.coverage=coverage;
   for(const row of rows){
     const item=matches.get(key(row));
     if(item)Object.assign(row,linkReport(item));
-    const price=num(item?.price??item?.market?.price);
+    const m=normalizeBitgetMarketItem(item,row.chain,now)?.liveMarket;
+    const price=m?.priceUsd;
     if(!Number.isFinite(price)||price<=0)continue;
+    row.market={collectedAt:now,providerAt:null};
+    for(const field of ['marketCap','fdv','volume24h','liquidityUsd']){
+      const value=m[field];
+      row.market[field]=Number.isFinite(value)&&value>=0?value:null;
+      if(row.market[field]!=null)coverage[field]++;
+    }
     row.points=[...row.points,[now,price]].slice(-60);
     row.symbol=typeof item.symbol==='string'?item.symbol.slice(0,24):null;
     const holders=num(item.holders);
     row.holders=Number.isSafeInteger(holders)&&holders>=0?holders:null;
-    count++;
+    if(row.holders!=null)coverage.holders++;
+    coverage.price=++count;
   }
-  if(count<rows.length)state.status='degraded';
+  if(room<100||count<rows.length)state.status='degraded';
   if(!count)return state;
   state.rows=rows;
   if(state.auditDue>now)return state;
@@ -176,6 +191,7 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
     if(!data||data.support!==1||data.checking!==false){state.status='degraded';continue;}
     // A market audit cannot prove sellability or creator ownership.
     row.audit={at:now,risk:!!row.audit?.risk||data.highRisk===true||num(data.highRisk)>0||num(data.riskCount)>0||!!data.riskChecks?.length||num(data.warnCount)>0||!!data.warnChecks?.length};
+    if(row.audit.risk)state.flagged[key(row)]??=now;
   }
   return state;
 }
