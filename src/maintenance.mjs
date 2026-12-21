@@ -218,7 +218,8 @@ export async function maintain(radar,release,now=Date.now()){
   const turn=chains[(scan-1)%3],geckoChain=chains[(scan-1)%3];
   const dexCooling=(radar.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now;
   const dexEligible=c=>{
-   const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e));
+   const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e)
+     &&(!hasBitget||bitgetRes.missedKeys.includes(key(e))||ranked.has(key(e))));
    return hotBatchForMarket(pool,now,{limit:30,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
   };
   const batch=dexEligible(turn).slice(0,30);
@@ -236,7 +237,7 @@ export async function maintain(radar,release,now=Date.now()){
    guarded(()=>venueOnly?radar.venueSol(curves):radar.maintenanceSol(curves,now)),
    ...["bsc","ethereum"].map(c=>guarded(()=>evm(radar,c,now,records.filter(e=>e.network===c),venueOnly))),
    venueOnly||!batch.length?{state:venueOnly?"deferred":"empty",marks:[]}:guarded(()=>dex(radar,turn,batch,{skipBitget:skipBgInDex})),
-   venueOnly?{state:"deferred"}:guarded(()=>gecko(radar,geckoChain))
+   venueOnly||hasBitget?{state:"deferred"}:guarded(()=>gecko(radar,geckoChain))
   ]);
   const catchupResults=[];
   if(!venueOnly&&catchupPlans.length&&(radar.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)<=Date.now()){
