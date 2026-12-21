@@ -2422,7 +2422,14 @@ export class Radar {
       const nowMs=Date.now();
       const ttl=period==="1m"||period==="5m"?300000:600000;
       this.klineCache??=new Map();
-      const hit=this.klineCache.get(cacheKey);
+      // One shared, bounded history cache per Radar object survives evictions.
+      const retained=previewMode?null:this.get?.("chart_window_v1")?.[cacheKey];
+      const hit=this.klineCache.get(cacheKey)??retained;
+      const fallback=(state,reason)=>hit&&nowMs-hit.at<86400000
+        ?json({...hit.payload,cached:true,stale:true})
+        :json({ok:false,period,state,reason,candles:[]});
+      this.pendingBars??=new Map();
+      if(this.pendingBars.has(cacheKey))return json(await this.pendingBars.get(cacheKey));
       if(hit&&nowMs-hit.at<ttl){
         return new Response(JSON.stringify({...hit.payload,cached:true}),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
       }
@@ -2434,7 +2441,7 @@ export class Radar {
       }
       const budget=bitgetUsage(this,nowMs);
       if(budget.charged>=budget.limit){
-        return json({ok:false,state:"budget-capped",reason:"Daily Bitget request budget reached; cached candles preserved.",period,candles:hit?.payload?.candles??[]});
+        return fallback("budget-capped","Market snapshots have priority");
       }
       // Chart admissions reserve a single persistent call, even after eviction.
       // Only cache misses for known assets are allowed to reach Bitget.
@@ -2444,14 +2451,31 @@ export class Radar {
       const infra=this.infra.status();
       if(!tracked||this.settings().paused||infra.overrun||infra.spentUnits+512>=infra.coverageLimit||
          this.chartNext>nowMs)
-        return json({ok:false,state:"deferred",candles:[]});
+        return fallback("deferred","No cached bars available for this interval");
       this.chartNext=nowMs+60000;
+      const pending=(async()=>{
       const res=await this.runAdapter("bitget-chart","bopenapi.bgwapi.io",({now,prior})=>
         bitgetGetKline(normChain,contract,period,60,this.env,{now,prior,timeout:6000}));
-      const payload=res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
+      return res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
         ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
         :{ok:false,state:res?.state??"unavailable",reason:res?.reason??"Bitget getKline returned fewer than 2 OHLCV bars for this token/timeframe.",period,at:new Date(nowMs).toISOString(),candles:[]};
-      if(!payload.ok)return json(payload);
+      })();
+      this.pendingBars.set(cacheKey,pending);
+      let payload;
+      try{payload=await pending;}finally{this.pendingBars.delete(cacheKey);}
+      if(!payload.ok)return fallback(payload.state,payload.reason);
+      if(!this.alarmRunning&&this.infra.startCoverage()){
+        try{
+          const window=this.get("chart_window_v1")??{};
+          const entries=Object.entries(window).filter(([k,v])=>k!==cacheKey&&nowMs-v.at<86400000).slice(-31);
+          this.put("chart_window_v1",Object.fromEntries([...entries,[cacheKey,{at:nowMs,payload}]]));
+        }catch(error){if(!(error instanceof BudgetExhausted))throw error;}
+        finally{
+          this.infra.coverageLeft=null;
+          if(!this.infra.commandDepth)this.infra.checkpoint();
+        }
+      }
+
       if(this.klineCache.size>=100){const oldest=this.klineCache.keys().next().value;if(oldest)this.klineCache.delete(oldest);}
       this.klineCache.set(cacheKey,{at:nowMs,payload});
       return new Response(JSON.stringify(payload),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
@@ -2467,7 +2491,8 @@ export class Radar {
       const top=age>=0&&age<15000&&nowMs<(prior.registry?.nextMarketExpiry??Infinity)?prior:this.top10();
       this.publicRankCache=top;
       if(path==="/markets"){
-        const feed=marketFeed(top,this.get("bitget_explore_v1")??{},this.get("coverage_v71")?.marks,nowMs);
+        const coverage=this.get("coverage_v71");
+        const feed=marketFeed(top,this.get("bitget_explore_v1")??{},coverage?.marks,nowMs,coverage?.slots);
         const budget=bitgetUsage(this,nowMs);
         if(budget.charged>=budget.limit)feed.slower=true;
         feed.announcements=listPublishedAnnouncements(this.ctx.storage.sql,5).map(({title,body,publishedAt})=>({title,body,publishedAt}));

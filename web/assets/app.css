@@ -449,3 +449,36 @@ html[dir="rtl"] .side-sec a, html[dir="rtl"] .linklike { text-align: right; }
 }
 
 .tlogo img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+.pulse{margin:12px 0 16px}
+.pulse-head{display:flex;gap:6px 15px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}
+.pulse-head span,.tape small{color:var(--text-2);font-size:12px}
+.tape{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.tape a{display:flex;align-items:center;gap:10px;padding:12px;background:var(--panel);border-radius:var(--radius);border:1px solid var(--line);color:inherit}
+.tape a:hover{border-color:var(--accent)}
+.tape a div{min-width:0;flex:1}
+.tape b,.tape small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spark{display:block;width:58px;height:18px;max-width:100%;pointer-events:none}
+.more{margin:14px auto;display:block}
+.research-detail{padding:14px;margin-top:12px}
+.research-detail summary{cursor:pointer;font-weight:600}
+@media(max-width:959px){
+.trow{grid-template-columns:minmax(90px,1.35fr) minmax(0,.85fr) minmax(0,1fr) minmax(44px,.9fr);grid-template-areas:"token token sec fav" "price ch mcap liq" "age vol soc soc"}
+.trow .c-vol{display:flex!important;grid-area:vol}
+.trow .c-age{align-items:flex-start;flex-direction:column!important;gap:0}
+.tape{display:flex;overflow:auto;scroll-snap-type:x mandatory}
+.tape a{flex:0 0 min(81%,265px);scroll-snap-align:start}
+}
+.tape a{text-decoration:none}
+.tape a:hover,.tape a:focus-visible{background:var(--panel-2)}
+.brief{margin-top:12px;padding:10px 14px;background:var(--panel);border-inline-start:3px solid var(--accent);border-radius:6px;font-size:14px}
+@media(max-width:600px){
+.main:has(.pulse) .page-head{margin-bottom:6px}
+.main:has(.pulse) .page-head p,.main:has(.pulse) .toolbar>.chips{display:none}
+.main:has(.pulse) .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+.main:has(.pulse) .toolbar .toolbar-right{grid-column:1/-1;justify-content:space-between}
+.main:has(.pulse) .toolbar .search{min-width:0;width:100%}
+.main:has(.pulse) .kpis{margin-bottom:8px}
+.pulse{margin:6px 0 10px}
+.tape a{padding:9px}
+.tape small:last-child{white-space:normal;line-height:1.35}
+}

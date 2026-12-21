@@ -293,7 +293,7 @@
     }
     return {
       research: researchLinks.filter((x) => x.pending || safeHref(x.url)),
-      trade: t.eval.status === "fail" ? [] : tradeLinks.filter((x) => x.pending || safeHref(x.url)),
+      trade: t.eval.status === "fail" ? [] : tradeLinks.filter((x) => !x.pending && safeHref(x.url)),
     };
   }
 
@@ -361,7 +361,7 @@
       <a class="trow-link" href="#/token/${esc(t.id)}" aria-label="Open ${esc(t.name)}"></a>
       <div class="c-token">${tokenLogo(t)}<div class="tname"><b>${esc(t.symbol)}${launchpadBadge(t)}</b><span class="faint">${t.stale ? (t.at ? "Stale · " + esc(fmtShortTime(t.at)) + " · " : "No quote · ") : ""}${esc(t.name)}</span></div></div>
       <div class="c-age"><span class="lbl">Age</span><span class="mono">${fmtAge(t.ageMin)}</span></div>
-      <div class="c-price"><span class="lbl">Price</span><span class="mono">${fmtPrice(t.price)}</span></div>
+      <div class="c-price"><span class="lbl">Price</span><span class="mono">${fmtPrice(t.price)}</span>${spark(t)}</div>
       <div class="c-ch"><span class="lbl">5m</span><span class="mono ${t.stale ? "" : cls(t.ch5m)}">${t.stale ? "—" : fmtPct(t.ch5m)}</span></div>
       <div class="c-mcap"><span class="lbl">MCap</span><span class="mono">${fmtUsd(t.mcap)}</span></div>
       <div class="c-liq"><span class="lbl">Liq</span><span class="mono">${fmtUsd(t.liq)}</span></div>
@@ -379,7 +379,63 @@
   const contract = (a) => `<div class="addr-row"><code>${esc(a)}</code><button class="btn copy" data-copy="${esc(a)}"><span>${esc(tr("copy"))}</span></button></div>`;
 
   /* ---------------- views ---------------- */
-  const ui = Object.assign({ chain: "all", sort: "new", hideRejected: true, q: "", filter: "all" }, store.get("explore", {}));
+  const ui = { chain:"all", sort:"new", hideRejected:false, q:"", filter:"all" };
+  let take=24;
+  const stateOf=t=>t.eval.status;
+  function spark(t){
+    const data=(t.points||[]).filter(([at,v])=>Number.isFinite(at)&&at<=Date.now()&&Number.isFinite(v)&&v>0);
+    if(data.length<2)return "";
+    const values=data.map(p=>p[1]),min=Math.min(...values),max=Math.max(...values);
+    const span=data.at(-1)[0]-data[0][0];
+    if(span<=0)return "";
+    const points=data.map(([at,v])=>[64*(at-data[0][0])/span,max===min?9:16-14*(v-min)/(max-min)].join(",")).join(" ");
+    return `<svg class="spark ${t.stale?"faint":cls(values.at(-1)-values[0])}" viewBox="0 0 64 18" role="img" aria-label="${values.length} sampled prices"><polyline points="${points}" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>`;
+  }
+  function early(){
+    return TOKENS.filter(t=>!failed&&!t.stale&&["missing","warn"].includes(stateOf(t))&&t.price>0&&t.liq>=5000&&
+      (t.vol24>0||t.ch5m>0||t.liq1h>0&&t.liq>t.liq1h)&&t.gates?.some(g=>g.state==="missing")&&!t.gates.some(g=>g.state==="fail"))
+      .sort((a,b)=>b.gates.filter(g=>g.state==="pass").length-a.gates.filter(g=>g.state==="pass").length||b.vol24-a.vol24).slice(0,5);
+  }
+  function watch(){
+    const picks=early();
+    return `<h2 class="h2">Early Watchlist · ${picks.length}</h2><p class="muted small">Unqualified · recent activity with at least $5K liquidity. Open a token to see what’s missing.</p>`+
+      (picks.map(t=>`<a class="held" href="#/token/${esc(t.id)}">${tokenLogo(t,32)}<div><b>${esc(t.symbol)}</b> · ${fmtUsd(t.liq)} liquidity · ${fmtUsd(t.vol24)} volume
+      <p>Needs ${esc(t.gates.filter(g=>g.state==="missing").slice(0,2).map(g=>g.label).join(" & "))}</p></div></a>`).join("")||'<p class="muted">No fresh candidates meet the watch criteria.</p>');
+  }
+  function insight(t){
+    const failure=t.gates?.find(g=>g.state==="fail"&&g.key==="top10")||t.gates?.find(g=>g.state==="fail");
+    if(failure)return failure.detail;
+    if(t.stale)return t.at?"Last quote "+fmtShortTime(t.at):"No price observation";
+    if(t.liq1h>0&&t.liq>=0)return fmtPct(100*(t.liq/t.liq1h-1))+" liquidity in 1h";
+    if(t.mcap>0&&t.liq>0)return (100*t.liq/t.mcap).toFixed(1)+"% liquidity / cap";
+    const pending=t.gates?.find(g=>g.state==="missing");return pending?pending.label+" pending":statusLabel(stateOf(t));
+  }
+  function evidenceAlerts(){
+    const items=[];
+    for(const t of TOKENS){
+      if(!t.at||t.at>Date.now()||Date.now()-t.at>86400000)continue;
+      const why=[];
+      if(alertPrefs.security&&t.active&&t.gates?.some(g=>g.state==="fail"))why.push(insight(t));
+      if(!t.stale&&alertPrefs.price&&saved.has(t.id)&&Math.abs(t.ch5m)>=5)why.push(fmtPct(t.ch5m)+" in 5m");
+      if(!t.stale&&alertPrefs.liquidity&&t.liq1h>0&&t.liq!=null&&t.liq/t.liq1h<=0.85)why.push(fmtPct(100*(t.liq/t.liq1h-1))+" liquidity in 1h");
+      if(why.length)items.push({t,why});
+    }
+    items.sort((a,b)=>Number(saved.has(b.t.id))-Number(saved.has(a.t.id))||b.t.at-a.t.at||b.t.vol24-a.t.vol24);
+    if(!items.length)return "";
+    return `<h2 class="h2">Recent observations</h2><div class="heldlist">${items.slice(0,5).map(({t,why})=>`<a class="held" href="#/token/${esc(t.id)}">${tokenLogo(t,30)}<div><b>${esc(t.symbol)}</b> · ${esc(when(t.at))}<p>${esc(why.join(" · "))}</p></div></a>`).join("")}</div>`;
+  }
+  function pulse(){
+    const priced=TOKENS.filter(t=>t.at&&t.price>0),fresh=priced.filter(t=>!t.stale);
+    const recent=TOKENS.filter(t=>t.discoveredAt&&new Date(t.discoveredAt).getTime()>=Date.now()-86400000&&new Date(t.discoveredAt).getTime()<=Date.now());
+    const slots=feed?.slotBreakdown;
+    const active=TOKENS.filter(t=>t.active);
+    const checked=active.reduce((n,t)=>n+t.gates.filter(g=>g.state!=="missing").length,0);
+    const ranked=priced.filter(t=>t.vol24>0).sort((a,b)=>Number(a.stale)-Number(b.stale)||b.vol24-a.vol24);
+    const rows=[...new Set([...early().slice(0,1),...ranked])].slice(0,3);
+    if(!TOKENS.length)return "";
+    return `<section class="pulse"><div class="pulse-head"><strong>Market activity</strong><span>${fresh.length} fresh · ${recent.length} discovered in 24h${slots?.total?" · "+slots.total+" in last batch":""}${active.length?" · "+checked+"/"+active.length*8+" checks reported":""}</span></div>
+      <div class="tape">${rows.map(t=>`<a href="#/token/${esc(t.id)}">${tokenLogo(t,30)}<div><b>${esc(t.symbol)}</b><small>${fmtUsd(t.vol24)} vol · 24h</small><small class="${t.stale?"faint":stateOf(t)==="fail"?"down":"muted"}">${t.stale?"Stale · ":""}${esc(insight(t))}</small></div>${spark(t)}</a>`).join("")}</div></section>`;
+  }
 
   function viewExplore() {
     const quick = [["all", tr("filter.all")], ["movers", tr("filter.movers")], ["new", tr("filter.new")], ["qualified", tr("filter.qualified")]];
@@ -388,7 +444,7 @@
     let list = TOKENS.slice();
     if (ui.chain !== "all") list = list.filter((t) => t.chain === ui.chain);
     if (ui.filter === "movers") list = list.filter((t) => !t.stale && t.ch5m > 0 && t.eval.status !== "fail");
-    else if (ui.filter === "new") list = list.filter((t) => t.ageMin != null && t.ageMin <= 1440);
+    else if (ui.filter === "new") list = list.filter((t) => t.discoveredAt && Date.now()-new Date(t.discoveredAt).getTime()>=0 && Date.now()-new Date(t.discoveredAt).getTime()<=86400000);
     else if (ui.filter === "qualified") list = list.filter((t) => t.eval.status === "pass");
     if (ui.hideRejected && ui.filter !== "qualified") list = list.filter((t) => t.eval.status !== "fail");
     if (ui.q) {
@@ -396,12 +452,13 @@
       list = list.filter((t) => t.name.toLowerCase().includes(q) || t.symbol.toLowerCase().includes(q) || t.address.toLowerCase().includes(q));
     }
     if (ui.sort === "trend") list = list.filter((t) => t.ch5m > 0 && t.eval.status !== "fail" && !t.stale);
-    const metric = (t) => (ui.sort === "new" ? t.createdMs : ui.sort === "trend" || ui.filter === "movers" && ui.sort === "new" ? t.ch5m : t[ui.sort]);
+    const metric = t => ui.sort==="trend"||ui.filter==="movers"&&ui.sort==="new"?t.ch5m:
+      ui.sort==="new"?t.createdMs??(t.discoveredAt?new Date(t.discoveredAt).getTime():null):t[ui.sort];
     list.sort((a, b) => (metric(b) ?? -Infinity) - (metric(a) ?? -Infinity));
     const counts = { pass: 0, warn: 0, fail: 0, missing: 0 };
     TOKENS.forEach((t) => { counts[t.eval.status] = (counts[t.eval.status] || 0) + 1; });
 
-    return heading(tr("explore.title"), tr("explore.desc")) +
+    return heading(tr("explore.title"), tr("explore.desc")) + pulse() +
       `<section class="kpis" aria-label="Firewall summary">
         <div class="kpi"><span class="faint">${esc(tr("kpi.tracked"))}</span><b class="mono">${TOKENS.length}</b></div>
         <div class="kpi"><span class="faint">${esc(tr("kpi.qualified"))}</span><b class="mono up">${counts.pass}</b></div>
@@ -420,7 +477,8 @@
           <label class="toggle"><input type="checkbox" id="hideRejected" ${ui.hideRejected ? "checked" : ""}><span>${esc(tr("hide.rejected"))}</span></label>
         </div>
       </div>
-      <div class="tlist" role="list">${listHead}${list.map(tokenRow).join("") || `<div class="empty">${esc(tr("empty.tokens"))}</div>`}</div>`;
+      <div class="tlist" role="list">${listHead}${list.slice(0,take).map(tokenRow).join("") || `<div class="empty">${feed?esc(tr("empty.tokens")):"Loading observed tokens…"} ${TOKENS.length?'<button class="btn" data-reset>Show all</button>':""}</div>`}</div>
+      ${list.length>take?`<button class="btn more" data-more>Show more · ${take} of ${list.length}</button>`:""}`;
   }
 
   function viewMovers() {
@@ -458,7 +516,7 @@
   }
 
   function heldCard(t) {
-    const blocking = (t.gates || []).filter((g) => g.state === "fail" || g.state === "warn" || g.state === "missing").slice(0, 3);
+    const blocking = (t.gates || []).slice().sort((a,b)=>Number(b.state==="fail")-Number(a.state==="fail")).filter((g) => g.state === "fail" || g.state === "warn" || g.state === "missing").slice(0, 3);
     return `<a class="held" href="#/token/${esc(t.id)}">${tokenLogo(t, 32)}<div><b>${esc(t.symbol)}</b> ${statusPill(t)}
       <p>${esc(t.reason || "More evidence needed")}</p>
       ${blocking.length ? `<ul>${blocking.map((g) => `<li><span class="g ${esc(g.state)}">${GATE_ICON[g.state] || "?"}</span><span><b>${esc(g.label)}:</b> ${esc(g.detail)}</span></li>`).join("")}</ul>` : ""}
@@ -473,12 +531,16 @@
     const held = TOKENS.filter((t) => t.eval.status === "warn" || t.eval.status === "missing");
     const rejected = TOKENS.filter((t) => t.eval.status === "fail");
     const slotInfo = feed?.slotBreakdown;
+    const reasons=new Map();
+    for(const t of TOKENS){
+      const label=t.gates?.find(g=>g.state==="fail")?.label??(t.stale?"Expired or missing price":t.gates?.find(g=>g.state==="missing")?.label);
+      if(label)reasons.set(label,(reasons.get(label)??0)+1);
+    }
+    const grouped=[...reasons.entries()].sort((a,b)=>b[1]-a[1]).slice(0,3);
+
     return heading(tr("research.title"), tr("research.desc")) +
       `<div class="chips" role="group" aria-label="Research list">${tab.map(([k, v]) => `<button class="chip" data-research="${k}" aria-pressed="${research === k}">${v}</button>`).join("")}</div>
-      <div class="model-banner">
-        <span><b>Provisional 25/25/25/25 model</b> · Equal-weight liquidity growth, holder growth, buy pressure, and early stage (after 8 mandatory security gates). Legacy <code>early-alpha-v3</code> shown where provisional inputs are unavailable.</span>
-        ${slotInfo ? `<span class="mono faint">Slots: ${slotInfo.priority ?? 0} priority · ${slotInfo.newlyDiscovered ?? 0} new · ${slotInfo.rotating ?? 0} rotating</span>` : ""}
-      </div>
+      ${slotInfo ? `<p class="muted small">Last research batch · ${slotInfo.priority} priority · ${slotInfo.newlyDiscovered} new · ${slotInfo.rotating} rotating</p>` : ""}
       <p class="notice">${{
         top: "Public Top 10 uses autonomous research and mandatory security checks (no manual project review required).",
         gems: "Elite Gems additionally require independent project review and early launch age.",
@@ -493,9 +555,12 @@
           <div class="rfoot mono">${fmtUsd(t.mcap)} cap · ${fmtUsd(t.liq)} liquidity · ${fmtPct(t.ch5m)} 5m</div>
         </div></li>`).join("")}</ol>
       <p class="muted"><b>${ranked.length} of 10</b> slots filled.${ranked.length === 0 ? " Waiting for tokens that pass all mandatory security gates with fresh market evidence." : ""}</p>
-      <h2 class="h2">${esc(tr("held.back"))} · ${held.length}</h2>
-      <div class="heldlist">${held.slice(0, 30).map(heldCard).join("") || `<div class="panel muted">No tokens currently held back.</div>`}</div>
-      ${rejected.length ? `<h2 class="h2">${esc(tr("rejected.title"))} · ${rejected.length}</h2><div class="heldlist">${rejected.slice(0, 20).map(heldCard).join("")}</div>` : ""}`;
+      ${grouped.length?`<div class="pulse-head"><strong>Leading blockers</strong>${grouped.map(([k,v])=>`<span>${esc(k)} · ${v}</span>`).join("")}</div>`:""}
+      ${watch()}
+      <details class="panel research-detail"><summary>${esc(tr("held.back"))} · ${held.length}</summary>
+      <div class="heldlist">${held.sort((a,b)=>Number(a.stale)-Number(b.stale)||b.liq-a.liq).slice(0,5).map(heldCard).join("")}</div></details>
+      <details class="panel research-detail"><summary>${esc(tr("rejected.title"))} · ${rejected.length}</summary>
+      <div class="heldlist">${rejected.sort((a,b)=>b.vol24-a.vol24).slice(0,5).map(heldCard).join("")}</div></details>`;
   }
 
   function news() {
@@ -529,7 +594,7 @@
           </div>
         </div>
       </div>
-      ${news()}<h2 class="h2">Recent decisions</h2>
+      ${news()}${evidenceAlerts()}<h2 class="h2">Recent decisions</h2>
       <ul class="feed">${(feed?.events || []).map((e) => {
         const id = String(e.key || "").replace(/^solana:/, "sol:").replace(/^ethereum:/, "eth:").replace(/^bsc:/, "bnb:");
         const t = byId[id];
@@ -547,12 +612,12 @@
       if (Array.isArray(r) && r.length >= 6) {
         const [t, o, h, l, c, v] = r.map(Number);
         if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
-          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v });
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v, buy:r.buy, sell:r.sell });
         }
       } else if (r && typeof r === "object") {
         const t = Number(r.t), o = Number(r.o), h = Number(r.h), l = Number(r.l), c = Number(r.c), v = Number(r.v);
         if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
-          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v });
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v, buy:r.buy, sell:r.sell });
         }
       }
     }
@@ -565,7 +630,7 @@
 
   function clampZoom(total, key) {
     if (chartZoom.key !== key) chartZoom = { key, span: Math.min(total, 60), offset: 0 };
-    const span = Math.max(Math.min(10, total), Math.min(total, Math.round(chartZoom.span || total)));
+    const span = Math.max(Math.min(2, total), Math.min(total, Math.round(chartZoom.span || total)));
     const maxOffset = Math.max(0, total - span);
     const offset = Math.max(0, Math.min(maxOffset, Math.round(chartZoom.offset || 0)));
     chartZoom = { key, span, offset };
@@ -577,7 +642,9 @@
     const key = candleKey(t, period);
     const prev = candleCache.get(key);
     if (prev?.loading) return;
-    if (!force && prev && Date.now() - (prev.fetchedAt || 0) < (period === "1m" || period === "5m" ? 300000 : 600000)) return;
+    if(candleCache.size>48)candleCache.delete(candleCache.keys().next().value);
+    if(t.candles?.length>=2&&period==="15m"&&!force)return;
+    if (!force && prev && Date.now() - (prev.fetchedAt || 0) < (prev.ok===false?60000:period === "1m" || period === "5m" ? 300000 : 600000)) return;
     candleCache.set(key, { loading: true, ok: false, state: "loading", reason: "Requesting live OHLCV candles from Bitget getKline…", candles: prev?.candles || [] });
     render();
     try {
@@ -593,16 +660,16 @@
           ok: Boolean(data.ok) && bars.length >= 2,
           state: data.state || (bars.length >= 2 ? "ok" : "unavailable"),
           reason: data.reason || (bars.length >= 2 ? "" : "Fewer than 2 genuine OHLCV bars returned."),
-          source: data.source || "Bitget Web3 getKline",
+          source: (data.stale?"Historical · ":"")+(data.source || "Bitget Web3 getKline"),
           at: data.at || null,
-          candles: bars,
+          candles: bars.length>=2?bars:prev?.candles||[],
           fetchedAt: Date.now(),
         });
       }
     } catch {
       candleCache.set(key, { loading: false, ok: false, state: "network-error", reason: "Unable to reach /api/candles (network timeout or offline).", candles: [], fetchedAt: Date.now() });
     }
-    if (route().name === "token" && route().arg === t.id) render();
+    if (route().name === "token" && route().arg === t.id && candleTf===period) render();
   }
 
   function candlestickSvg(rawCandles, t = null, meta = null) {
@@ -647,25 +714,29 @@
         <rect class="vb" x="${cx - cw / 2}" y="${yV(c.v || 0)}" width="${cw}" height="${vh}"/>
       </g>`;
     }).join("");
+    const split=candles.filter(c=>Number.isFinite(c.buy)&&Number.isFinite(c.sell)&&c.buy>=0&&c.sell>=0);
+    const buy=split.reduce((n,c)=>n+c.buy,0),sell=split.reduce((n,c)=>n+c.sell,0);
+    const pressure=buy+sell>0?`<p class="small muted">Buys accounted for <b>${(100*buy/(buy+sell)).toFixed(1)}%</b> of reported turnover across ${split.length} visible bars. Independent buyers unverified.</p>`:"";
     const srcLabel = meta?.source || "Bitget Web3 getKline";
-    return `<div class="pricebar" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><span class="faint small">${esc(srcLabel)} · ${candles.length}/${all.length} bars (${esc(candleTf)})${meta?.loading ? " · Refreshing…" : ""}</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${controls}${tools}</div></div>
+    return `<div class="pricebar" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><span class="faint small">${esc(srcLabel)} · ${candles.length}/${all.length} bars (${esc(candleTf)})${meta?.loading ? " · Refreshing…" : ""} · Latest bar ${esc(when(all.at(-1).t))}</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${controls}${tools}</div></div>
       <div class="chart" data-candles="${esc(JSON.stringify(candles))}" data-total-candles="${all.length}" data-candle-key="${esc(key)}">
         <svg class="kline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token OHLC candlestick chart. Scroll to zoom and drag to pan.">
           ${grid}${bars}
           <line class="lastline" x1="8" x2="${W - 62}" y1="${lastY}" y2="${lastY}"/>
           <rect class="lasttag" x="${W - 60}" y="${lastY - 9}" width="58" height="18" rx="4"/>
           <text class="lasttxt" x="${W - 31}" y="${lastY + 3}" text-anchor="middle">${esc(fmtPrice(last.c))}</text>
+          <line class="xh" id="xh-h" x1="12" x2="542" y1="0" y2="0" hidden/>
           <line class="xh" id="xh-v" x1="0" x2="0" y1="${pTop}" y2="${vBot}" hidden/>
         </svg>
         <div class="ohlc mono small" id="ohlc-readout">${esc(fmtShortTime(last.t))} · O ${fmtPrice(last.o)} · H ${fmtPrice(last.h)} · L ${fmtPrice(last.l)} · C ${fmtPrice(last.c)} · Vol ${fmtUsd(last.v)}</div>
-        <small class="faint">Drag horizontally to pan · Scroll or use +/− to zoom · Hover for OHLC readout</small>
+        ${pressure}<small class="faint">Drag horizontally to pan · Scroll or use +/− to zoom · Hover for OHLC readout</small>
       </div>`;
   }
 
   function chart(points = [], candles = null, t = null, meta = null) {
     const cached = t ? candleCache.get(candleKey(t, candleTf)) : null;
     const activeMeta = meta || cached || null;
-    const activeCandles = normCandles(activeMeta?.candles?.length >= 2 ? activeMeta.candles : candles);
+    const activeCandles = normCandles(activeMeta?.candles?.length >= 2 ? activeMeta.candles : candleTf==="15m"?candles:null);
     if (activeCandles.length >= 2) return candlestickSvg(activeCandles, t, activeMeta);
 
     const tfs = ["1m", "5m", "15m", "1h", "4h"];
@@ -676,12 +747,10 @@
     const data = historical ? valid : inRange;
     const controls = `<div class="pricebar" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><div class="chips">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>${tfBar}</div>`;
     const noteText = activeMeta?.loading
-      ? "Loading live OHLCV candles from Bitget getKline…"
-      : activeMeta?.reason
-        ? `OHLCV unavailable (${activeMeta.state || "unavailable"}): ${activeMeta.reason}`
-        : "OHLCV candlesticks load on demand from live Bitget getKline data. Select a timeframe or click Load candles — no synthetic candles are generated.";
-    const note = t ? `<div class="candle-note"><span>${esc(noteText)}</span><button class="btn sm" type="button" data-candle-retry="1"${activeMeta?.loading ? " disabled" : ""}>${activeMeta?.loading ? "Loading…" : activeMeta ? "Retry candles" : "Load OHLCV candles"}</button></div>` : "";
-    if (data.length < 2) return controls + '<p class="muted">Waiting for two comparable price observations. Full OHLC candlesticks appear only when real candle data is returned by the provider.</p>' + note;
+      ? "Checking for candles…"
+      : activeMeta ? "No current candles for this interval. " + (data.length>=2?"Showing observed prices.":"Try another interval later.") : "Checking for candles…";
+    const note = t ? `<div class="candle-note">${esc(noteText)}</div>` : "";
+    if (data.length < 2) return controls + '<p class="muted">Fewer than two comparable prices are available.</p>' + note;
     const prices = data.map((p) => p[1]), low = Math.min(...prices), high = Math.max(...prices);
     const x = (tm) => 12 + 576 * (tm - data[0][0]) / (data.at(-1)[0] - data[0][0] || 1);
     const y = (p) => (high === low ? 100 : 182 - 160 * (p - low) / (high - low));
@@ -705,6 +774,7 @@
 
   function viewToken(id) {
     const t = byId[id];
+    if (!t&&!feed&&!failed) return '<p class="panel">Loading token observations…</p>';
     if (!t) return `<a class="btn" href="#/explore">← Explore</a><p class="panel" style="margin-top:12px">This contract is unavailable in the current snapshot.</p>`;
     const ch = CHAINS[t.chain] || { name: t.chain, short: t.chain.toUpperCase(), color: "#387990" };
     const gates = Array.isArray(t.gates) ? t.gates : [];
@@ -733,6 +803,7 @@
         <div class="dactions">${favBtn(t)}<button class="btn" id="shareBtn">${ICON.share}<span>${esc(tr("share"))}</span></button></div>
       </div>
       ${contract(t.address)}
+      <p class="brief"><b>${gates.filter(x=>x.state==="pass").length}/8 passed</b> · ${esc(insight(t))}${missingEv.length?" · "+missingEv.length+" checks pending":""}</p>
       <div class="dgrid">
         <section class="panel chart-panel">
           <div class="pricebar">
@@ -1005,6 +1076,7 @@
     const activeNav = r.name === "token" || r.name === "movers" ? "explore" : r.name;
     document.querySelectorAll("[data-nav]").forEach((a) => a.setAttribute("aria-current", a.dataset.nav === activeNav ? "page" : "false"));
     const t = r.name === "token" && byId[r.arg];
+    if(t&&!failed)queueMicrotask(()=>{if(route().name==="token"&&route().arg===t.id)fetchCandles(t,candleTf);});
     document.title = t ? `${t.symbol} — GemRadar AI` : `${r.name[0].toUpperCase() + r.name.slice(1)} — GemRadar AI`;
   }
 
@@ -1014,6 +1086,8 @@
     if (fav) { e.preventDefault(); toggleSaved(fav.dataset.fav); return; }
     const chip = e.target.closest("[data-chain]");
     if (chip) { ui.chain = ui.chain === chip.dataset.chain ? "all" : chip.dataset.chain; store.set("explore", ui); render(); return; }
+    if(e.target.closest("[data-more]")){take+=24;render();return;}
+    if(e.target.closest("[data-reset]")){Object.assign(ui,{chain:"all",sort:"new",hideRejected:false,q:"",filter:"all"});take=24;render();return;}
     const flt = e.target.closest("[data-filter]");
     if (flt) { ui.filter = flt.dataset.filter; store.set("explore", ui); render(); return; }
     const choice = e.target.closest("[data-research],[data-range],[data-tf]");
@@ -1021,8 +1095,7 @@
       if (choice.dataset.range) windowMinutes = Number(choice.dataset.range);
       else if (choice.dataset.tf) {
         candleTf = choice.dataset.tf;
-        const t = route().name === "token" ? byId[route().arg] : null;
-        if (t) { fetchCandles(t, candleTf, false); return; }
+        render();return;
       } else research = choice.dataset.research;
       render();
       return;
@@ -1039,7 +1112,7 @@
       const total = Number(box?.dataset?.totalCandles) || 60;
       const key = box?.dataset?.candleKey || chartZoom.key;
       const cur = clampZoom(total, key);
-      if (zbtn.dataset.zoom === "in") chartZoom = { key, span: Math.max(10, Math.round(cur.span * 0.72)), offset: cur.offset };
+      if (zbtn.dataset.zoom === "in") chartZoom = { key, span: Math.max(2, Math.round(cur.span * 0.72)), offset: cur.offset };
       else if (zbtn.dataset.zoom === "out") chartZoom = { key, span: Math.min(total, Math.round(cur.span * 1.4)), offset: cur.offset };
       else chartZoom = { key, span: Math.min(total, 60), offset: 0 };
       render();
@@ -1112,11 +1185,16 @@
       const relX = Math.max(0, Math.min(1, ((e.clientX - rect.left) / rect.width * 600 - 12) / 530));
       const idx = Math.max(0, Math.min(candles.length - 1, Math.floor(relX * candles.length)));
       const c = candles[idx];
+      const yh=$("#xh-h",svg);
+      if(yh){
+        const y=Math.max(10,Math.min(192,(e.clientY-rect.top)*svg.viewBox.baseVal.height/rect.height));
+        yh.setAttribute("y1",y);yh.setAttribute("y2",y);yh.removeAttribute("hidden");
+      }
       const xh = $("#xh-v", svg);
       if (xh) {
         const step = 530 / candles.length;
         const cx = 12 + idx * step + step / 2;
-        xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.hidden = false;
+        xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.removeAttribute("hidden");
       }
       readout.textContent = `${fmtShortTime(c.t)} · O ${fmtPrice(c.o)} · H ${fmtPrice(c.h)} · L ${fmtPrice(c.l)} · C ${fmtPrice(c.c)} · Vol ${fmtUsd(c.v)}`;
     } catch {}
@@ -1131,7 +1209,7 @@
     const key = box?.dataset?.candleKey || chartZoom.key;
     const cur = clampZoom(total, key);
     const factor = e.deltaY > 0 ? 1.2 : 0.82;
-    const nextSpan = Math.max(10, Math.min(total, Math.round(cur.span * factor)));
+    const nextSpan = Math.max(2, Math.min(total, factor>1?Math.ceil(cur.span * factor):Math.floor(cur.span * factor)));
     if (nextSpan !== cur.span) {
       chartZoom = { key, span: nextSpan, offset: Math.min(Math.max(0, total - nextSpan), cur.offset) };
       render();
@@ -1197,7 +1275,7 @@
       };
     });
     byId = Object.fromEntries(TOKENS.map((t) => [t.id, t]));
-    $("#connection").textContent = failed ? "Feed unavailable · retained observations are stale. Rankings hidden." : feed ? "" : "Loading market observations…";
+    $("#connection").textContent = failed ? (feed?.rows?.length?"Last observations · rankings hidden until refreshed":"Feed unavailable. Retrying automatically.") : feed ? "" : "Loading market observations…";
     $("#quote").textContent = !coin ? "Launch status unavailable" : launched() ? (coin.stale ? "Market unavailable" : fmtPrice(coin.market?.priceUsd)) : coin.statusLabel;
     render();
   }
@@ -1211,13 +1289,27 @@
     if (busy || document.hidden || !navigator.onLine) return;
     busy = true;
     try {
-      const [markets, token] = await Promise.allSettled([json("/api/markets"), Date.now() >= tokenDue ? json("/api/token") : coin]);
-      if (Date.now() >= tokenDue) {
-        coin = navigator.onLine ? token.value : null;
-        tokenDue = Date.now() + (coin && !coin.launched ? 300000 : 60000);
+      if(Date.now()>=tokenDue){
+        tokenDue=Date.now()+60000;
+        json("/api/token").then(value=>{
+          coin=navigator.onLine?value:null;
+          if(coin&&!coin.launched)tokenDue=Date.now()+300000;
+        }).catch(()=>{coin=null;}).finally(()=>{
+          $("#quote").textContent=!coin?"Launch status unavailable":launched()?(coin.stale?"Market unavailable":fmtPrice(coin.market?.priceUsd)):coin.statusLabel;
+          if(route().name==="gradar")render();
+        });
       }
-      failed = !Array.isArray(markets.value?.rows) || !navigator.onLine;
-      if (!failed) feed = markets.value;
+      const pending=window.firstMarketRead;
+      delete window.firstMarketRead;
+      const markets=await (pending??json("/api/markets").catch(()=>null));
+      failed=!Array.isArray(markets?.rows)||!navigator.onLine||(!markets.rows.length&&!!feed?.rows?.length);
+      if(!failed){
+        feed=markets;
+        const snapshot=feed.rows.filter(r=>r.price>0).sort((a,b)=>b.at-a.at).slice(0,50)
+          .map(({chain,address,name,symbol,at,created,price,liq,mcap,vol24,status,points})=>({chain,address,name,symbol,at,created,price,liq,mcap,vol24,
+            status:status==="fail"?"fail":"missing",stale:true,points:points?.slice(-6)??[],links:{},gates:[]}));
+        if(snapshot.length)store.set("lastObservations",{at:Date.now(),rows:snapshot});
+      }
       project();
     } finally { busy = false; }
   }
@@ -1231,6 +1323,13 @@
   setTheme(store.get("theme", "dark"));
   applyLang(lang);
   updateSavedBadge();
+  const recent=store.get("lastObservations",null);
+  if(route().name==="explore"&&recent?.at<=Date.now()&&recent.at>Date.now()-86400000&&Array.isArray(recent.rows)){
+    const rows=recent.rows.filter(r=>r&&typeof r.address==="string"&&typeof r.symbol==="string"&&typeof r.name==="string"&&
+      [r.price,r.liq,r.vol24,r.mcap,r.at].every(v=>v==null||Number.isFinite(v))&&Array.isArray(r.points)&&r.points.every(Array.isArray));
+    feed={rows:rows.map(r=>({chain:r.chain,address:r.address,name:r.name,symbol:r.symbol,at:r.at,created:r.created,price:r.price,liq:r.liq,mcap:r.mcap,vol24:r.vol24,points:r.points,links:{},gates:[],logo:null,active:false,until:null,stale:true,status:r.status==="fail"?"fail":"missing"}))};
+    failed=true;
+  }
   project();
   refresh();
 
