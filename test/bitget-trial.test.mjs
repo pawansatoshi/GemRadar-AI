@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collect,networks,snapshot} from '../src/bitget-scanner.mjs';
+import {collect,networks,snapshot,linkReport} from '../src/bitget-scanner.mjs';
 import trial,{Scanner} from '../src/bitget-trial.mjs';
 const env={BITGET_ONLY:'true'}, now=Date.UTC(2026,11,21);
 const tokens=networks.map(n=>({chain:n.chain,contract:'TokenA'}));
@@ -77,4 +77,14 @@ test('low limits and untrusted links fail closed',async()=>{
    return res;
  });
  assert.deepEqual(snapshot(result,now).rows[0].links,{X:'https://x.com/gemradar_ai'});
+});
+
+test('link report distinguishes absent fields, empty values and rejected posts',()=>{
+ assert.deepEqual(linkReport({website:'https://truthsocial.com/@name/posts/123',telegram:null}).states,
+   {Website:'excluded',X:'unknown',Telegram:'missing'});
+ assert.deepEqual(linkReport({twitter:'https://x.com/home',website:'https://pump.fun/',telegram:'https://t.me/share/url'}).links,{});
+ assert.deepEqual(linkReport({twitter:'https://twitter.com/naboxwallet',website:'https://nabox.io/',telegram:'https://t.me/naboxcommunity'}).states,
+   {Website:'listed',X:'listed',Telegram:'listed'});
+ assert.equal(linkReport({website:'https://example.com@127.0.0.1'}).states.Website,'excluded');
+ assert.equal(linkReport({twitter:'https://x.com/example/status/123'}).states.X,'excluded');
 });

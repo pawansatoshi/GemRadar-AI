@@ -62,3 +62,7 @@ BG1 branch feat/bitget-simple. Separate wrangler.bitget.jsonc, src/bitget-scanne
 ## BG2 — base 26b379b
 Reduce upstream and browser reads, expose social links and observed movers, validate mobile and desktop.
 BG2 changes in src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, wrangler.bitget.jsonc, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Local npm run lint, npm test (337/337), npm run build and Wrangler 4.50 dry run passed. Chromium checks with fixtures and archived observations at 320, 360, 412, 768 and 1280 px passed. UTC day simulation used 1,008 calls. No live account quota, security coverage or 24h uptime verified. Production unchanged. Keep flag disabled pending shared quota validation. Next check production key allowance before trial.
+
+## BG3 — base ca50a1c
+Rebuild project link visibility and brand presentation on the isolated trial.
+BG3 updated src/simple-page.mjs, src/bitget-scanner.mjs and test/bitget-trial.test.mjs. Branded explorer distinguishes reported URLs, empty fields, unavailable metadata and excluded links. The local offline preview reconstructed links only from matching Bitget source records by chain and contract. Local npm run lint, 338/338 tests, npm run build and trial Wrangler dry run passed. Chromium 320, 360, 412, 768 and 1280 px passed with snapshot and fixtures. No ownership or reachability verification. Production unchanged. Rollback to ca50a1c in the isolated trial if needed. Next verify live Bitget coverage before rollout.

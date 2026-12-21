@@ -49,6 +49,17 @@ function identity(row){
 }
 const minute=60000;
 const prefix='/bgw-pro/market/v3/';
+const linkFields={Website:'website', X:'twitter', Telegram:'telegram'};
+export function linkReport(item){
+  const links=socials(item);
+  const states={};
+  for(const [label,field] of Object.entries(linkFields)){
+    const value=item[field];
+    states[label]=links[label]?'listed':!Object.hasOwn(item,field)?'unknown':
+      value==null||String(value).trim()===''?'missing':'excluded';
+  }
+  return {links,states};
+}
 export function socials(item){
   const result={};
   for(const [label,raw,hosts] of [
@@ -60,6 +71,11 @@ export function socials(item){
       const host=url.hostname.replace(/^www\./,'');
       if(url.protocol!=='https:'||url.username||url.password||url.port||!host.includes('.')||
         /^[0-9.]+$/.test(host)||host.endsWith('.local')||(hosts&&(!hosts.includes(host)||url.pathname==='/')))continue;
+      if(label==='Website'&&/(^|\.)(twitter\.com|x\.com|t\.me|telegram\.me|truthsocial\.com|pump\.fun|instagram\.com|facebook\.com|linktr\.ee|youtube\.com|discord\.gg|tiktok\.com|t\.co|bit\.ly)$/.test(host))continue;
+      if(label==='X'&&(!/^\/[a-z0-9_]{1,15}\/?$/i.test(url.pathname)||/^\/(home|intent|share|i|search|explore|settings|login|messages)\/?$/i.test(url.pathname)))continue;
+      if(label==='Telegram'&&(!/^\/(?:[a-zA-Z0-9_]{4,32}|\+[a-zA-Z0-9_-]+|joinchat\/[a-zA-Z0-9_-]+)\/?$/.test(url.pathname)||/^\/(share|proxy|socks|login|addstickers)\/?$/i.test(url.pathname)))continue;
+      if(host.endsWith('.localhost')||host.endsWith('.internal')||host.endsWith('.invalid'))continue;
+      if(hosts){url.search='';url.hash='';}
       result[label]=url.href;
     }catch{}
   }
@@ -69,8 +85,8 @@ export function socials(item){
 export function snapshot(state={}, now=Date.now()){
   return {networks, status:state.status??'waiting', checked:state.checked??null,
     next:state.next??null, calls:state.calls??0,
-    rows:(state.rows??[]).filter(r=>r.points.length).map(({chain,contract,symbol,points,holders,audit,links})=>({
-      chain,contract,symbol,points,holders,links:links??{},
+    rows:(state.rows??[]).filter(r=>r.points.length).map(({chain,contract,symbol,points,holders,audit,links,states})=>({
+      chain,contract,symbol,points,holders,links:links??{},states:states??{},
       stale:now-points.at(-1)[0]>4*minute,
       risk:audit?.risk?'flagged':audit?.at>now-15*minute?'incomplete':'unknown'
     }))};
@@ -136,11 +152,11 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   let count=0;
   for(const row of rows){
     const item=matches.get(key(row));
+    if(item)Object.assign(row,linkReport(item));
     const price=num(item?.price??item?.market?.price);
     if(!Number.isFinite(price)||price<=0)continue;
     row.points=[...row.points,[now,price]].slice(-60);
     row.symbol=typeof item.symbol==='string'?item.symbol.slice(0,24):null;
-    row.links=socials(item);
     const holders=num(item.holders);
     row.holders=Number.isSafeInteger(holders)&&holders>=0?holders:null;
     count++;
