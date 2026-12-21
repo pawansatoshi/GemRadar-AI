@@ -1,6 +1,6 @@
 {
   "name": "gemradar-ai",
-  "main": "src/worker.mjs",
+  "main": "src/worker-entry.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "keep_vars": true,

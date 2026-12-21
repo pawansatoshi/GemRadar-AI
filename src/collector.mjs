@@ -92,7 +92,7 @@ export class MarketCollector {
   }
   async collect(entries = [], now = Date.now()) {
     const mode = String(this.env?.MARKET_SPLIT ?? "off").toLowerCase();
-    if (this.env?.PREVIEW_MODE || mode === "off") {
+    if (this.env?.PREVIEW_MODE || mode !== "on") {
       return { ok: false, state: "disabled", mode, marks: [] };
     }
     const clean = (Array.isArray(entries) ? entries : []).filter((e) => e?.mint && e?.chain).slice(0, 100);
@@ -134,8 +134,31 @@ export class MarketCollector {
     }
     return { ok: Boolean(res.ok), state: res.state ?? "ok", mode, seq, pricedCount: delta.pricedCount, marks: delta.marks };
   }
+  async mirror(request) {
+    // Consume the existing adapter output. This verifies transport, not independent provider parity.
+    if(this.env.PREVIEW_MODE || this.env.MARKET_SPLIT!=="shadow" || !this.env.INTERNAL_DELTA_SECRET)
+      return new Response(null,{status:403});
+    const {items=[]}=await request.json();
+    const now=Date.now();
+    const marks=items.slice(0,100).filter(x=>x.liveMarket?.priceUsd>0)
+      .map(x=>({network:x.network??x.chain,mint:x.mint,liveMarket:{
+        priceUsd:x.liveMarket.priceUsd,checkedAt:x.liveMarket.checkedAt
+      }}));
+    const seq=(this.getState("seq")??0)+1;
+    this.setState("seq",seq);
+    const signed=await signInternalDelta(this.env.INTERNAL_DELTA_SECRET,{mode:"shadow",seq,marks},now);
+    const response=await this.env.RADAR.get(this.env.RADAR.idFromName("solana")).fetch(
+      "https://internal/collector-delta",{method:"POST",headers:signed.headers,body:signed.body});
+    const ack=await response.json();
+    const meta={mode:"shadow",seq,at:new Date(now).toISOString(),count:marks.length,
+      bytes:textEnc.encode(signed.body).length,elapsedMs:Date.now()-now,
+      delivered:response.ok&&ack.shadow===true&&ack.seq===seq&&ack.count===marks.length&&!ack.duplicate};
+    if(seq===this.getState("seq"))this.setState("last_delta_meta",meta);
+    return Response.json(meta);
+  }
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if(path==="/mirror"&&request.method==="POST")return this.mirror(request);
     if (path === "/status" && request.method === "GET") {
       return Response.json({
         mode: String(this.env?.MARKET_SPLIT ?? "off").toLowerCase(),

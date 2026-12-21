@@ -248,3 +248,58 @@ test("scanFinalizedPairs records gapRange and sampled-head coverageMode while en
   assert.ok(res.gapRange && res.gapRange.from === 101 && res.gapRange.to > 101);
   assert.ok(chunksSeen.every((size) => size <= 10), "Alchemy eth_getLogs chunk must stay <= 10 blocks");
 });
+
+import {priorityDelay,priorityMarket} from "../src/maintenance.mjs";
+test("priority alarm schedules ahead of a 536s heavy clock only with sufficient reserve",()=>{
+ const infra={status:()=>({coverageLimit:38000,spentUnits:30000,mode:"recovery-only"})};
+ assert.equal(priorityDelay(infra,22*3600000,536000),105000);
+ assert.equal(priorityDelay(infra,22*3600000,50000),50000);
+ assert.equal(priorityDelay(infra,0,536000),536000);
+ infra.status=()=>({coverageLimit:38000,spentUnits:37500,mode:"recovery-only"});
+ assert.equal(priorityDelay(infra,22*3600000,536000),536000);
+});
+test("one priority call refreshes three chains, preserves expiry and skips immediate replay",async()=>{
+ const now=Date.now(),rows=[SOL_MINT,BSC_MINT,ETH_MINT].map((mint,i)=>{
+  const network=["solana","bsc","ethereum"][i];
+  return {k:network+":"+mint,payload:JSON.stringify({network,mint,kind:"provider-pool",name:"Token"})};
+ });
+ let cov={started:now-105000,marks:{}},calls=0;
+ const radar={get:k=>k==="coverage_v71"?cov:null,put:(k,v)=>{cov=v},sql:{exec:()=>rows},
+  protectedCandidates:()=>new Set(rows.map(x=>x.k)),bitgetBatchShared:async entries=>{
+   calls++;
+   return {ok:true,items:entries.map(({chain,mint})=>({network:chain,mint,liveMarket:{priceUsd:1,source:"Bitget",checkedAt:new Date(now-1000).toISOString()}}))};
+  }};
+ await priorityMarket(radar,now,now+430000);
+ assert.equal(cov.priorityUpdated,3);
+ assert.equal(cov.lastMarketIngestionAt,new Date(now-1000).toISOString());
+ await priorityMarket(radar,now+1000,now+430000);
+ assert.equal(calls,1);
+});
+
+import {pendingRanges,commitFinalizedScan} from "../src/evm-events.mjs";
+test("bounded finalized recovery leaves failed ranges intact and retains new gaps before advancing",async()=>{
+ const gap={from:101,to:158};
+ let failed=true;
+ const fetcher=async(_,init)=>{
+  const {method,params}=JSON.parse(init.body);
+  if(method==="eth_chainId")return Response.json({id:1,result:"0x38"});
+  if(method==="eth_getBlockByNumber")return Response.json({id:1,result:{number:"0x1000",hash:"0x"+"a".repeat(64)}});
+  if(params[0].fromBlock==="0x65"&&failed)return new Response("",{status:429});
+  return Response.json({id:1,result:[]});
+ };
+ const scan=()=>scanFinalizedPairs("bsc",200,{gap,fetcher});
+ const first=await scan();
+ assert.equal(first.recoveredRange,null);
+ assert.ok(first.retryAt>0);
+ failed=false;
+ const next=await scan();
+ assert.deepEqual(next.recoveredRange,{from:101,to:110});
+ const state=new Map([["evm_gaps_bsc",[gap]]]);
+ commitFinalizedScan({get:k=>state.get(k),put:(k,v)=>state.set(k,v)},"bsc",next);
+ assert.deepEqual(state.get("evm_gaps_bsc"),[{from:111,to:158},next.gapRange]);
+ assert.equal(state.get("evm_event_cursor_bsc"),4096);
+ const many=Array.from({length:80},(_,i)=>({from:i*4,to:i*4+1}));
+ const compact=pendingRanges(many);
+ assert.equal(compact.length,64);
+ assert.ok(many.every(x=>compact.some(y=>y.from<=x.from&&y.to>=x.to)));
+});

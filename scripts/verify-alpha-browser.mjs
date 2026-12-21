@@ -2,9 +2,12 @@
 import {chromium, firefox, webkit} from "playwright";
 import {createServer} from "node:http";
 import assert from "node:assert/strict";
-import {page as html} from "../src/dashboard.mjs";
+import {page as rawHtml} from "../src/dashboard.mjs";
+import {nonBlockingShell, assertNonBlocking} from "../src/dashboard-shell.mjs";
 import {competitiveRank} from "../src/competitive-alpha.mjs";
 
+// Verify the page exactly as scripts/build-dashboard.mjs deploys it (third-party scripts/fonts must not gate `load`).
+const html=assertNonBlocking(nonBlockingShell(rawHtml));
 const now=Date.now(),at=x=>new Date(x).toISOString(),mint="A".repeat(44),pair="B".repeat(44);
 const row={
   network:"solana",mint,name:"Browser test research token with a long name",symbol:"FIX",kind:"profile-pool",
@@ -91,11 +94,27 @@ const viewports=[
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await launcher.launch({headless:true,...(browserName==="chromium"&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try{
+  // Check the deployed compact contract separately from the full events flow.
+  const compact=await browser.newPage({viewport:{width:390,height:844}});
+  await compact.route(u=>u.hostname!=="127.0.0.1",route=>route.abort());
+  await compact.route("**/api/snapshot",route=>route.fulfill({json:{
+    version:"v10-snapshot",snapshotAt:at(now),counts:{evaluated:2,autonomousCount:1},
+    publicTop10:[{name:"Autonomous fixture",network:"solana",mint,rank:1,autonomousQualified:true,publicExpiresAt:now+90000,priceUsd:1,priceAt:at(now)},
+      {name:"Expired fixture",network:"solana",mint,rank:2,autonomousQualified:true,publicExpiresAt:now-1}]
+  }}));
+  await compact.goto("http://127.0.0.1:"+server.address().port+"/");
+  await compact.getByText("Autonomous fixture",{exact:false}).waitFor();
+  assert.equal(await compact.getByText("Expired fixture",{exact:false}).count(),0);
+  assert.ok(await compact.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  await compact.close();
   const primarySet=new Set([320,360,390,768,1440,2560,844]);
   for(const viewport of viewports){
     const p=await browser.newPage({viewport});
     const errors=[];
-    p.on("pageerror",e=>errors.push(e.message));
+    p.on("pageerror",e=>{errors.push(e.message);console.error(e.stack);});
+    // Blackhole every non-local request: it never completes, like an unreachable telegram.org / fonts.googleapis.com. The dashboard must still reach
+    // `load` within the default timeout (regression guard for the blocking third-party <head> resources); result no longer depends on CI egress.
+    await p.route(u=>u.protocol.startsWith("http")&&u.hostname!=="127.0.0.1",()=>{});
     await p.goto("http://127.0.0.1:"+server.address().port+"/");
     await p.getByRole("heading",{name:"GemRadar Intelligence V9"}).waitFor();
     await p.getByText("Browser test research token with a long name",{exact:false}).first().waitFor();
@@ -116,12 +135,15 @@ try{
       assert.equal(await p.evaluate(()=>document.documentElement.dir),"ltr");
 
       // Open dossier and test interactive SVG chart + explicit sampled price line
-      await p.getByRole("button",{name:"Inspect"}).first().click();
-      await p.getByText("Token Price & Liquidity Timeline").waitFor();
-      await p.getByText("Sampled price line (OHLC unavailable)").waitFor();
-      await p.getByRole("button",{name:"1H",exact:true}).click();
-      await p.getByRole("button",{name:"Reset",exact:true}).first().click();
-      await p.getByRole("button",{name:"✕ Close"}).click();
+      const inspect=p.locator(".intel-table").getByRole("button",{name:"Inspect",exact:true}).first();
+      await inspect.scrollIntoViewIfNeeded();
+      await inspect.click();
+      await p.locator("#inspector").waitFor({state:"visible"});
+      await p.locator("#inspector").getByText("Token Price & Liquidity Timeline").waitFor();
+      await p.locator("#inspector").getByText("Sampled price line (OHLC unavailable)").waitFor();
+      await p.locator("#inspector").getByRole("button",{name:"1H",exact:true}).click();
+      await p.locator("#inspector").getByRole("button",{name:"Reset",exact:true}).click();
+      await p.locator("#inspector").getByRole("button",{name:"✕ Close"}).click();
     }
 
     if(viewport.width===360||viewport.width===1440){
@@ -141,7 +163,8 @@ try{
       await p.getByRole("button",{name:"Elite Gems",exact:true}).click();
       await p.getByText("No token passes all mandatory security",{exact:false}).waitFor();
       await p.getByRole("button",{name:"Top 10",exact:true}).click();
-      await p.getByRole("button",{name:"BNB",exact:true}).click();
+      await p.getByRole("tab",{name:"BNB",exact:true}).click();
+      assert.equal(await p.getByRole("tab",{name:"BNB",exact:true}).getAttribute("aria-selected"),"true");
       await p.getByText("No fresh qualifying observation",{exact:false}).waitFor();
       await p.getByRole("heading",{name:"Recent research — not picks"}).waitFor();
       await p.getByText("Unverified BNB fixture",{exact:true}).waitFor();
@@ -149,7 +172,8 @@ try{
       await p.getByText("Browser test research token",{exact:false}).first().waitFor();
       await p.goForward();
       await p.getByText("Unverified BNB fixture",{exact:true}).waitFor();
-      await p.getByRole("button",{name:"All chains",exact:true}).click();
+      await p.getByRole("tab",{name:"All chains",exact:true}).click();
+      assert.equal(await p.getByRole("tab",{name:"All chains",exact:true}).getAttribute("aria-selected"),"true");
       await p.getByText("Advanced Research & History",{exact:true}).click();
       await p.getByText("Opportunity Disagreement Ledger",{exact:true}).click();
       await p.getByText("60m outcome window",{exact:true}).waitFor();
@@ -163,6 +187,8 @@ try{
       await p.getByRole("heading",{name:"Research Lab",exact:true}).waitFor();
       await p.getByRole("button",{name:"System Health",exact:true}).first().click();
       await p.getByRole("heading",{name:"System Health",exact:true}).waitFor();
+      await p.locator("details.adv-diag > summary").click();
+      assert.equal(await p.locator("details.adv-diag").evaluate(el=>el.open),true);
       await p.getByRole("heading",{name:"Provider implementation matrix"}).waitFor();
       await p.getByText("Bitget Web3 OpenAPI",{exact:true}).waitFor();
       await p.getByText("Infrastructure quota controller",{exact:true}).click();
