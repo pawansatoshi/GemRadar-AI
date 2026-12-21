@@ -2,12 +2,7 @@
 // Never prints API keys, secrets, signatures, or raw sensitive headers.
 import {
   bitgetRequest,
-  bitgetBatchBaseInfo,
-  bitgetBatchTxInfo,
   bitgetGetKline,
-  bitgetPoolList,
-  bitgetSecurityAudits,
-  bitgetTopRankDetail,
 } from "../src/provider-adapters.mjs";
 
 const env = {
@@ -26,35 +21,37 @@ const sample = {
   eth: process.env.PROBE_ETH_ADDR || "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
 };
 
-const summarizeKeys = (obj) => (obj && typeof obj === "object" ? Object.keys(obj).slice(0, 24) : []);
-const results = [];
-
-async function run(name, fn) {
-  const t0 = Date.now();
-  try {
-    const r = await fn();
-    results.push({
-      endpoint: name,
-      ok: Boolean(r?.ok),
-      http: r?.http ?? null,
-      state: r?.state ?? null,
-      ms: Date.now() - t0,
-      count: r?.items?.length ?? r?.candles?.length ?? r?.pools?.length ?? r?.audits?.length ?? r?.data?.list?.length ?? r?.data?.tokenList?.length ?? 0,
-      sampleKeys: summarizeKeys(r?.items?.[0]?.liveMarket ?? r?.items?.[0] ?? r?.candles?.[0] ?? r?.pools?.[0] ?? r?.audits?.[0] ?? r?.data?.list?.[0] ?? r?.data?.tokenList?.[0]),
-    });
-  } catch (err) {
-    results.push({ endpoint: name, ok: false, state: "exception", ms: Date.now() - t0, error: err?.name ?? "Error" });
-  }
+// Two signed reads only. Log schema and completeness, never payloads.
+const limits={};
+async function fetcher(url,options){
+ const r=await fetch(url,options);
+ for(const [k,v] of r.headers)if(/^(?:x-)?rate-?limit-?(?:limit|remaining|reset)$|^retry-after$/i.test(k)&&/^\d+$/.test(v))limits[k]=Number(v);
+ console.log('HTTP',r.status,'quota headers',limits);
+ return r;
 }
-
-const stamp = new Date(Date.now() - 30 * 60000).toISOString().slice(0, 19).replace("T", " ");
-await run("historical-coins", () => bitgetRequest("/bgw-pro/market/v3/historical-coins", { createTime: stamp, limit: 10 }, env));
-await run("batchGetBaseInfo(sol)", () => bitgetBatchBaseInfo("solana", [sample.sol], env));
-await run("batchGetFullInfo(multi)", () => bitgetRequest("/bgw-pro/market/v3/coin/batchGetFullInfo", { list: [{ chain: "sol", contract: sample.sol }, { chain: "bnb", contract: sample.bnb }, { chain: "eth", contract: sample.eth }] }, env));
-await run("batchGetTxInfo(multi)", () => bitgetBatchTxInfo([{ chain: "solana", contract: sample.sol }, { chain: "bsc", contract: sample.bnb }, { chain: "ethereum", contract: sample.eth }], env));
-await run("getKline(sol,15m)", () => bitgetGetKline("solana", sample.sol, "15m", 10, env));
-await run("poolList(sol)", () => bitgetPoolList("solana", sample.sol, env));
-await run("security/audits(multi)", () => bitgetSecurityAudits([{ chain: "solana", contract: sample.sol }, { chain: "bsc", contract: sample.bnb }, { chain: "ethereum", contract: sample.eth }], env));
-await run("topRank/detail", () => bitgetTopRankDetail("topGainers", env));
-
-console.log(JSON.stringify({ probedAt: new Date().toISOString(), results }, null, 2));
+const list=Object.entries(sample).map(([chain,contract])=>({chain,contract}));
+const full=await bitgetRequest('/bgw-pro/market/v3/coin/batchGetFullInfo',{list},env,{fetcher});
+function schema(rows){
+ const counts={};
+ for(const row of rows){
+  function walk(o,p=''){
+   for(const [k,v] of Object.entries(o??{})){
+    if(!/^[a-zA-Z0-9_]{1,36}$/.test(k)||v==null||v===''||Array.isArray(v)&&!v.length)continue;
+    if(typeof v==='object'&&!Array.isArray(v))walk(v,p+k+'.');
+    else counts[p+k]=(counts[p+k]??0)+1;
+   }
+  }
+  walk(row);
+ }
+ return counts;
+}
+function rows(r){
+ return [r.data,r.data?.list,r.data?.tokenList,r.data?.klines,r.data?.klineList].find(Array.isArray)??[];
+}
+const batch=rows(full);
+console.log('FullInfo',full.state,Object.keys(full.data??{}).slice(0,12),batch.length,JSON.stringify(schema(batch)));
+if(!full.ok)process.exit(1);
+await new Promise(resolve=>setTimeout(resolve,4200));
+const bars=await bitgetGetKline('solana',sample.sol,'15m',10,env,{fetcher});
+console.log('Kline',bars.state,Object.keys(bars.data??{}).slice(0,12),JSON.stringify(schema(rows(bars))),bars.candles.length);
+if(batch.length!==3||bars.candles.length<2)process.exitCode=1;
