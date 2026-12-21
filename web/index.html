@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="GemRadar AI">
   <meta property="og:title" content="GemRadar AI — Discover. Research. Verify.">
-  <meta property="og:description" content="AI-powered multi-chain token intelligence and security verification across Bitget Web3 markets.">
+  <meta property="og:description" content="Autonomous multi-chain token intelligence and security verification across Bitget Web3 markets.">
   <meta property="og:image" content="/brand/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@GemRadar_AI">
@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <script>try{var t=JSON.parse(localStorage.getItem("gr:theme"));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <script>try{var t=JSON.parse(localStorage.getItem("gr:theme"));if(t)document.documentElement.dataset.theme=t;var l=JSON.parse(localStorage.getItem("gr:lang"));if(l){document.documentElement.lang=l;document.documentElement.dir=l==="ar"?"rtl":"ltr"}}catch(e){}</script>
   <link rel="stylesheet" href="/assets/base.css">
   <link rel="stylesheet" href="/assets/app.css">
 </head>
@@ -32,23 +32,37 @@
     <aside class="sidebar" aria-label="Primary">
       <a class="brand" href="#/explore"><img class="logo" src="/brand/favicon.svg" alt=""> GemRadar <small>AI</small></a>
       <nav class="side-nav">
-        <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span> Explore</a>
-        <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span> Research</a>
-        <a data-nav="movers" href="#/movers"><span aria-hidden="true">↗</span> Movers</a>
-        <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span> Saved <em class="badge" data-saved-count hidden></em></a>
-        <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span> Alerts</a>
+        <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span> <em class="nav-txt" data-i18n="nav.explore">Explore</em></a>
+        <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span> <em class="nav-txt" data-i18n="nav.research">Research</em></a>
+        <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span> <em class="nav-txt" data-i18n="nav.saved">Saved</em> <em class="badge" data-saved-count hidden></em></a>
+        <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span> <em class="nav-txt" data-i18n="nav.alerts">Alerts</em></a>
       </nav>
       <div class="side-sec">
-        <a href="#/gradar" data-nav="gradar">$GRADAR</a>
-        <a href="#/methodology">Methodology</a>
+        <a href="#/gradar" data-nav="gradar" data-i18n="nav.gradar">$GRADAR</a>
+        <a href="#/audit" data-nav="audit" data-i18n="nav.audit">Audit report</a>
+        <a href="#/methodology" data-nav="methodology" data-i18n="nav.methodology">Methodology</a>
+        <a href="#/roadmap" data-nav="roadmap" data-i18n="nav.roadmap">Roadmap</a>
+        <a href="#/about" data-nav="about" data-i18n="nav.about">About</a>
+        <a href="#/help" data-nav="help" data-i18n="nav.help">Help &amp; tutorial</a>
+        <label class="lang-row"><span class="sr-only" data-i18n="nav.language">Language</span>
+          <select class="lang-select" data-lang-select aria-label="Language">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी</option>
+            <option value="es">Español</option>
+            <option value="pt">Português</option>
+            <option value="ar">العربية</option>
+            <option value="tr">Türkçe</option>
+            <option value="id">Bahasa Indonesia</option>
+          </select>
+        </label>
         <button class="linklike" data-theme-toggle><span data-theme-label>Light mode</span></button>
       </div>
       <div class="official" aria-label="Official channels">
-          <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X</a>
-          <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram bot</a>
-          <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub</a>
-        </div>
-      <p class="side-foot faint">Research, not financial advice. GemRadar never connects a wallet or trades for you.</p>
+        <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X</a>
+        <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram bot</a>
+        <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub</a>
+      </div>
+      <p class="side-foot faint" data-i18n="foot.disclaimer">Research, not financial advice. GemRadar never connects a wallet or trades for you.</p>
     </aside>
 
     <header class="topbar">
@@ -60,37 +74,54 @@
 
     <div class="stage">
       <main id="main" class="main" tabindex="-1"></main>
-      <footer><a href="/brand/GemRadarAI-Brand-Kit.zip" download>Media Kit</a>
-        <a href="#/methodology">Methodology</a><a href="/privacy.html">Privacy</a>
-        <a href="https://t.me/GemRadarPawanBot">Telegram</a>
+      <footer>
+        <a href="/brand/GemRadarAI-Brand-Kit.zip" download>Media Kit</a>
+        <a href="#/audit" data-i18n="nav.audit">Audit report</a>
+        <a href="#/methodology" data-i18n="nav.methodology">Methodology</a>
+        <a href="#/help" data-i18n="nav.help">Help</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram</a>
       </footer>
     </div>
   </div>
 
   <nav class="tabbar" aria-label="Primary">
-    <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span>Explore</a>
-    <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span>Research</a>
-    <a data-nav="movers" href="#/movers"><span aria-hidden="true">↗</span>Movers</a>
-    <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span>Saved<em class="badge" data-saved-count hidden></em></a>
-    <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span>Alerts</a>
+    <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span><em class="nav-txt" data-i18n="nav.explore">Explore</em></a>
+    <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span><em class="nav-txt" data-i18n="nav.research">Research</em></a>
+    <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span><em class="nav-txt" data-i18n="nav.saved">Saved</em><em class="badge" data-saved-count hidden></em></a>
+    <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span><em class="nav-txt" data-i18n="nav.alerts">Alerts</em></a>
   </nav>
 
   <div id="menu" class="menu" hidden>
     <div class="scrim"></div>
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Menu">
-      <div class="sheet-head"><b>Menu</b><button class="icon-btn" data-menu-close aria-label="Close menu">✕</button></div>
-      <a href="#/gradar" data-nav="gradar">$GRADAR</a>
-      <a href="#/methodology">Methodology</a>
+      <div class="sheet-head"><b data-i18n="nav.menu">Menu</b><button class="icon-btn" data-menu-close aria-label="Close menu">✕</button></div>
+      <a href="#/gradar" data-nav="gradar" data-i18n="nav.gradar">$GRADAR</a>
+      <a href="#/audit" data-nav="audit" data-i18n="nav.audit">Audit report</a>
+      <a href="#/methodology" data-nav="methodology" data-i18n="nav.methodology">Methodology</a>
+      <a href="#/roadmap" data-nav="roadmap" data-i18n="nav.roadmap">Roadmap</a>
+      <a href="#/about" data-nav="about" data-i18n="nav.about">About</a>
+      <a href="#/help" data-nav="help" data-i18n="nav.help">Help &amp; tutorial</a>
+      <label class="lang-row sheet-lang"><span data-i18n="nav.language">Language</span>
+        <select class="lang-select" data-lang-select aria-label="Language">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+          <option value="es">Español</option>
+          <option value="pt">Português</option>
+          <option value="ar">العربية</option>
+          <option value="tr">Türkçe</option>
+          <option value="id">Bahasa Indonesia</option>
+        </select>
+      </label>
       <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X · @GemRadar_AI</a>
-      <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram AI bot</a>
-
+      <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram bot</a>
+      <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub</a>
       <button class="linklike" data-theme-toggle><span data-theme-label>Light mode</span></button>
-      <p class="faint small">Research, not financial advice.</p>
+      <p class="faint small" data-i18n="foot.disclaimer">Research, not financial advice. GemRadar never connects a wallet or trades for you.</p>
     </div>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>
-
 
   <script src="/assets/app.js"></script>
 </body>

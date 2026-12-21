@@ -1,14 +1,190 @@
 (function () {
   "use strict";
-  let TOKENS=[], byId=Object.create(null), feed, coin, failed=false, research="top", windowMinutes=60;
+  let TOKENS = [], byId = Object.create(null), feed, coin, failed = false, research = "top", windowMinutes = 60, candleTf = "15m";
   const $ = (sel, el = document) => el.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /* ---------------- persistence (per-device) ---------------- */
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem("gr:" + k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("gr:" + k, JSON.stringify(v)); } catch {} },
+  };
+
+  /* ---------------- 7-language i18n (local, RTL for Arabic) ---------------- */
+  const I18N = {
+    en: {
+      "nav.explore": "Explore", "nav.research": "Research", "nav.saved": "Saved", "nav.alerts": "Alerts",
+      "nav.gradar": "$GRADAR", "nav.audit": "Audit report", "nav.methodology": "Methodology",
+      "nav.roadmap": "Roadmap", "nav.about": "About", "nav.help": "Help & tutorial",
+      "nav.language": "Language", "nav.menu": "Menu",
+      "foot.disclaimer": "Research, not financial advice. GemRadar never connects a wallet or trades for you.",
+      "theme.dark": "Dark mode", "theme.light": "Light mode",
+      "explore.title": "Explore", "explore.desc": "New launches and live market activity. Only tokens with current security evidence can rank.",
+      "filter.all": "All", "filter.movers": "Movers · +5m", "filter.new": "New (<24h)", "filter.qualified": "Qualified",
+      "kpi.tracked": "Tracked", "kpi.qualified": "Qualified", "kpi.caution": "Caution", "kpi.unverified": "Unverified", "kpi.rejected": "Rejected",
+      "search.ph": "Search name, symbol or contract", "hide.rejected": "Hide rejected",
+      "research.title": "Research", "research.desc": "Only tokens that clear every required check can rank. Missing evidence leaves a slot open.",
+      "saved.title": "Saved", "saved.desc": "Your watchlist. Stored on this device only.",
+      "alerts.title": "Alerts", "alerts.desc": "Ranking changes, security alerts, and official announcements from the shared research service.",
+      "status.pass": "Qualified", "status.warn": "Caution", "status.fail": "Rejected", "status.missing": "Unverified",
+      "empty.tokens": "No tokens match these filters.", "empty.saved": "No saved tokens yet",
+      "empty.saved.desc": "Tap the star on any token to keep it here.", "explore.cta": "Explore tokens",
+      "copy": "Copy", "copied": "Copied", "share": "Share", "open.tg": "Open Telegram",
+      "held.back": "Held back", "rejected.title": "Rejected", "buy.unavail": "Buy unavailable",
+      "market.title": "Market data", "risk.title": "Risk firewall", "holders.title": "Holder distribution",
+      "summary.title": "Research summary", "links.title": "Research & trade destinations",
+    },
+    hi: {
+      "nav.explore": "एक्सप्लोर", "nav.research": "रिसर्च", "nav.saved": "सहेजे गए", "nav.alerts": "अलर्ट",
+      "nav.gradar": "$GRADAR", "nav.audit": "ऑडिट रिपोर्ट", "nav.methodology": "कार्यप्रणाली",
+      "nav.roadmap": "रोडमैप", "nav.about": "परिचय", "nav.help": "मदद और गाइड",
+      "nav.language": "भाषा", "nav.menu": "मेनू",
+      "foot.disclaimer": "केवल शोध, वित्तीय सलाह नहीं। GemRadar कभी वॉलेट कनेक्ट या ट्रेड नहीं करता।",
+      "theme.dark": "डार्क मोड", "theme.light": "लाइट मोड",
+      "explore.title": "एक्सप्लोर", "explore.desc": "नए लॉन्च और लाइव बाज़ार गतिविधि। केवल सत्यापित सुरक्षा वाले टोकन ही रैंक होते हैं।",
+      "filter.all": "सभी", "filter.movers": "मूवर्स · +5m", "filter.new": "नए (<24h)", "filter.qualified": "योग्य",
+      "kpi.tracked": "ट्रैक्ड", "kpi.qualified": "योग्य", "kpi.caution": "सावधानी", "kpi.unverified": "असत्यापित", "kpi.rejected": "अस्वीकृत",
+      "search.ph": "नाम, सिंबल या कॉन्ट्रैक्ट खोजें", "hide.rejected": "अस्वीकृत छुपाएँ",
+      "research.title": "रिसर्च", "research.desc": "हर आवश्यक सुरक्षा जांच पास करने वाले टोकन ही रैंक होते हैं।",
+      "saved.title": "सहेजे गए", "saved.desc": "आपकी वॉचलिस्ट, केवल इस डिवाइस पर।",
+      "alerts.title": "अलर्ट", "alerts.desc": "रैंकिंग बदलाव, सुरक्षा अलर्ट और आधिकारिक घोषणाएँ।",
+      "status.pass": "योग्य", "status.warn": "सावधानी", "status.fail": "अस्वीकृत", "status.missing": "असत्यापित",
+      "empty.tokens": "इन फ़िल्टर से कोई टोकन नहीं मिला।", "empty.saved": "अभी कोई टोकन सहेजा नहीं गया",
+      "empty.saved.desc": "किसी भी टोकन पर स्टार दबाएँ।", "explore.cta": "टोकन देखें",
+      "copy": "कॉपी", "copied": "कॉपी हुआ", "share": "शेयर", "open.tg": "टेलीग्राम खोलें",
+      "held.back": "रोके गए", "rejected.title": "अस्वीकृत", "buy.unavail": "खरीद अनुपलब्ध",
+      "market.title": "मार्केट डेटा", "risk.title": "रिस्क फ़ायरवॉल", "holders.title": "होल्डर वितरण",
+      "summary.title": "रिसर्च सारांश", "links.title": "रिसर्च और ट्रेड लिंक",
+    },
+    es: {
+      "nav.explore": "Explorar", "nav.research": "Análisis", "nav.saved": "Guardados", "nav.alerts": "Alertas",
+      "nav.gradar": "$GRADAR", "nav.audit": "Auditoría", "nav.methodology": "Metodología",
+      "nav.roadmap": "Hoja de ruta", "nav.about": "Acerca de", "nav.help": "Ayuda y guía",
+      "nav.language": "Idioma", "nav.menu": "Menú",
+      "foot.disclaimer": "Investigación, no asesoramiento financiero. GemRadar nunca conecta carteras ni opera.",
+      "theme.dark": "Modo oscuro", "theme.light": "Modo claro",
+      "explore.title": "Explorar", "explore.desc": "Nuevos lanzamientos y actividad en vivo. Solo califican tokens con evidencia de seguridad vigente.",
+      "filter.all": "Todos", "filter.movers": "Alzas · +5m", "filter.new": "Nuevos (<24h)", "filter.qualified": "Calificados",
+      "kpi.tracked": "Seguidos", "kpi.qualified": "Calificados", "kpi.caution": "Precaución", "kpi.unverified": "Sin verificar", "kpi.rejected": "Rechazados",
+      "search.ph": "Buscar nombre, símbolo o contrato", "hide.rejected": "Ocultar rechazados",
+      "research.title": "Análisis", "research.desc": "Solo los tokens que superan cada verificación obligatoria pueden entrar al ranking.",
+      "saved.title": "Guardados", "saved.desc": "Tu lista personal, guardada solo en este dispositivo.",
+      "alerts.title": "Alertas", "alerts.desc": "Cambios de ranking, alertas de seguridad y anuncios oficiales.",
+      "status.pass": "Calificado", "status.warn": "Precaución", "status.fail": "Rechazado", "status.missing": "Sin verificar",
+      "empty.tokens": "Ningún token coincide con estos filtros.", "empty.saved": "Aún no tienes tokens guardados",
+      "empty.saved.desc": "Pulsa la estrella en cualquier token para guardarlo.", "explore.cta": "Explorar tokens",
+      "copy": "Copiar", "copied": "Copiado", "share": "Compartir", "open.tg": "Abrir Telegram",
+      "held.back": "Retenidos", "rejected.title": "Rechazados", "buy.unavail": "Compra no disponible",
+      "market.title": "Datos de mercado", "risk.title": "Cortafuegos de riesgo", "holders.title": "Distribución de holders",
+      "summary.title": "Resumen de análisis", "links.title": "Enlaces de análisis y compra",
+    },
+    pt: {
+      "nav.explore": "Explorar", "nav.research": "Pesquisa", "nav.saved": "Salvos", "nav.alerts": "Alertas",
+      "nav.gradar": "$GRADAR", "nav.audit": "Auditoria", "nav.methodology": "Metodologia",
+      "nav.roadmap": "Roteiro", "nav.about": "Sobre", "nav.help": "Ajuda e guia",
+      "nav.language": "Idioma", "nav.menu": "Menu",
+      "foot.disclaimer": "Pesquisa, não aconselhamento financeiro. O GemRadar nunca conecta carteira nem negocia.",
+      "theme.dark": "Modo escuro", "theme.light": "Modo claro",
+      "explore.title": "Explorar", "explore.desc": "Novos lançamentos e atividade de mercado. Apenas tokens com evidência atual podem rankear.",
+      "filter.all": "Todos", "filter.movers": "Em alta · +5m", "filter.new": "Novos (<24h)", "filter.qualified": "Qualificados",
+      "kpi.tracked": "Rastreados", "kpi.qualified": "Qualificados", "kpi.caution": "Cautela", "kpi.unverified": "Não verificado", "kpi.rejected": "Rejeitados",
+      "search.ph": "Buscar nome, símbolo ou contrato", "hide.rejected": "Ocultar rejeitados",
+      "research.title": "Pesquisa", "research.desc": "Apenas tokens aprovados em todas as verificações obrigatórias entram no ranking.",
+      "saved.title": "Salvos", "saved.desc": "Sua watchlist, salva apenas neste dispositivo.",
+      "alerts.title": "Alertas", "alerts.desc": "Mudanças de ranking, alertas de segurança e anúncios oficiais.",
+      "status.pass": "Qualificado", "status.warn": "Cautela", "status.fail": "Rejeitado", "status.missing": "Não verificado",
+      "empty.tokens": "Nenhum token corresponde a estes filtros.", "empty.saved": "Nenhum token salvo ainda",
+      "empty.saved.desc": "Toque na estrela em qualquer token para salvá-lo.", "explore.cta": "Explorar tokens",
+      "copy": "Copiar", "copied": "Copiado", "share": "Compartilhar", "open.tg": "Abrir Telegram",
+      "held.back": "Retidos", "rejected.title": "Rejeitados", "buy.unavail": "Compra indisponível",
+      "market.title": "Dados de mercado", "risk.title": "Firewall de risco", "holders.title": "Distribuição de holders",
+      "summary.title": "Resumo da pesquisa", "links.title": "Destinos de pesquisa e troca",
+    },
+    ar: {
+      "nav.explore": "استكشاف", "nav.research": "بحث", "nav.saved": "المحفوظات", "nav.alerts": "التنبيهات",
+      "nav.gradar": "$GRADAR", "nav.audit": "تقرير التدقيق", "nav.methodology": "المنهجية",
+      "nav.roadmap": "خارطة الطريق", "nav.about": "حول", "nav.help": "المساعدة والدليل",
+      "nav.language": "اللغة", "nav.menu": "القائمة",
+      "foot.disclaimer": "بحث وليس نصيحة مالية. لا يقوم GemRadar أبداً بربط محفظة أو التداول نيابةً عنك.",
+      "theme.dark": "الوضع الداكن", "theme.light": "الوضع الفاتح",
+      "explore.title": "استكشاف", "explore.desc": "إطلاقات جديدة ونشاط سوق حي. فقط الرموز ذات أدلة الأمان الحديثة تدخل التصنيف.",
+      "filter.all": "الكل", "filter.movers": "المتحركون · +5m", "filter.new": "جديد (<24h)", "filter.qualified": "مؤهل",
+      "kpi.tracked": "متابع", "kpi.qualified": "مؤهل", "kpi.caution": "تحذير", "kpi.unverified": "غير موثق", "kpi.rejected": "مرفوض",
+      "search.ph": "ابحث بالاسم أو الرمز أو العقد", "hide.rejected": "إخفاء المرفوض",
+      "research.title": "بحث", "research.desc": "فقط الرموز التي تجتاز جميع فحوصات الأمان الإلزامية يمكن تصنيفها.",
+      "saved.title": "المحفوظات", "saved.desc": "قائمة المتابعة الخاصة بك، محفوظة على هذا الجهاز فقط.",
+      "alerts.title": "التنبيهات", "alerts.desc": "تغييرات التصنيف وتنبيهات الأمان والإعلانات الرسمية.",
+      "status.pass": "مؤهل", "status.warn": "تحذير", "status.fail": "مرفوض", "status.missing": "غير موثق",
+      "empty.tokens": "لا توجد رموز تطابق هذه الفلاتر.", "empty.saved": "لا توجد رموز محفوظة بعد",
+      "empty.saved.desc": "اضغط على النجمة لحفظ أي رمز هنا.", "explore.cta": "استكشاف الرموز",
+      "copy": "نسخ", "copied": "تم النسخ", "share": "مشاركة", "open.tg": "فتح تيليجرام",
+      "held.back": "قيد الانتظار", "rejected.title": "مرفوض", "buy.unavail": "الشراء غير متاح",
+      "market.title": "بيانات السوق", "risk.title": "جدار المخاطر", "holders.title": "توزيع الحاملين",
+      "summary.title": "ملخص البحث", "links.title": "روابط البحث والتداول",
+    },
+    tr: {
+      "nav.explore": "Keşfet", "nav.research": "Araştırma", "nav.saved": "Kayıtlı", "nav.alerts": "Uyarılar",
+      "nav.gradar": "$GRADAR", "nav.audit": "Denetim raporu", "nav.methodology": "Metodoloji",
+      "nav.roadmap": "Yol haritası", "nav.about": "Hakkında", "nav.help": "Yardım ve rehber",
+      "nav.language": "Dil", "nav.menu": "Menü",
+      "foot.disclaimer": "Araştırmadır, finansal tavsiye değildir. GemRadar asla cüzdan bağlamaz veya işlem yapmaz.",
+      "theme.dark": "Koyu mod", "theme.light": "Açık mod",
+      "explore.title": "Keşfet", "explore.desc": "Yeni lansmanlar ve canlı piyasa hareketleri. Yalnızca güncel güvenlik kanıtlı tokenler sıralanır.",
+      "filter.all": "Tümü", "filter.movers": "Yükselen · +5m", "filter.new": "Yeni (<24s)", "filter.qualified": "Onaylı",
+      "kpi.tracked": "İzlenen", "kpi.qualified": "Onaylı", "kpi.caution": "Dikkat", "kpi.unverified": "Doğrulanmamış", "kpi.rejected": "Reddedilen",
+      "search.ph": "İsim, sembol veya kontrat ara", "hide.rejected": "Reddedilenleri gizle",
+      "research.title": "Araştırma", "research.desc": "Yalnızca tüm zorunlu güvenlik kontrollerini geçen tokenler sıralanabilir.",
+      "saved.title": "Kayıtlı", "saved.desc": "İzleme listeniz, yalnızca bu cihazda saklanır.",
+      "alerts.title": "Uyarılar", "alerts.desc": "Sıralama değişiklikleri, güvenlik uyarıları ve resmi duyurular.",
+      "status.pass": "Onaylı", "status.warn": "Dikkat", "status.fail": "Reddedilen", "status.missing": "Doğrulanmamış",
+      "empty.tokens": "Bu filtrelere uyan token yok.", "empty.saved": "Henüz kayıtlı token yok",
+      "empty.saved.desc": "Kaydetmek için herhangi bir tokende yıldıza dokunun.", "explore.cta": "Tokenleri keşfet",
+      "copy": "Kopyala", "copied": "Kopyalandı", "share": "Paylaş", "open.tg": "Telegram'ı aç",
+      "held.back": "Bekletilenler", "rejected.title": "Reddedilenler", "buy.unavail": "Alım kapalı",
+      "market.title": "Piyasa verileri", "risk.title": "Risk güvenlik duvarı", "holders.title": "Sahip dağılımı",
+      "summary.title": "Araştırma özeti", "links.title": "Araştırma ve işlem bağlantıları",
+    },
+    id: {
+      "nav.explore": "Jelajahi", "nav.research": "Riset", "nav.saved": "Tersimpan", "nav.alerts": "Peringatan",
+      "nav.gradar": "$GRADAR", "nav.audit": "Laporan audit", "nav.methodology": "Metodologi",
+      "nav.roadmap": "Peta jalan", "nav.about": "Tentang", "nav.help": "Bantuan & panduan",
+      "nav.language": "Bahasa", "nav.menu": "Menu",
+      "foot.disclaimer": "Riset, bukan saran keuangan. GemRadar tidak pernah menghubungkan dompet atau bertransaksi.",
+      "theme.dark": "Mode gelap", "theme.light": "Mode terang",
+      "explore.title": "Jelajahi", "explore.desc": "Peluncuran baru dan aktivitas pasar. Hanya token dengan bukti keamanan terbaru yang dapat masuk peringkat.",
+      "filter.all": "Semua", "filter.movers": "Naik · +5m", "filter.new": "Baru (<24j)", "filter.qualified": "Memenuhi",
+      "kpi.tracked": "Dipantau", "kpi.qualified": "Memenuhi", "kpi.caution": "Hati-hati", "kpi.unverified": "Belum diverifikasi", "kpi.rejected": "Ditolak",
+      "search.ph": "Cari nama, simbol, atau kontrak", "hide.rejected": "Sembunyikan ditolak",
+      "research.title": "Riset", "research.desc": "Hanya token yang lolos semua pemeriksaan wajib yang dapat masuk peringkat.",
+      "saved.title": "Tersimpan", "saved.desc": "Daftar pantau Anda, disimpan hanya di perangkat ini.",
+      "alerts.title": "Peringatan", "alerts.desc": "Perubahan peringkat, peringatan keamanan, dan pengumuman resmi.",
+      "status.pass": "Memenuhi", "status.warn": "Hati-hati", "status.fail": "Ditolak", "status.missing": "Belum diverifikasi",
+      "empty.tokens": "Tidak ada token yang cocok dengan filter.", "empty.saved": "Belum ada token tersimpan",
+      "empty.saved.desc": "Ketuk bintang pada token untuk menyimpannya.", "explore.cta": "Jelajahi token",
+      "copy": "Salin", "copied": "Disalin", "share": "Bagikan", "open.tg": "Buka Telegram",
+      "held.back": "Ditahan", "rejected.title": "Ditolak", "buy.unavail": "Pembelian tidak tersedia",
+      "market.title": "Data pasar", "risk.title": "Firewall risiko", "holders.title": "Distribusi holder",
+      "summary.title": "Ringkasan riset", "links.title": "Tautan riset & transaksi",
+    },
+  };
+  let lang = Object.hasOwn(I18N, store.get("lang", "en")) ? store.get("lang", "en") : "en";
+  const tr = (k) => I18N[lang]?.[k] ?? I18N.en[k] ?? k;
+  function applyLang(next) {
+    lang = Object.hasOwn(I18N, next) ? next : "en";
+    store.set("lang", lang);
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = tr(el.dataset.i18n); });
+    document.querySelectorAll("[data-lang-select]").forEach((el) => { el.value = lang; });
+    const th = document.documentElement.dataset.theme || "dark";
+    document.querySelectorAll("[data-theme-label]").forEach((el) => { el.textContent = tr(th === "light" ? "theme.dark" : "theme.light"); });
+  }
 
   /* ---------------- formatting ---------------- */
   const SUB = "₀₁₂₃₄₅₆₇₈₉";
   function fmtPrice(p) {
-    if (!Number.isFinite(p)||p<=0) return "—";
-    if (p < 1e-16) return "$"+p.toExponential(3);
+    if (!Number.isFinite(p) || p <= 0) return "—";
+    if (p < 1e-16) return "$" + p.toExponential(3);
     if (p >= 1) return "$" + p.toLocaleString("en-US", { maximumFractionDigits: 4 });
     if (p >= 0.001) return "$" + p.toPrecision(4);
     const s = p.toFixed(20).split(".")[1];
@@ -18,8 +194,9 @@
     return "$0.0" + sub + digits;
   }
   function fmtUsd(n) {
-    if (n == null) return "—";
-    if(n>0&&n<1)return "<$1";
+    if (n == null || !Number.isFinite(n)) return "—";
+    if (n === 0) return "$0";
+    if (n > 0 && n < 1) return "<$1";
     const a = Math.abs(n);
     if (a >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
     if (a >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
@@ -27,19 +204,19 @@
     return "$" + n.toFixed(0);
   }
   function fmtNum(n) {
-    if (n == null) return "—";
+    if (n == null || !Number.isFinite(n)) return "—";
     if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
     if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
     if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
     return Math.round(n).toLocaleString("en-US");
   }
   function fmtPct(n, digits = 1) {
-    if (n == null || isNaN(n)) return "—";
+    if (n == null || !Number.isFinite(n)) return "—";
     return (n > 0 ? "+" : "") + n.toFixed(digits) + "%";
   }
   const cls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "");
   function fmtAge(min) {
-    if (min==null) return "—";
+    if (min == null) return "—";
     if (min < 60) return min + "m";
     if (min < 60 * 48) return Math.floor(min / 60) + "h";
     return Math.floor(min / 1440) + "d";
@@ -53,26 +230,72 @@
       ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
-  const shortAddr = (a) => a.slice(0, 5) + "…" + a.slice(-4);
+  function when(at) {
+    return at && Number.isFinite(new Date(at).getTime()) ? new Date(at).toLocaleString() : "Unavailable";
+  }
+  const shortAddr = (a) => (a && a.length > 10 ? a.slice(0, 5) + "…" + a.slice(-4) : String(a || ""));
 
-  /* ---------------- chains & links ---------------- */
+  /* ---------------- chains & outbound link builder ---------------- */
   const CHAINS = {
     sol: { name: "Solana", short: "SOL", color: "#9b6bff" },
     bnb: { name: "BNB Chain", short: "BNB", color: "#f0b90b" },
     eth: { name: "Ethereum", short: "ETH", color: "#7d8cff" },
   };
+  const STATUS_PILL = { pass: "pass", warn: "warn", fail: "fail", missing: "info" };
+  const statusLabel = (s) => tr("status." + (s || "missing"));
 
-  const STATUS = {
-    pass: { label: "Qualified", pill: "pass" },
-    warn: { label: "Caution", pill: "warn" },
-    fail: { label: "Rejected", pill: "fail" },
-    missing: { label: "Unverified", pill: "info" },
-  };
-  /* ---------------- persistence (per-device) ---------------- */
-  const store = {
-    get(k, d) { try { return JSON.parse(localStorage.getItem("gr:" + k)) ?? d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem("gr:" + k, JSON.stringify(v)); } catch {} },
-  };
+  function safeHref(url) {
+    return typeof url === "string" && /^https:\/\//i.test(url) ? url : null;
+  }
+  function buildLinks(t) {
+    const a = encodeURIComponent(t.address);
+    const p = t.pool ? encodeURIComponent(t.pool) : null;
+    const researchLinks = [];
+    const tradeLinks = [];
+    if (t.chain === "sol") {
+      researchLinks.push({ label: "Solscan", url: `https://solscan.io/token/${a}` });
+      if (p) {
+        researchLinks.push({ label: "DEX Screener", url: `https://dexscreener.com/solana/${p}` });
+        researchLinks.push({ label: "GeckoTerminal", url: `https://www.geckoterminal.com/solana/pools/${p}` });
+      }
+      researchLinks.push({ label: "Birdeye", url: `https://birdeye.so/token/${a}?chain=solana` });
+      researchLinks.push({ label: "GMGN", url: `https://gmgn.ai/sol/token/${a}` });
+      tradeLinks.push({ label: "Bitget Wallet", pending: true });
+      tradeLinks.push({ label: "OKX DEX", pending: true });
+      tradeLinks.push({ label: "Jupiter", url: `https://jup.ag/swap/SOL-${a}` });
+      if (p) tradeLinks.push({ label: "Raydium", url: `https://raydium.io/swap/?inputMint=sol&outputMint=${a}` });
+      if (t.launchpad === "pumpfun") tradeLinks.push({ label: "Pump.fun", url: `https://pump.fun/coin/${a}` });
+    } else if (t.chain === "bnb") {
+      researchLinks.push({ label: "BscScan", url: `https://bscscan.com/token/${a}` });
+      if (p) {
+        researchLinks.push({ label: "DEX Screener", url: `https://dexscreener.com/bsc/${p}` });
+        researchLinks.push({ label: "GeckoTerminal", url: `https://www.geckoterminal.com/bsc/pools/${p}` });
+      }
+      researchLinks.push({ label: "GMGN", url: `https://gmgn.ai/bsc/token/${a}` });
+      tradeLinks.push({ label: "Bitget Wallet", pending: true });
+      tradeLinks.push({ label: "OKX DEX", pending: true });
+      tradeLinks.push({ label: "PancakeSwap", url: `https://pancakeswap.finance/swap?outputCurrency=${a}&chain=bsc` });
+    } else if (t.chain === "eth") {
+      researchLinks.push({ label: "Etherscan", url: `https://etherscan.io/token/${a}` });
+      if (p) {
+        researchLinks.push({ label: "DEX Screener", url: `https://dexscreener.com/ethereum/${p}` });
+        researchLinks.push({ label: "GeckoTerminal", url: `https://www.geckoterminal.com/eth/pools/${p}` });
+      }
+      researchLinks.push({ label: "GMGN", url: `https://gmgn.ai/eth/token/${a}` });
+      tradeLinks.push({ label: "Bitget Wallet", pending: true });
+      tradeLinks.push({ label: "OKX DEX", pending: true });
+      tradeLinks.push({ label: "Uniswap", url: `https://app.uniswap.org/swap?outputCurrency=${a}&chain=ethereum` });
+    } else {
+      const dsChain = encodeURIComponent(t.chain);
+      researchLinks.push({ label: "DEX Screener", url: `https://dexscreener.com/${dsChain}/${p || a}` });
+    }
+    return {
+      research: researchLinks.filter((x) => x.pending || safeHref(x.url)),
+      trade: t.eval.status === "fail" ? [] : tradeLinks.filter((x) => x.pending || safeHref(x.url)),
+    };
+  }
+
+  /* ---------------- saved watchlist & alert prefs ---------------- */
   let saved = new Set(store.get("saved", []));
   function toggleSaved(id) {
     saved.has(id) ? saved.delete(id) : saved.add(id);
@@ -90,6 +313,8 @@
       el.hidden = !saved.size;
     });
   }
+  const DEFAULT_PREFS = { price: true, security: true, ranking: true, liquidity: false, quietStart: "23:00", quietEnd: "07:00" };
+  const alertPrefs = Object.assign({}, DEFAULT_PREFS, store.get("alertPrefs", {}));
 
   /* ---------------- icons ---------------- */
   const ICON = {
@@ -97,40 +322,42 @@
     web: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>`,
     x: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.8 3h3.1l-6.8 7.8L22 21h-6.3l-4.9-6.4L5.2 21H2.1l7.3-8.3L2 3h6.4l4.4 5.9L17.8 3zm-1.1 16.2h1.7L7.4 4.7H5.6l11.1 14.5z"/></svg>`,
     tg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.4 4.3L2.9 11.4c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.8c.3-1.3-.5-1.9-1.5-1.8zM9.2 14l9-5.7c.4-.3.8-.1.5.2l-7.4 6.7-.3 3.2L9.2 14z"/></svg>`,
-    copy: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>`,
     back: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`,
     share: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/></svg>`,
     ext: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>`,
   };
   const GATE_ICON = { pass: "✓", warn: "!", fail: "✕", missing: "?" };
+  const bot = "https://t.me/GemRadarPawanBot";
 
   /* ---------------- shared fragments ---------------- */
   function tokenLogo(t, size = 40) {
-    const c = CHAINS[t.chain];
-    return `<span class="tlogo" style="--h:${t.hue};--s:${size}px" aria-hidden="true">${esc(t.symbol.slice(0, 2))}<i class="chainbadge" style="background:${c.color}" title="${c.name}">${c.short[0]}</i></span>`;
+    const c = CHAINS[t.chain] || { name: t.chain, short: t.chain.slice(0, 3).toUpperCase(), color: "#387990" };
+    return `<span class="tlogo" style="--h:${t.hue};--s:${size}px" aria-hidden="true">${esc(t.symbol.slice(0, 2))}<i class="chainbadge" style="background:${c.color}" title="${esc(c.name)}">${esc(c.short[0])}</i></span>`;
   }
   function statusPill(t) {
-    const s = STATUS[t.eval.status];
-    return `<span class="pill ${s.pill}"><span class="dot"></span>${s.label}</span>`;
+    const s = t.eval.status;
+    return `<span class="pill ${STATUS_PILL[s] || "info"}"><span class="dot"></span>${esc(statusLabel(s))}</span>`;
   }
   function socials(t) {
     const items = [["website", ICON.web, "Website"], ["x", ICON.x, "X"], ["telegram", ICON.tg, "Telegram"]];
-    return `<span class="socials">${items.map(([k, ic, label]) => t.links[label]
-      ? `<a class="soc" href="${esc(t.links[label])}" target="_blank" rel="noopener noreferrer" title="${label} · ${t.reviewed?"reviewed":"source link, ownership unverified"}" aria-label="${label}">${ic}</a>`
+    return `<span class="socials">${items.map(([, ic, label]) => t.links[label]
+      ? `<a class="soc" href="${esc(t.links[label])}" target="_blank" rel="noopener noreferrer" title="${label} · ${t.reviewed ? "reviewed" : "source link, ownership unverified"}" aria-label="${label}">${ic}</a>`
       : `<span class="soc off" title="No ${label} listed" aria-label="No ${label}">${ic}</span>`).join("")}</span>`;
   }
   function favBtn(t) {
     const on = saved.has(t.id);
-    return `<button class="icon-btn fav" data-fav="${t.id}" aria-pressed="${on}" aria-label="Save ${esc(t.symbol)}">${ICON.star(on)}</button>`;
+    return `<button class="icon-btn fav" data-fav="${esc(t.id)}" aria-pressed="${on}" aria-label="Save ${esc(t.symbol)}">${ICON.star(on)}</button>`;
   }
-
+  function launchpadBadge(t) {
+    return t.launchpad === "pumpfun" ? `<span class="lp-pill">Pump.fun</span>` : "";
+  }
   function tokenRow(t) {
     return `<div class="trow" role="listitem">
-      <a class="trow-link" href="#/token/${t.id}" aria-label="Open ${esc(t.name)}"></a>
-      <div class="c-token">${tokenLogo(t)}<div class="tname"><b>${esc(t.symbol)}</b><span class="faint">${t.stale?(t.at?"Stale · "+esc(fmtShortTime(t.at))+" · ":"No quote · "):""}${esc(t.name)}</span></div></div>
+      <a class="trow-link" href="#/token/${esc(t.id)}" aria-label="Open ${esc(t.name)}"></a>
+      <div class="c-token">${tokenLogo(t)}<div class="tname"><b>${esc(t.symbol)}${launchpadBadge(t)}</b><span class="faint">${t.stale ? (t.at ? "Stale · " + esc(fmtShortTime(t.at)) + " · " : "No quote · ") : ""}${esc(t.name)}</span></div></div>
       <div class="c-age"><span class="lbl">Age</span><span class="mono">${fmtAge(t.ageMin)}</span></div>
       <div class="c-price"><span class="lbl">Price</span><span class="mono">${fmtPrice(t.price)}</span></div>
-      <div class="c-ch"><span class="lbl">5m</span><span class="mono ${t.stale?"":cls(t.ch5m)}">${t.stale?"—":fmtPct(t.ch5m)}</span></div>
+      <div class="c-ch"><span class="lbl">5m</span><span class="mono ${t.stale ? "" : cls(t.ch5m)}">${t.stale ? "—" : fmtPct(t.ch5m)}</span></div>
       <div class="c-mcap"><span class="lbl">MCap</span><span class="mono">${fmtUsd(t.mcap)}</span></div>
       <div class="c-liq"><span class="lbl">Liq</span><span class="mono">${fmtUsd(t.liq)}</span></div>
       <div class="c-vol"><span class="lbl">Vol 24h</span><span class="mono">${fmtUsd(t.vol24)}</span></div>
@@ -143,192 +370,572 @@
       <div class="c-token">Token</div><div class="c-age">Age</div><div class="c-price">Price</div><div class="c-ch">5m</div>
       <div class="c-mcap">MCap</div><div class="c-liq">Liquidity</div><div class="c-vol">Vol 24h</div>
       <div class="c-sec">Security</div><div class="c-soc">Links</div><div class="c-fav"></div></div>`;
+  const heading = (title, desc) => `<header class="page-head"><div><h1>${esc(title)}</h1><p class="muted">${esc(desc)}</p></div></header>`;
+  const contract = (a) => `<div class="addr-row"><code>${esc(a)}</code><button class="btn copy" data-copy="${esc(a)}"><span>${esc(tr("copy"))}</span></button></div>`;
 
   /* ---------------- views ---------------- */
-  const ui = store.get("explore", { chain: "all", sort: "new", hideRejected: true, q: "" });
+  const ui = Object.assign({ chain: "all", sort: "new", hideRejected: true, q: "", filter: "all" }, store.get("explore", {}));
 
   function viewExplore() {
+    const quick = [["all", tr("filter.all")], ["movers", tr("filter.movers")], ["new", tr("filter.new")], ["qualified", tr("filter.qualified")]];
     const chips = [["sol", "Solana"], ["bnb", "BNB"], ["eth", "Ethereum"]];
-    const sorts = [["new", "Newest"], ["trend","Trending · positive 5m"], ["ch5m", "5m change"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["vol24", "Volume 24h"]];
+    const sorts = [["new", "Newest"], ["trend", "Trending · positive 5m"], ["ch5m", "5m change"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["vol24", "Volume 24h"]];
     let list = TOKENS.slice();
     if (ui.chain !== "all") list = list.filter((t) => t.chain === ui.chain);
-    if (ui.hideRejected) list = list.filter((t) => t.eval.status !== "fail");
+    if (ui.filter === "movers") list = list.filter((t) => !t.stale && t.ch5m > 0 && t.eval.status !== "fail");
+    else if (ui.filter === "new") list = list.filter((t) => t.ageMin != null && t.ageMin <= 1440);
+    else if (ui.filter === "qualified") list = list.filter((t) => t.eval.status === "pass");
+    if (ui.hideRejected && ui.filter !== "qualified") list = list.filter((t) => t.eval.status !== "fail");
     if (ui.q) {
       const q = ui.q.toLowerCase();
       list = list.filter((t) => t.name.toLowerCase().includes(q) || t.symbol.toLowerCase().includes(q) || t.address.toLowerCase().includes(q));
     }
-    if(ui.sort==="trend")list=list.filter(t=>t.ch5m>0&&t.eval.status!=="fail"&&!t.stale);
-    const metric=t=>ui.sort==="new"?t.createdMs:ui.sort==="trend"?t.ch5m:t[ui.sort];
-    list.sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity));
+    if (ui.sort === "trend") list = list.filter((t) => t.ch5m > 0 && t.eval.status !== "fail" && !t.stale);
+    const metric = (t) => (ui.sort === "new" ? t.createdMs : ui.sort === "trend" || ui.filter === "movers" && ui.sort === "new" ? t.ch5m : t[ui.sort]);
+    list.sort((a, b) => (metric(b) ?? -Infinity) - (metric(a) ?? -Infinity));
     const counts = { pass: 0, warn: 0, fail: 0, missing: 0 };
-    TOKENS.forEach((t) => counts[t.eval.status]++);
+    TOKENS.forEach((t) => { counts[t.eval.status] = (counts[t.eval.status] || 0) + 1; });
 
-    return `<header class="page-head">
-        <div><h1>Explore</h1><p class="muted">New launches and market activity. Only tokens with current security evidence can rank.</p></div>
-      </header>
-      <section class="kpis" aria-label="Firewall summary">
-        <div class="kpi"><span class="faint">Tracked</span><b class="mono">${TOKENS.length}</b></div>
-        <div class="kpi"><span class="faint">Qualified</span><b class="mono up">${counts.pass}</b></div>
-        <div class="kpi"><span class="faint">Caution</span><b class="mono" style="color:var(--warn)">${counts.warn}</b></div>
-        <div class="kpi"><span class="faint">Unverified</span><b class="mono" style="color:var(--info)">${counts.missing}</b></div>
-        <div class="kpi"><span class="faint">Rejected</span><b class="mono down">${counts.fail}</b></div>
+    return heading(tr("explore.title"), tr("explore.desc")) +
+      `<section class="kpis" aria-label="Firewall summary">
+        <div class="kpi"><span class="faint">${esc(tr("kpi.tracked"))}</span><b class="mono">${TOKENS.length}</b></div>
+        <div class="kpi"><span class="faint">${esc(tr("kpi.qualified"))}</span><b class="mono up">${counts.pass}</b></div>
+        <div class="kpi"><span class="faint">${esc(tr("kpi.caution"))}</span><b class="mono" style="color:var(--warn)">${counts.warn}</b></div>
+        <div class="kpi"><span class="faint">${esc(tr("kpi.unverified"))}</span><b class="mono" style="color:var(--info)">${counts.missing}</b></div>
+        <div class="kpi"><span class="faint">${esc(tr("kpi.rejected"))}</span><b class="mono down">${counts.fail}</b></div>
       </section>
+      <div class="quick-chips" role="group" aria-label="Quick filters">${quick.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${ui.filter === k}">${esc(l)}</button>`).join("")}</div>
       <div class="toolbar">
         <label class="search"><span class="sr-only">Search tokens</span>
-          <input id="q" type="search" placeholder="Search name, symbol or contract" value="${esc(ui.q)}" autocomplete="off"></label>
-        <label class="select network"><select id="network" aria-label="Network"><option value="all">All chains</option>${Object.entries(CHAINS).map(([code,c])=>`<option value="${code}" ${ui.chain===code?"selected":""}>${esc(c.name)} (${TOKENS.filter(t=>t.chain===code).length})</option>`).join("")}</select></label>
-        <div class="chips" role="group" aria-label="Chain">${chips.map(([k, l]) => `<button class="chip" data-chain="${k}" aria-pressed="${ui.chain === k}">${l}</button>`).join("")}</div>
+          <input id="q" type="search" placeholder="${esc(tr("search.ph"))}" value="${esc(ui.q)}" autocomplete="off"></label>
+        <label class="select network"><select id="network" aria-label="Network"><option value="all">All chains</option>${Object.entries(CHAINS).map(([code, c]) => `<option value="${esc(code)}" ${ui.chain === code ? "selected" : ""}>${esc(c.name)} (${TOKENS.filter((t) => t.chain === code).length})</option>`).join("")}</select></label>
+        <div class="chips" role="group" aria-label="Chain">${chips.map(([k, l]) => `<button class="chip" data-chain="${k}" aria-pressed="${ui.chain === k}">${esc(l)}</button>`).join("")}</div>
         <div class="toolbar-right">
-          <label class="select"><span class="sr-only">Sort by</span><select id="sort">${sorts.map(([k, l]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>Sort: ${l}</option>`).join("")}</select></label>
-          <label class="toggle"><input type="checkbox" id="hideRejected" ${ui.hideRejected ? "checked" : ""}><span>Hide rejected</span></label>
+          <label class="select"><span class="sr-only">Sort by</span><select id="sort">${sorts.map(([k, l]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>Sort: ${esc(l)}</option>`).join("")}</select></label>
+          <label class="toggle"><input type="checkbox" id="hideRejected" ${ui.hideRejected ? "checked" : ""}><span>${esc(tr("hide.rejected"))}</span></label>
         </div>
       </div>
-      <div class="tlist" role="list">${listHead}${list.map(tokenRow).join("") || `<div class="empty">No tokens match these filters.</div>`}</div>`;
+      <div class="tlist" role="list">${listHead}${list.map(tokenRow).join("") || `<div class="empty">${esc(tr("empty.tokens"))}</div>`}</div>`;
+  }
+
+  function viewMovers() {
+    const list = TOKENS.filter((t) => !t.stale && t.ch5m > 0 && t.eval.status !== "fail").sort((a, b) => b.ch5m - a.ch5m);
+    return heading("Movers", "Fresh positive 5-minute moves. Price movement alone does not qualify a token for Top 10.") +
+      `<div class="tlist" role="list">${listHead}${list.map(tokenRow).join("") || '<div class="empty">No recent positive changes reported.</div>'}</div>`;
   }
 
   function viewSaved() {
     const list = TOKENS.filter((t) => saved.has(t.id));
-    return `<header class="page-head"><div><h1>Saved</h1><p class="muted">Your watchlist. Stored on this device only.</p></div></header>
-      ${saved.size>list.length?`<p class="notice">${saved.size-list.length} saved contracts outside the current snapshot.</p>`:""}
+    return heading(tr("saved.title"), tr("saved.desc")) +
+      `${saved.size > list.length ? `<p class="notice">${saved.size - list.length} saved contracts outside the current snapshot.</p>` : ""}
       ${list.length ? `<div class="tlist" role="list">${listHead}${list.map(tokenRow).join("")}</div>`
-        : `<div class="empty big"><div class="empty-star">${ICON.star(false)}</div><b>No saved tokens yet</b><p class="muted">Tap the star on any token to keep it here.</p><a class="btn primary" href="#/explore">Explore tokens</a></div>`}`;
+        : `<div class="empty big"><div class="empty-star">${ICON.star(false)}</div><b>${esc(tr("empty.saved"))}</b><p class="muted">${esc(tr("empty.saved.desc"))}</p><a class="btn primary" href="#/explore">${esc(tr("explore.cta"))}</a></div>`}`;
   }
 
-  function when(at){
-    return at && Number.isFinite(new Date(at).getTime()) ? new Date(at).toLocaleString() : "Unavailable";
-  }
-  const bot="https://t.me/GemRadarPawanBot";
-  const heading=(title,desc)=>`<header class="page-head"><div><h1>${title}</h1><p class="muted">${desc}</p></div></header>`;
-  function viewMovers(){
-    const list=TOKENS.filter(t=>!t.stale&&t.ch5m>0&&t.eval.status!=="fail").sort((a,b)=>b.ch5m-a.ch5m);
-    return heading("Movers","Fresh positive 5-minute moves. Price movement alone does not qualify a token for Top 10.")+
-      `<div class="tlist" role="list">${listHead}${list.map(tokenRow).join("")||'<div class="empty">No recent positive changes reported.</div>'}</div>`;
-  }
-  function viewResearch(){
-    const tab=[["top","Top 10"],["gems","Gems"],["momentum","Momentum"]];
-    const ranked=(feed?.views[research]||[]).filter(r=>!failed&&r.until>Date.now())
-      .map(r=>byId[r.id]).filter(t=>t?.eval.status==="pass"&&!t.stale);
-    const held=TOKENS.filter(t=>t.eval.status!=="pass");
-    return heading("Research","Only tokens that clear every required check can rank. Missing evidence leaves a slot open.")+
-      `<div class="chips">${tab.map(([k,v])=>`<button class="chip" data-research="${k}" aria-pressed="${research===k}">${v}</button>`).join("")}</div>
-      <p class="notice">${{top:"Public Top 10 uses automated research and security checks.",gems:"Independently reviewed launches less than one hour old.",momentum:"Reviewed tokens with positive, accelerating five-minute changes."}[research]}</p>
-      <ol class="top10">${ranked.map((t,i)=>`<li class="rcard">
-        <a class="trow-link" href="#/token/${t.id}" aria-label="Open ${esc(t.name)}"></a>
-        <div class="rank mono">${String(i+1).padStart(2,"0")}</div>
-        <div class="rmain"><div class="rhead">${tokenLogo(t,36)}<div class="tname"><b>${esc(t.symbol)}</b><span class="faint">${esc(t.name)} · ${CHAINS[t.chain].name}</span></div>
-          <div class="rscore"><span>Score</span><b class="mono">${t.score??"—"}</b></div></div>
-          <p class="why">${esc(t.reason||"Current evidence passed")}</p>${signals(t)}
-          <div class="rfoot mono">${fmtUsd(t.mcap)} cap · ${fmtUsd(t.liq)} liquidity · ${fmtPct(t.ch5m)} 5m</div>
-        </div></li>`).join("")}</ol>
-        <p class="muted">${ranked.length} of 10 slots filled.</p>
-        <h2 class="h2">Held back · ${held.length}</h2><div class="heldlist">${held.map(t=>`<a class="held" href="#/token/${t.id}">${tokenLogo(t,32)}<div><b>${esc(t.symbol)}</b> ${statusPill(t)}<p>${esc(t.reason||"More evidence needed")}</p></div></a>`).join("")}</div>`;
-  }
-  function signals(t){
-    return `<div class="sigs">${["Security","Growth","Entry","Confidence"].map((name,i)=>{
-      const v=t.signals?.[i];
-      return `<div class="sig"><span>${name} · ${v??"—"}</span>${Number.isFinite(v)?`<div class="bar"><i style="width:${Math.max(0,Math.min(100,v))}%"></i></div>`:""}</div>`;
+  function signals(t) {
+    const prov = t.provisionalSignals;
+    if (prov && typeof prov === "object" && Object.values(prov).some((v) => Number.isFinite(v))) {
+      const items = [
+        ["Liquidity growth · 25%", prov.liqGrowth],
+        ["Holder growth · 25%", prov.holderGrowth],
+        ["Buy pressure · 25%", prov.buyPressure],
+        ["Early stage · 25%", prov.earlyStage],
+      ];
+      return `<div class="sigs">${items.map(([name, v]) => {
+        const pct = Number.isFinite(v) ? Math.round(v * 100) : null;
+        return `<div class="sig"><span>${name}${pct != null ? " · " + pct : " · —"}</span>${pct != null ? `<div class="bar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>` : ""}</div>`;
+      }).join("")}</div>`;
+    }
+    return `<div class="sigs">${["Security", "Growth", "Entry", "Confidence"].map((name, i) => {
+      const v = t.signals?.[i];
+      return `<div class="sig"><span>${name} · ${v ?? "—"}</span>${Number.isFinite(v) ? `<div class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>` : ""}</div>`;
     }).join("")}</div>`;
   }
-  function news(){
-    return (feed?.announcements||[]).map(a=>`<article class="notice"><b>${esc(a.title)}</b><p>${esc(a.body)}</p><small>${when(a.publishedAt)}</small></article>`).join("");
+
+  function heldCard(t) {
+    const blocking = (t.gates || []).filter((g) => g.state === "fail" || g.state === "warn" || g.state === "missing").slice(0, 3);
+    return `<a class="held" href="#/token/${esc(t.id)}">${tokenLogo(t, 32)}<div><b>${esc(t.symbol)}</b> ${statusPill(t)}
+      <p>${esc(t.reason || "More evidence needed")}</p>
+      ${blocking.length ? `<ul>${blocking.map((g) => `<li><span class="g ${esc(g.state)}">${GATE_ICON[g.state] || "?"}</span><span><b>${esc(g.label)}:</b> ${esc(g.detail)}</span></li>`).join("")}</ul>` : ""}
+      ${t.nextCheckAt ? `<span class="g-next">Next check: ${esc(fmtShortTime(t.nextCheckAt))}</span>` : ""}
+    </div></a>`;
   }
-  function viewAlerts(){
-    return heading("Alerts","Ranking changes and official announcements from the shared research service.")+
-      `<div class="alert-setup"><div><b>Telegram delivery</b><p class="muted">Open @GemRadarPawanBot to manage alerts. Automatic updates follow qualification and delivery preferences.</p></div>
-        <a class="btn primary" href="${bot}?start=alerts">Open Telegram</a></div>
-      <div class="alert-types">${[["Ranking","Material Top 10 changes"],["Security","Risk evidence and exclusions"],["News","Owner-published updates"]].map(([a,b])=>`<div class="atype"><b>${a}</b><span class="muted small">${b}</span></div>`).join("")}</div>
+
+  function viewResearch() {
+    const tab = [["top", "Top 10"], ["gems", "Gems"], ["momentum", "Momentum"]];
+    const ranked = (feed?.views?.[research] || []).filter((r) => !failed && r.until > Date.now())
+      .map((r) => byId[r.id]).filter((t) => t?.eval.status === "pass" && !t.stale);
+    const held = TOKENS.filter((t) => t.eval.status === "warn" || t.eval.status === "missing");
+    const rejected = TOKENS.filter((t) => t.eval.status === "fail");
+    const slotInfo = feed?.slotBreakdown;
+    return heading(tr("research.title"), tr("research.desc")) +
+      `<div class="chips" role="group" aria-label="Research list">${tab.map(([k, v]) => `<button class="chip" data-research="${k}" aria-pressed="${research === k}">${v}</button>`).join("")}</div>
+      <div class="model-banner">
+        <span><b>Provisional 25/25/25/25 model</b> · Equal-weight liquidity growth, holder growth, buy pressure, and early stage (after 8 mandatory security gates). Legacy <code>early-alpha-v3</code> shown where provisional inputs are unavailable.</span>
+        ${slotInfo ? `<span class="mono faint">Slots: ${slotInfo.priority ?? 0} priority · ${slotInfo.newlyDiscovered ?? 0} new · ${slotInfo.rotating ?? 0} rotating</span>` : ""}
+      </div>
+      <p class="notice">${{
+        top: "Public Top 10 uses autonomous research and mandatory security checks (no manual project review required).",
+        gems: "Elite Gems additionally require independent project review and early launch age.",
+        momentum: "Reviewed tokens with positive, accelerating five-minute changes.",
+      }[research]}</p>
+      <ol class="top10">${ranked.map((t, i) => `<li class="rcard">
+        <a class="trow-link" href="#/token/${esc(t.id)}" aria-label="Open ${esc(t.name)}"></a>
+        <div class="rank mono">${String(i + 1).padStart(2, "0")}</div>
+        <div class="rmain"><div class="rhead">${tokenLogo(t, 36)}<div class="tname"><b>${esc(t.symbol)}${launchpadBadge(t)}</b><span class="faint">${esc(t.name)} · ${esc((CHAINS[t.chain] || { name: t.chain }).name)}</span></div>
+          <div class="rscore"><span>Score</span><b class="mono">${t.score ?? "—"}</b></div></div>
+          <p class="why">${esc(t.reason || "Current evidence passed")}</p>${signals(t)}
+          <div class="rfoot mono">${fmtUsd(t.mcap)} cap · ${fmtUsd(t.liq)} liquidity · ${fmtPct(t.ch5m)} 5m</div>
+        </div></li>`).join("")}</ol>
+      <p class="muted"><b>${ranked.length} of 10</b> slots filled.${ranked.length === 0 ? " Waiting for tokens that pass all mandatory security gates with fresh market evidence." : ""}</p>
+      <h2 class="h2">${esc(tr("held.back"))} · ${held.length}</h2>
+      <div class="heldlist">${held.slice(0, 30).map(heldCard).join("") || `<div class="panel muted">No tokens currently held back.</div>`}</div>
+      ${rejected.length ? `<h2 class="h2">${esc(tr("rejected.title"))} · ${rejected.length}</h2><div class="heldlist">${rejected.slice(0, 20).map(heldCard).join("")}</div>` : ""}`;
+  }
+
+  function news() {
+    return (feed?.announcements || []).map((a) => `<article class="notice"><b>${esc(a.title)}</b><p>${esc(a.body)}</p><small>${esc(when(a.publishedAt))}</small></article>`).join("");
+  }
+
+  function viewAlerts() {
+    return heading(tr("alerts.title"), tr("alerts.desc")) +
+      `<div class="alert-setup"><div><b>Telegram delivery</b><p class="muted">Open @GemRadarPawanBot to manage live push alerts. Automatic updates follow qualification and delivery preferences.</p></div>
+        <a class="btn primary" href="${bot}?start=alerts" target="_blank" rel="noopener">${esc(tr("open.tg"))}</a></div>
+      <div class="alert-types">${[
+        ["Price", "Significant 5m / 1h moves on watched tokens"],
+        ["Security", "Risk firewall flags and exclusions"],
+        ["Ranking", "Material Top 10 entries and exits"],
+        ["Liquidity", "Sudden pool additions or removals"],
+      ].map(([a, b]) => `<div class="atype"><b>${a}</b><span class="muted small">${b}</span></div>`).join("")}</div>
+      <h2 class="h2">Local device preferences</h2>
+      <div class="aprefs" aria-label="Alert preferences">
+        <div class="apref-row">
+          <label><input type="checkbox" data-pref="price" ${alertPrefs.price ? "checked" : ""}> Price alerts</label>
+          <label><input type="checkbox" data-pref="security" ${alertPrefs.security ? "checked" : ""}> Security alerts</label>
+          <label><input type="checkbox" data-pref="ranking" ${alertPrefs.ranking ? "checked" : ""}> Ranking changes</label>
+          <label><input type="checkbox" data-pref="liquidity" ${alertPrefs.liquidity ? "checked" : ""}> Liquidity shifts</label>
+        </div>
+        <div class="apref-row">
+          <span class="muted small">Quiet hours (local device preference only)</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="time" data-pref="quietStart" aria-label="Quiet hours start" value="${esc(alertPrefs.quietStart)}">
+            <span class="faint">to</span>
+            <input type="time" data-pref="quietEnd" aria-label="Quiet hours end" value="${esc(alertPrefs.quietEnd)}">
+          </div>
+        </div>
+      </div>
       ${news()}<h2 class="h2">Recent decisions</h2>
-      <ul class="feed">${(feed?.events||[]).map(e=>{
-        const id=String(e.key).replace(/^solana:/,"sol:").replace(/^ethereum:/,"eth:").replace(/^bsc:/,"bnb:");
-        const t=byId[id];
-        return `<li><a href="${t?"#/token/"+t.id:"#/methodology"}"><span class="g missing">◆</span><div><b>${esc(t?.symbol||shortAddr(id))}</b> · ${esc(String(e.code||"Update").replaceAll("_"," "))}<span class="muted small d">${esc(e.reason||"")}</span></div><small>${when(e.at)}</small></a></li>`;
-      }).join("")||'<li class="panel">No recent decisions available.</li>'}</ul>`;
+      <ul class="feed">${(feed?.events || []).map((e) => {
+        const id = String(e.key || "").replace(/^solana:/, "sol:").replace(/^ethereum:/, "eth:").replace(/^bsc:/, "bnb:");
+        const t = byId[id];
+        return `<li><a href="${t ? "#/token/" + esc(t.id) : "#/methodology"}"><span class="g missing">◆</span><div><b>${esc(t?.symbol || shortAddr(id))}</b> · ${esc(String(e.code || "Update").replaceAll("_", " "))}<span class="muted small d">${esc(e.reason || "")}</span></div><small>${esc(when(e.at))}</small></a></li>`;
+      }).join("") || '<li class="panel muted">No recent public decisions available.</li>'}</ul>`;
   }
-  function chart(points=[]){
-    const valid=points.filter(([at,p])=>Number.isFinite(p)&&p>0&&Number.isFinite(at)&&at<=Date.now()).sort((a,b)=>a[0]-b[0]);
-    const inRange=windowMinutes===0?valid:valid.filter(([at])=>at>=Date.now()-windowMinutes*60000);
-    const historical=windowMinutes!==0&&inRange.length<2&&valid.length>=2;
-    const data=historical?valid:inRange;
-    const controls=`<div class="chips">${[[15,"15m"],[60,"60m"],[120,"120m"],[0,"All"]].map(([m,l])=>`<button class="chip" data-range="${m}" aria-pressed="${windowMinutes===m}">${l}</button>`).join("")}</div>`;
-    if(data.length<2)return controls+'<p class="muted">Waiting for two comparable price observations.</p>';
-    const prices=data.map(p=>p[1]),low=Math.min(...prices),high=Math.max(...prices);
-    const x=t=>12+576*(t-data[0][0])/(data.at(-1)[0]-data[0][0]||1);
-    const y=p=>high===low?100:182-160*(p-low)/(high-low);
-    const path=data.map(([at,p],i)=>(!i||at-data[i-1][0]>360000?"M":"L")+x(at)+" "+y(p)).join(" ");
-    const label=historical?`<p class="muted small">Historical · no fresh points in ${windowMinutes}m · last observed ${when(data.at(-1)[0])}</p>`:"";
-    return controls+label+`<p>Low ${fmtPrice(low)} · High ${fmtPrice(high)}</p><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at,p])=>`<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${when(at)} · ${fmtPrice(p)}</title></circle>`).join("")}</svg><small>${when(data[0][0])} — ${when(data.at(-1)[0])}</small>`;
+
+  /* ---------------- Token Intelligence Inspector ---------------- */
+  function candlestickSvg(candles) {
+    const tfs = ["1m", "5m", "15m", "1h", "4h"];
+    const controls = `<div class="tfs">${tfs.map((tf) => `<button class="chip sm" data-tf="${tf}" aria-pressed="${candleTf === tf}">${tf}</button>`).join("")}</div>`;
+    const W = 600, H = 260, pTop = 18, pBot = 200, vTop = 212, vBot = 250;
+    const min = Math.min(...candles.map((c) => c.l));
+    const max = Math.max(...candles.map((c) => c.h));
+    const span = max - min || max * 0.01 || 1;
+    const maxVol = Math.max(...candles.map((c) => c.v || 0), 1);
+    const step = (W - 70) / candles.length;
+    const cw = Math.max(2, Math.min(12, step * 0.65));
+    const yP = (v) => pBot - ((v - min) / span) * (pBot - pTop);
+    const yV = (v) => vBot - (v / maxVol) * (vBot - vTop);
+    const last = candles.at(-1);
+    const lastY = yP(last.c);
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const val = min + span * f, y = yP(val);
+      return `<line class="gl" x1="8" x2="${W - 62}" y1="${y}" y2="${y}"/><text class="axis" x="${W - 56}" y="${y + 3}">${esc(fmtPrice(val))}</text>`;
+    }).join("");
+    const bars = candles.map((c, i) => {
+      const cx = 12 + i * step + step / 2;
+      const up = c.c >= c.o;
+      const top = yP(Math.max(c.o, c.c)), botY = yP(Math.min(c.o, c.c));
+      const bh = Math.max(1.5, botY - top);
+      const vh = vBot - yV(c.v || 0);
+      return `<g class="${up ? "cu" : "cd"}" data-candle-i="${i}">
+        <line x1="${cx}" x2="${cx}" y1="${yP(c.h)}" y2="${yP(c.l)}" stroke-width="1.4"/>
+        <rect x="${cx - cw / 2}" y="${top}" width="${cw}" height="${bh}" rx="0.8"/>
+        <rect class="vb" x="${cx - cw / 2}" y="${yV(c.v || 0)}" width="${cw}" height="${vh}"/>
+      </g>`;
+    }).join("");
+    return `<div class="pricebar" style="margin-bottom:6px"><span class="faint small">OHLC candlesticks · ${candles.length} bars</span>${controls}</div>
+      <div class="chart" data-candles='${esc(JSON.stringify(candles.slice(-120)))}'>
+        <svg class="kline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token OHLC candlestick chart">
+          ${grid}${bars}
+          <line class="lastline" x1="8" x2="${W - 62}" y1="${lastY}" y2="${lastY}"/>
+          <rect class="lasttag" x="${W - 60}" y="${lastY - 9}" width="58" height="18" rx="4"/>
+          <text class="lasttxt" x="${W - 31}" y="${lastY + 3}" text-anchor="middle">${esc(fmtPrice(last.c))}</text>
+          <line class="xh" id="xh-v" x1="0" x2="0" y1="${pTop}" y2="${vBot}" hidden/>
+        </svg>
+        <div class="ohlc mono small" id="ohlc-readout">O ${fmtPrice(last.o)} · H ${fmtPrice(last.h)} · L ${fmtPrice(last.l)} · C ${fmtPrice(last.c)} · Vol ${fmtUsd(last.v)}</div>
+      </div>`;
   }
-  const contract=a=>`<div class="addr-row"><code>${esc(a)}</code><button class="btn copy" data-copy="${esc(a)}"><span>Copy</span></button></div>`;
-  function viewToken(id){
-    const t=byId[id];
-    if(!t)return '<a href="#/explore">← Explore</a><p>This contract is unavailable in the current snapshot.</p>';
-    return `<div class="dtop"><a class="btn" href="#/explore">←</a><div class="dtitle">${tokenLogo(t,46)}<div><h1>${esc(t.symbol)}</h1>${esc(t.name)} · ${CHAINS[t.chain].name}</div></div>${favBtn(t)}<button class="btn" id="shareBtn">Share</button></div>
-      ${contract(t.address)}<div class="dgrid"><section class="panel chart-panel"><b class="big">${fmtPrice(t.price)}</b> · ${t.stale?(t.at?"Stale · ":"No quote · "):""}${when(t.at)}
-      <p>${esc(t.source||"Source unavailable")} · Sampled USD</p>${chart(t.points)}</section>
-      <section class="panel">${statusPill(t)}<p>${esc(t.reason||"Evidence incomplete")}</p>${signals(t)}</section>
-      <section class="panel">Market cap ${fmtUsd(t.mcap)} · Liquidity ${fmtUsd(t.liq)} · 24h volume ${fmtUsd(t.vol24)}<p>${socials(t)}</p><small>${t.reviewed?"Social links independently reviewed.":"Source-listed links. Ownership unverified."}</small></section></div>`;
+
+  function chart(points = [], candles = null) {
+    if (Array.isArray(candles) && candles.length >= 2) return candlestickSvg(candles);
+    const valid = points.filter(([at, p]) => Number.isFinite(p) && p > 0 && Number.isFinite(at) && at <= Date.now()).sort((a, b) => a[0] - b[0]);
+    const inRange = windowMinutes === 0 ? valid : valid.filter(([at]) => at >= Date.now() - windowMinutes * 60000);
+    const historical = windowMinutes !== 0 && inRange.length < 2 && valid.length >= 2;
+    const data = historical ? valid : inRange;
+    const controls = `<div class="chips" style="margin-bottom:8px">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>`;
+    if (data.length < 2) return controls + '<p class="muted">Waiting for two comparable price observations. Full OHLC candlesticks appear only when real candle data is returned by the provider.</p>';
+    const prices = data.map((p) => p[1]), low = Math.min(...prices), high = Math.max(...prices);
+    const x = (t) => 12 + 576 * (t - data[0][0]) / (data.at(-1)[0] - data[0][0] || 1);
+    const y = (p) => (high === low ? 100 : 182 - 160 * (p - low) / (high - low));
+    const path = data.map(([at, p], i) => (!i || at - data[i - 1][0] > 360000 ? "M" : "L") + x(at) + " " + y(p)).join(" ");
+    const label = historical ? `<p class="muted small">Historical · no fresh points in ${windowMinutes}m · last observed ${esc(when(data.at(-1)[0]))}</p>` : "";
+    return controls + label +
+      `<p class="small mono muted" style="margin:4px 0 8px">Low ${fmtPrice(low)} · High ${fmtPrice(high)} · Real sampled USD prices (no synthetic candles)</p>
+      <div class="chart"><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at, p]) => `<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${esc(when(at))} · ${esc(fmtPrice(p))}</title></circle>`).join("")}</svg></div>
+      <small class="faint">${esc(when(data[0][0]))} — ${esc(when(data.at(-1)[0]))}</small>`;
   }
-  const launched=()=>coin?.verified&&coin.launched&&!coin.previewMode&&coin.identity?.network?.toLowerCase()==="solana"&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(coin.identity.mintAddress);
-  function viewGradar(){
-    const live=launched(),m=live?coin.market:null,a=live?coin.identity.mintAddress:null;
-    const buy=live&&coin.buyEnabled===true&&!coin.stale&&m?.priceUsd>0&&m.liquidityUsd>0&&Date.parse(m.fetchedAt)<=Date.now()&&Date.now()-Date.parse(m.fetchedAt)<180000;
-    return `<div class="dtitle"><img width="72" height="72" alt="" src="/brand/GemRadarAI-GRADAR-Token.webp"><div><h1>$GRADAR</h1>${esc(coin?.statusLabel||"Launch status unavailable")}</div></div>
-      <p>Independent research rules apply. No ranking advantage.</p>
-      ${live?contract(a):""}
-      <div class="dgrid"><section class="panel"><h2>Solana · Pump.fun</h2>
-      ${live?`<p>${fmtPrice(m.priceUsd)} · Liquidity ${fmtUsd(m.liquidityUsd)}</p><p>${esc(m.source||"Market unavailable")} · ${when(m.fetchedAt)}</p>${chart(m.history)}<p><a href="https://solscan.io/token/${a}">Verify contract</a></p>`:"<p>Market data requires a verified launch and exact mint.</p>"}
-      ${buy?`<a class="btn primary" rel="noopener noreferrer" href="https://pump.fun/coin/${a}">Buy on Pump.fun ↗</a>`:'<button class="btn" disabled>Buy unavailable</button>'}
-      <p class="muted">Digital assets can lose their entire value. Review every transaction yourself.</p></section>
-      <section class="panel"><h2>Tokenomics proposal</h2><p>1 billion proposed supply. Subject to funding, platform mechanics and owner approval.</p>
-      ${[["Public circulation",80],["Community",10],["Development",5],["Founder",5]].map(([k,n])=>`<p>${k} · ${n}%</p><div class="bar"><i style="width:${n}%"></i></div>`).join("")}
-      <p>Actual allocations and vesting remain unverified.</p></section>
-      ${["utility","roadmap"].map(k=>`<section class="panel"><h2>${k==="utility"?"Utilities":"Roadmap"}</h2>${(coin?.[k]||[]).map(x=>`<p><b>${esc(x.feature||x.phase)}</b> · ${esc(x.status)}<br>${esc(x.detail)}</p>`).join("")}</section>`).join("")}
-      <section class="notice wide"><b>GRADAR Earn · Future proposal</b><p>Mining and staking are inactive. No payouts, guaranteed rewards or conversion. Separate approval and funding required.</p></section></div>`;
+
+  function holderBar(label, val, maxPct) {
+    const known = Number.isFinite(val);
+    const width = known ? Math.max(0, Math.min(100, (val / Math.max(maxPct, val, 1)) * 100)) : 0;
+    const tick = known ? Math.min(100, (maxPct / Math.max(maxPct, val, 1)) * 100) : 50;
+    const tone = !known ? "" : val > maxPct ? "bad" : val > maxPct * 0.65 ? "meh" : "";
+    return `<div><div class="hl"><span>${label}</span><b class="mono">${known ? val.toFixed(1) + "%" : "Unknown"}</b></div>
+      <div class="bar ${tone}">${known ? `<i style="width:${width}%"></i>` : ""}<em style="left:${tick}%" title="Limit ${maxPct}%"></em></div>
+      <small class="faint">Max threshold: ${maxPct}%</small></div>`;
   }
-  function viewAudit(){
-    return heading("Research methodology","Every rank starts with current market and security evidence.")+
-      `<div class="panel"><h2>How we rank tokens</h2>
-      <p>Market coverage spans Bitget’s supported networks. Independent controls and exit checks are available for Solana, BNB Chain and Ethereum. Other networks remain observation-only.</p>
-      <p>Top 10 requires fresh market, social, contract, distribution and exit evidence. Gems and Momentum require independent review. Trending sorts positive five-minute price changes and does not imply eligibility.</p>
-      <a href="/privacy.html">Privacy</a></div>
-      <h2>Install GemRadar</h2><p>Android Chrome · Menu → Install app. iPhone or iPad · Safari → Share → Add to Home Screen.</p>`;
+
+  function viewToken(id) {
+    const t = byId[id];
+    if (!t) return `<a class="btn" href="#/explore">← Explore</a><p class="panel" style="margin-top:12px">This contract is unavailable in the current snapshot.</p>`;
+    const ch = CHAINS[t.chain] || { name: t.chain, short: t.chain.toUpperCase(), color: "#387990" };
+    const gates = Array.isArray(t.gates) ? t.gates : [];
+    const hd = t.holderDist || {};
+    const dest = buildLinks(t);
+    const buys = t.buys, sells = t.sells;
+    const hasBs = Number.isFinite(buys) && Number.isFinite(sells) && buys + sells > 0;
+    const buyPct = hasBs ? (100 * buys) / (buys + sells) : 50;
+    const perfPct = t.priceAtDiscovery > 0 && t.price > 0 ? 100 * (t.price / t.priceAtDiscovery - 1) : null;
+    const liqGrowth = t.liq1h > 0 && t.liq != null ? 100 * (t.liq / t.liq1h - 1) : null;
+    const holdGrowth = t.holders1h > 0 && t.holders != null ? 100 * (t.holders / t.holders1h - 1) : null;
+    const blockers = gates.filter((g) => g.state === "fail").map((g) => g.label);
+    const missingEv = gates.filter((g) => g.state === "missing").map((g) => g.label);
+
+    return `<div class="dtop">
+        <a class="btn back-btn" href="#/explore" aria-label="Back to Explore">${ICON.back}</a>
+        <div class="dtitle">${tokenLogo(t, 46)}<div>
+          <h1>${esc(t.symbol)}${launchpadBadge(t)}</h1>
+          <div class="dmeta">
+            <span class="muted">${esc(t.name)}</span>
+            <span class="pill neutral">${esc(ch.name)}</span>
+            ${t.ageMin != null ? `<span class="pill neutral mono">${fmtAge(t.ageMin)}</span>` : ""}
+            ${statusPill(t)}
+          </div>
+        </div></div>
+        <div class="dactions">${favBtn(t)}<button class="btn" id="shareBtn">${ICON.share}<span>${esc(tr("share"))}</span></button></div>
+      </div>
+      ${contract(t.address)}
+      <div class="dgrid">
+        <section class="panel chart-panel">
+          <div class="pricebar">
+            <b class="big mono">${fmtPrice(t.price)}</b>
+            <div class="chs mono">
+              <span>5m <b class="${t.stale ? "faint" : cls(t.ch5m)}">${t.stale ? "—" : fmtPct(t.ch5m)}</b></span>
+              <span>1h <b class="${t.stale ? "faint" : cls(t.ch1h)}">${t.stale ? "—" : fmtPct(t.ch1h)}</b></span>
+              <span>24h <b class="${t.stale ? "faint" : cls(t.ch24h)}">${t.stale ? "—" : fmtPct(t.ch24h)}</b></span>
+            </div>
+          </div>
+          <p class="faint small" style="margin:0 0 10px">${t.stale ? (t.at ? "Stale · " : "No quote · ") : ""}${esc(t.source || "Source unavailable")} · ${esc(when(t.at))}</p>
+          ${chart(t.points, t.candles)}
+        </section>
+
+        <section class="panel">
+          <h2 class="ph">${esc(tr("market.title"))}</h2>
+          <dl class="stats">
+            <div><dt>Market cap</dt><dd class="mono">${fmtUsd(t.mcap)}</dd></div>
+            <div><dt>FDV</dt><dd class="mono">${fmtUsd(t.fdv)}</dd></div>
+            <div><dt>Liquidity</dt><dd class="mono">${fmtUsd(t.liq)}${liqGrowth != null ? ` <small class="${cls(liqGrowth)}">(${fmtPct(liqGrowth)} 1h)</small>` : ""}</dd></div>
+            <div><dt>Volume 24h</dt><dd class="mono">${fmtUsd(t.vol24)}</dd></div>
+            <div><dt>Volume 5m</dt><dd class="mono">${fmtUsd(t.vol5m)}</dd></div>
+            <div><dt>Holders</dt><dd class="mono">${fmtNum(t.holders)}${holdGrowth != null ? ` <small class="${cls(holdGrowth)}">(${fmtPct(holdGrowth)} 1h)</small>` : ""}</dd></div>
+            <div><dt>Circulating supply</dt><dd class="mono">${fmtNum(t.circ)}</dd></div>
+            <div><dt>Total supply</dt><dd class="mono">${fmtNum(t.supply)}</dd></div>
+          </dl>
+          <div class="bs">
+            ${hasBs
+              ? `<div class="bs-row"><span>Buys <b class="mono up">${fmtNum(buys)}</b>${t.buyVol != null ? ` · ${fmtUsd(t.buyVol)}` : ""}</span><span>Sells <b class="mono down">${fmtNum(sells)}</b>${t.sellVol != null ? ` · ${fmtUsd(t.sellVol)}` : ""}</span></div>
+                 <div class="bs-bar"><i style="width:${buyPct}%"></i></div>`
+              : `<div class="bs-sub">Buy / sell transaction counts unavailable from current provider observation.</div>`}
+          </div>
+          <div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            ${socials(t)}
+            <small class="faint">${t.reviewed ? "Social links independently reviewed." : "Source-listed links · ownership unverified."}</small>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="ph">${esc(tr("risk.title"))} ${statusPill(t)}</h2>
+          <p class="small muted" style="margin:0 0 10px">${esc(t.reason || "Evidence incomplete")}</p>
+          ${gates.length
+            ? `<ul class="gates">${gates.map((g) => `<li><span class="g ${esc(g.state)}">${GATE_ICON[g.state] || "?"}</span><div>
+                <b>${esc(g.label)} · ${esc(statusLabel(g.state))}</b>
+                <span class="small muted">${esc(g.detail)}</span>
+                <span class="gate-meta">Threshold: ${esc(g.threshold || "—")}${g.source ? " · Source: " + esc(g.source) : ""}${g.checkedAt ? " · Checked: " + esc(fmtShortTime(g.checkedAt)) : ""}${g.nextCheckAt ? " · Next: " + esc(fmtShortTime(g.nextCheckAt)) : ""}</span>
+              </div></li>`).join("")}</ul>`
+            : `<p class="muted small">Gate details unavailable in this snapshot.</p>`}
+        </section>
+
+        <section class="panel">
+          <h2 class="ph">${esc(tr("holders.title"))}</h2>
+          <div class="hbars">
+            ${holderBar("Top 10 holders", hd.top10, 40)}
+            ${holderBar("Developer wallet", hd.dev, 10)}
+            ${holderBar("Insiders", hd.insider, 15)}
+            ${holderBar("Snipers", hd.sniper, 20)}
+          </div>
+          <div style="margin-top:14px">${signals(t)}</div>
+        </section>
+
+        <section class="panel wide">
+          <h2 class="ph">${esc(tr("summary.title"))}</h2>
+          <div class="summary">
+            <div><h3>Discovery &amp; verdict</h3>
+              <p>Discovered ${t.discoveredAt ? esc(when(t.discoveredAt)) : "—"} via ${esc(t.source || "tracked feed")}.</p>
+              <p style="margin-top:6px">Status: <b>${esc(statusLabel(t.eval.status))}</b>. ${esc(t.reason || "")}</p>
+            </div>
+            <div><h3>Blockers &amp; missing evidence</h3>
+              <ul>
+                ${blockers.length ? `<li>Failed gates: ${esc(blockers.join(", "))}</li>` : "<li>No failed hard gates recorded.</li>"}
+                ${missingEv.length ? `<li>Missing: ${esc(missingEv.join(", "))}</li>` : "<li>All 8 security gates populated.</li>"}
+              </ul>
+            </div>
+            <div><h3>Performance since discovery</h3>
+              <p class="mono">${perfPct != null ? `<b class="${cls(perfPct)}">${fmtPct(perfPct)}</b> (${fmtPrice(t.priceAtDiscovery)} → ${fmtPrice(t.price)})` : "Baseline price unavailable"}</p>
+              <p class="small faint" style="margin-top:6px">Next scheduled check: ${t.nextCheckAt ? esc(when(t.nextCheckAt)) : "Pending alarm"}</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel wide">
+          <h2 class="ph">${esc(tr("links.title"))}</h2>
+          <div class="lgroup"><span class="lg-l">Research</span><div class="lbtns">
+            ${dest.research.map((l) => `<a class="lbtn" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ${ICON.ext}</a>`).join("")}
+          </div></div>
+          <div class="lgroup"><span class="lg-l">Trade</span><div class="lbtns">
+            ${dest.trade.length
+              ? dest.trade.map((l) => l.pending
+                ? `<span class="lbtn pending" aria-disabled="true">${esc(l.label)} <small>Validating</small></span>`
+                : `<a class="lbtn" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ${ICON.ext}</a>`).join("")
+              : `<span class="muted small">Trade links are hidden because this token failed mandatory security checks.</span>`}
+          </div></div>
+          ${t.eval.status !== "pass" ? `<p class="trade-warn">Not a recommended purchase. This token has not passed all 8 mandatory security gates. Verify every contract independently before interacting.</p>` : ""}
+        </section>
+      </div>`;
   }
+
+  /* ---------------- $GRADAR & Ecosystem Pages ---------------- */
+  const launched = () => coin?.verified && coin.launched && !coin.previewMode && coin.identity?.network?.toLowerCase() === "solana" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(coin.identity.mintAddress);
+
+  function viewGradar() {
+    const live = launched(), m = live ? coin.market : null, a = live ? coin.identity.mintAddress : null;
+    const buy = live && coin.buyEnabled === true && !coin.stale && m?.priceUsd > 0 && m.liquidityUsd > 0 && Date.parse(m.fetchedAt) <= Date.now() && Date.now() - Date.parse(m.fetchedAt) < 180000;
+    return `<div class="gradar-hero"><img width="72" height="72" alt="$GRADAR token icon" src="/brand/GemRadarAI-GRADAR-Token.webp"><div><h1>$GRADAR</h1><p class="muted" style="margin:2px 0 0">${esc(coin?.statusLabel || "Token Not Yet Launched")}</p></div></div>
+      <p class="notice"><b>Independent ranking policy:</b> $GRADAR never receives a promotional advantage inside GemRadar AI research rankings. No launch or purchase is live without explicit owner authorization and a verified Solana mint.</p>
+      ${live ? contract(a) : ""}
+      <div class="dgrid">
+        <section class="panel"><h2 class="ph">Solana · Pump.fun</h2>
+          ${live
+            ? `<p class="mono">${fmtPrice(m.priceUsd)} · Liquidity ${fmtUsd(m.liquidityUsd)}</p><p class="small muted">${esc(m.source || "Market unavailable")} · ${esc(when(m.fetchedAt))}</p>${chart(m.history)}<p><a href="https://solscan.io/token/${esc(a)}" target="_blank" rel="noopener noreferrer">Verify contract on Solscan ↗</a></p>`
+            : `<p class="muted">Market data requires a verified launch and exact Solana mint address. No contract address is active yet.</p>`}
+          ${buy ? `<a class="btn primary" rel="noopener noreferrer" href="https://pump.fun/coin/${esc(a)}">Buy on Pump.fun ↗</a>` : `<button class="btn" disabled>${esc(tr("buy.unavail"))}</button>`}
+          <p class="faint small" style="margin-top:10px">Digital assets can lose their entire value. Verify every transaction independently.</p>
+        </section>
+        <section class="panel"><h2 class="ph">Proposed tokenomics</h2>
+          <p class="muted small">1 billion proposed supply. Subject to funding, launch mechanics, and owner approval. Actual allocations and vesting remain unverified until launch.</p>
+          ${[["Public circulation", 80], ["Community", 10], ["Development", 5], ["Founder", 5]].map(([k, n]) => `<p style="margin:10px 0 4px">${k} · <b>${n}%</b></p><div class="bar"><i style="width:${n}%"></i></div>`).join("")}
+        </section>
+        ${["utility", "roadmap"].map((k) => `<section class="panel"><h2 class="ph">${k === "utility" ? "Planned utilities" : "Token roadmap"}</h2>${(coin?.[k] || []).map((x) => `<p style="margin:8px 0"><b>${esc(x.feature || x.phase)}</b> · <span class="pill neutral">${esc(x.status)}</span><br><span class="small muted">${esc(x.detail)}</span></p>`).join("") || `<p class="muted small">Status details unavailable.</p>`}</section>`).join("")}
+        <section class="panel"><h2 class="ph">Security &amp; transparency center</h2>
+          <ul class="sec-list">
+            <li>Founder: <b>Pawan Upadhyay</b></li>
+            <li>Public source code on <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub</a></li>
+            <li>Official X: <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">@GemRadar_AI</a></li>
+            <li>Official Telegram bot: <a href="${bot}" target="_blank" rel="noopener">@GemRadarPawanBot</a></li>
+            <li>Zero wallet custody · zero auto-connect · zero hidden fees</li>
+          </ul>
+        </section>
+        <section class="panel"><h2 class="ph">FAQ</h2>
+          <div class="faq">
+            <details><summary>Is $GRADAR live yet?</summary><p>No. $GRADAR stays locked in pre-launch mode until verified launch authorization and a confirmed Solana mint address are published.</p></details>
+            <details><summary>Will $GRADAR get boosted in Top 10?</summary><p>Never. All tokens including $GRADAR are evaluated under the exact same 8-gate risk firewall.</p></details>
+            <details><summary>Is mining or staking active?</summary><p>No. GRADAR Earn is a future proposal only, with zero live payouts or token conversion.</p></details>
+          </div>
+        </section>
+        <section class="notice wide"><b>GRADAR Earn · Future proposal</b><p style="margin:4px 0 0">Mining and staking are inactive. No payouts, guaranteed rewards, points ledger, or token conversion is live. Separate approval and funding are required.</p></section>
+      </div>`;
+  }
+
+  function viewAudit() {
+    const slot = feed?.slotBreakdown || { priority: 20, newlyDiscovered: 15, rotating: 15, total: 50 };
+    return heading("Independent audit & architecture", "Summary of the December 2026 architecture audit, Bitget-first data budget, and current verification status.") +
+      `<div class="eco-grid">
+        <div class="eco-card"><h3>Bitget-first pipeline</h3><p>Primary market and full-info coverage via Bitget Web3 <code>batchGetFullInfo</code> (up to 50 tokens/call) with independent authority and exit checks on Solana, BNB Chain, and Ethereum.</p></div>
+        <div class="eco-card"><h3>Zero paid external AI</h3><p>All discovery, 8-gate risk evaluation, ranking, and anomaly checks run deterministically in native code with zero required LLM API cost.</p></div>
+        <div class="eco-card"><h3>Shared snapshot delivery</h3><p>Website visitors and Telegram users read shared cached snapshots. Traffic never multiplies upstream provider calls.</p></div>
+      </div>
+      <section class="panel" style="margin-top:14px">
+        <h2 class="ph">Zero-cost daily call budget (proposed operating model)</h2>
+        <div class="budget-bar" role="img" aria-label="288 discovery, 480 research, 24 enrichment, 216 reserve out of 1008">
+          <i class="b1" style="flex:288"></i><i class="b2" style="flex:480"></i><i class="b3" style="flex:24"></i><i class="b4" style="flex:216"></i>
+        </div>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Operation</th><th>Frequency</th><th>Calls / day</th></tr></thead>
+          <tbody>
+            <tr><td>New token discovery (<code>historical-coins</code>)</td><td>Every 5 min</td><td class="mono">288</td></tr>
+            <tr><td>Full research batch (50 tokens)</td><td>Every 3 min</td><td class="mono">480</td></tr>
+            <tr><td>Additional enrichment</td><td>Shared reserve</td><td class="mono">24</td></tr>
+            <tr><td><b>Planned total</b></td><td></td><td class="mono"><b>792</b></td></tr>
+            <tr><td>Safety reserve (internal 1,008 cap)</td><td></td><td class="mono">216</td></tr>
+          </tbody>
+        </table></div>
+        <p class="faint small" style="margin:8px 0 0">Note: 792 calls/day is a proposed operating budget, not a confirmed Bitget account allowance. Real endpoint completeness and account quotas require authenticated verification.</p>
+      </section>
+      <section class="panel" style="margin-top:14px">
+        <h2 class="ph">50 active research slots</h2>
+        <div class="slot-grid">
+          <div class="slot-box"><b class="mono">${slot.priority ?? 20}</b><span>Highest priority</span></div>
+          <div class="slot-box"><b class="mono">${slot.newlyDiscovered ?? 15}</b><span>Newly discovered</span></div>
+          <div class="slot-box"><b class="mono">${slot.rotating ?? 15}</b><span>Rotating research</span></div>
+        </div>
+        <p class="muted small" style="margin:0">Historical candidates remain preserved alongside the active 50-slot rotation.</p>
+      </section>
+      <section class="panel" style="margin-top:14px">
+        <h2 class="ph">Visitor capacity model (cached snapshot reads)</h2>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Daily visitors</th><th>Dynamic requests / day</th><th>Est. monthly transfer</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">100</td><td class="mono">400</td><td class="mono">1.08 GB</td></tr>
+            <tr><td class="mono">1,000</td><td class="mono">4,000</td><td class="mono">10.8 GB</td></tr>
+            <tr><td class="mono">10,000</td><td class="mono">40,000</td><td class="mono">108 GB</td></tr>
+            <tr><td class="mono">100,000</td><td class="mono">400,000</td><td class="mono">1,080 GB</td></tr>
+          </tbody>
+        </table></div>
+      </section>`;
+  }
+
+  function viewMethodology() {
+    const gateRows = [
+      ["1. Sellability", "No honeypot · sell tax ≤5% pass / ≤10% max", "Fail-closed if blocked or tax >10%"],
+      ["2. Developer history", "0 prior rugs · ≤5 prior launches", "Missing stays Unverified"],
+      ["3. Developer holding", "≤5% pass / ≤10% max", "Warns above 5%, fails above 10%"],
+      ["4. Holder concentration", "Top 10 ≤20% pass / ≤40% max", "Warns above 20%, fails above 40%"],
+      ["5. Insiders & snipers", "≤5% pass / Insiders ≤15% · Snipers ≤20%", "Clustered wallets flagged"],
+      ["6. Liquidity lock", "On-chain bonding curve or ≥90% LP lock", "Fails below 50% lock"],
+      ["7. Exit liquidity", "≥$5K DEX / ≥$500 curve · ≥8% of mcap", "Low depth blocks qualification"],
+      ["8. Contract authority", "SOL mint & freeze revoked / EVM owner clear", "Dangerous admin rights fail"],
+    ];
+    return heading("Research methodology", "Mandatory security gates first. Statistical ranking second. Unknown risk never passes.") +
+      `<div class="panel"><h2 class="ph">Option B ranking policy</h2>
+        <p class="muted">Market coverage spans Bitget’s supported networks. Independent authority and exit checks cover Solana, BNB Chain, and Ethereum; other networks remain observation-only.</p>
+        <p class="muted"><b>Public Top 10</b> admits autonomous research-qualified tokens without mandatory manual project review, while enforcing all 8 security gates and fresh evidence (≤240s market TTL). <b>Elite Gems</b> additionally require independent project review.</p>
+        <p class="muted"><b>Provisional 25/25/25/25 signals</b> weight Liquidity growth, Holder growth, Buy pressure, and Early stage equally until enough historical outcomes exist to calibrate new weights. Legacy <code>early-alpha-v3</code> scores remain visible when provisional inputs are absent.</p>
+      </div>
+      <section class="panel" style="margin-top:14px"><h2 class="ph">8-gate mandatory risk firewall</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Gate</th><th>Threshold</th><th>Rule</th></tr></thead>
+          <tbody>${gateRows.map(([a, b, c]) => `<tr><td><b>${a}</b></td><td class="mono">${b}</td><td class="muted">${c}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </section>
+      <p style="margin-top:14px"><a class="btn" href="#/audit">View audit report</a> <a class="btn ghost" href="/privacy.html">Privacy policy</a></p>`;
+  }
+
+  function viewRoadmap() {
+    const phases = [
+      ["P0 · Core recovery", ["Verify live Bitget batchGetFullInfo / getKline responses", "Keep read governor & scheduler healthy", "Maintain fail-closed holder and sellability checks"]],
+      ["P1 · Unified platform", ["4-tab responsive desktop/mobile/PWA experience", "8-gate inspector, real charts, and verified outbound links", "7-language local UI including Arabic RTL"]],
+      ["P2 · Autonomous live ops", ["Populate genuine Top 10 when all gates clear", "Telegram fast webhook alerts & quiet-hour controls", "Continuous 24–48h live reliability validation"]],
+      ["P3 · Intelligence & GRADAR", ["Out-of-sample calibration against historical outcomes", "Owner-approved GRADAR launch readiness checklist", "GRADAR Earn remains proposal-only until funded"]],
+    ];
+    return heading("Roadmap", "One unified platform shipped in disciplined, evidence-verified stages.") +
+      `<div class="phase-grid">${phases.map(([t, items]) => `<section class="phase-card"><b class="ptag">${esc(t.split(" · ")[0])}</b><h3 style="margin:0">${esc(t.split(" · ")[1])}</h3><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>`;
+  }
+
+  function viewAbout() {
+    return heading("About GemRadar AI", "Autonomous, security-first multi-chain token intelligence built for transparent research.") +
+      `<div class="eco-grid">
+        <div class="eco-card"><h3>Founder</h3><p><b>Pawan Upadhyay</b> — building GemRadar AI as an open, zero-custody research engine focused on explainable risk checks over hype.</p></div>
+        <div class="eco-card"><h3>Core principles</h3><p>Mandatory risk firewall before ranking. Never fabricate missing prices or candles. Never connect wallets or execute trades. Zero mandatory paid external AI.</p></div>
+        <div class="eco-card"><h3>Official channels</h3><p style="display:grid;gap:6px;margin-top:4px"><a href="${bot}" target="_blank" rel="noopener">Telegram · @GemRadarPawanBot</a><a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X · @GemRadar_AI</a><a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub · pawansatoshi/GemRadar-AI</a></p></div>
+      </div>`;
+  }
+
+  function viewHelp() {
+    return heading("Help & tutorial", "Quick guide to exploring tokens, reading security gates, and installing GemRadar AI.") +
+      `<div class="eco-grid">
+        <div class="eco-card"><h3>1. Explore &amp; filter</h3><p>Use the quick chips (All, Movers, New, Qualified), chain selector, search bar, and Hide rejected toggle to scan live market activity.</p></div>
+        <div class="eco-card"><h3>2. Inspect every gate</h3><p>Open any token to review market cap vs FDV, liquidity, holder bars, and all 8 risk firewall gates with exact thresholds, sources, and timestamps.</p></div>
+        <div class="eco-card"><h3>3. Telegram bot commands</h3><p>Message <a href="${bot}" target="_blank" rel="noopener">@GemRadarPawanBot</a> with <code>/alpha</code> for Top 10 summaries, <code>/check &lt;mint&gt;</code> for token checks, or <code>/start alerts</code> to manage notifications.</p></div>
+        <div class="eco-card"><h3>4. Install as an app (PWA)</h3><p><b>Android Chrome:</b> Menu → Install app.<br><b>iPhone / iPad Safari:</b> Share → Add to Home Screen.</p></div>
+      </div>
+      <h2 class="h2">Common questions</h2>
+      <div class="faq">
+        <details><summary>Why are there 0 tokens in Top 10 right now?</summary><p>GemRadar never lowers security floors to fill empty slots. If tokens lack fresh market quotes, sellability simulations, or holder checks, they stay in Held back until verified.</p></details>
+        <details><summary>Why do some tokens show “—” instead of $0 or a candle chart?</summary><p>Missing provider values are displayed honestly as “—” or “Unavailable”. Candle charts appear only when genuine OHLC bars are supplied by the feed.</p></details>
+        <details><summary>Does GemRadar ever ask for my wallet seed or signature?</summary><p>No. GemRadar never connects a wallet, requests signatures, or submits transactions.</p></details>
+      </div>`;
+  }
+
+  /* ---------------- routing & rendering ---------------- */
+  const ROUTES = ["explore", "movers", "research", "saved", "alerts", "token", "gradar", "audit", "methodology", "roadmap", "about", "help"];
   function route() {
     const h = location.hash.replace(/^#\/?/, "");
     const [name, arg] = h.split("/");
-    return { name: ["explore", "movers", "research", "saved", "alerts", "token", "gradar", "methodology"].includes(name) ? name : "explore", arg };
+    return { name: ROUTES.includes(name) ? name : "explore", arg };
   }
   const main = $("#main");
   function render() {
     const r = route();
-    const html = { explore: viewExplore, movers:viewMovers, research: viewResearch, saved: viewSaved, alerts: viewAlerts, gradar:viewGradar,methodology:viewAudit,token: () => viewToken(r.arg) }[r.name]();
-    const focus=document.activeElement;
-    const editing=focus?.id==="q";
-    const cursor=editing?focus.selectionStart:0;
-    main.innerHTML = html;
-    if(editing&&$("#q")){$("#q").focus({preventScroll:true});$("#q").setSelectionRange(cursor,cursor);}
-    document.querySelectorAll("[data-nav]").forEach((a) => a.setAttribute("aria-current", a.dataset.nav === r.name || (r.name === "token" && a.dataset.nav === "explore") ? "page" : "false"));
+    const views = {
+      explore: viewExplore, movers: viewMovers, research: viewResearch, saved: viewSaved,
+      alerts: viewAlerts, gradar: viewGradar, audit: viewAudit, methodology: viewMethodology,
+      roadmap: viewRoadmap, about: viewAbout, help: viewHelp, token: () => viewToken(r.arg),
+    };
+    const focus = document.activeElement;
+    const editing = focus?.id === "q";
+    const cursor = editing ? focus.selectionStart : 0;
+    main.innerHTML = views[r.name]();
+    if (editing && $("#q")) { $("#q").focus({ preventScroll: true }); $("#q").setSelectionRange(cursor, cursor); }
+    const activeNav = r.name === "token" || r.name === "movers" ? "explore" : r.name;
+    document.querySelectorAll("[data-nav]").forEach((a) => a.setAttribute("aria-current", a.dataset.nav === activeNav ? "page" : "false"));
     const t = r.name === "token" && byId[r.arg];
     document.title = t ? `${t.symbol} — GemRadar AI` : `${r.name[0].toUpperCase() + r.name.slice(1)} — GemRadar AI`;
-
   }
 
-  // Event delegation
+  /* ---------------- events ---------------- */
   document.addEventListener("click", (e) => {
     const fav = e.target.closest("[data-fav]");
     if (fav) { e.preventDefault(); toggleSaved(fav.dataset.fav); return; }
     const chip = e.target.closest("[data-chain]");
-    if (chip) { ui.chain = ui.chain===chip.dataset.chain?"all":chip.dataset.chain; store.set("explore", ui); render(); return; }
+    if (chip) { ui.chain = ui.chain === chip.dataset.chain ? "all" : chip.dataset.chain; store.set("explore", ui); render(); return; }
+    const flt = e.target.closest("[data-filter]");
+    if (flt) { ui.filter = flt.dataset.filter; store.set("explore", ui); render(); return; }
+    const choice = e.target.closest("[data-research],[data-range],[data-tf]");
+    if (choice) {
+      if (choice.dataset.range) windowMinutes = Number(choice.dataset.range);
+      else if (choice.dataset.tf) candleTf = choice.dataset.tf;
+      else research = choice.dataset.research;
+      render();
+      return;
+    }
     const cp = e.target.closest("[data-copy]");
     if (cp) {
       navigator.clipboard?.writeText(cp.dataset.copy).then(() => {
-        const s = cp.querySelector("span"); s.textContent = "Copied"; setTimeout(() => (s.textContent = "Copy"), 1400);
+        const s = cp.querySelector("span"); s.textContent = tr("copied"); setTimeout(() => (s.textContent = tr("copy")), 1400);
       });
       return;
     }
     if (e.target.closest("#shareBtn")) {
-      const t = byId[route().arg]; if(!t)return;
-      const data = { title: `${t.symbol} — GemRadar AI research`, text: `${t.name} (${t.symbol}): ${STATUS[t.eval.status].label} by the GemRadar risk firewall.`, url: location.href };
+      const t = byId[route().arg]; if (!t) return;
+      const data = { title: `${t.symbol} — GemRadar AI research`, text: `${t.name} (${t.symbol}): ${statusLabel(t.eval.status)} by the GemRadar risk firewall.`, url: location.href };
       if (navigator.share) navigator.share(data).catch(() => {});
       else navigator.clipboard?.writeText(location.href).then(() => toast("Report link copied"));
       return;
@@ -337,22 +944,54 @@
     if (e.target.closest("[data-menu-close]") || e.target.classList.contains("scrim")) { openMenu(false); return; }
     if (e.target.closest("[data-theme-toggle]")) { setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); return; }
   });
+
+  // Candlestick crosshair readout
+  document.addEventListener("pointermove", (e) => {
+    const svg = e.target.closest?.("svg.kline");
+    if (!svg) return;
+    const box = svg.parentElement;
+    const raw = box?.dataset?.candles;
+    const readout = $("#ohlc-readout", box);
+    if (!raw || !readout) return;
+    try {
+      const candles = JSON.parse(raw);
+      const rect = svg.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(1, ((e.clientX - rect.left) / rect.width * 600 - 12) / 530));
+      const idx = Math.max(0, Math.min(candles.length - 1, Math.floor(relX * candles.length)));
+      const c = candles[idx];
+      const xh = $("#xh-v", svg);
+      if (xh) {
+        const step = 530 / candles.length;
+        const cx = 12 + idx * step + step / 2;
+        xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.hidden = false;
+      }
+      readout.textContent = `${fmtShortTime(c.t)} · O ${fmtPrice(c.o)} · H ${fmtPrice(c.h)} · L ${fmtPrice(c.l)} · C ${fmtPrice(c.c)} · Vol ${fmtUsd(c.v)}`;
+    } catch {}
+  });
+
   let qTimer;
   document.addEventListener("input", (e) => {
     if (e.target.id === "q") {
-      ui.q=e.target.value;
+      ui.q = e.target.value;
       clearTimeout(qTimer);
       qTimer = setTimeout(() => {
         ui.q = e.target.value; store.set("explore", ui);
         const pos = e.target.selectionStart; render();
-        const q = $("#q"); if(!q)return; q.focus(); q.setSelectionRange(pos, pos);
+        const q = $("#q"); if (!q) return; q.focus(); q.setSelectionRange(pos, pos);
       }, 160);
     }
   });
   document.addEventListener("change", (e) => {
-    if (e.target.id === "network") {ui.chain=e.target.value; store.set("explore",ui);render();}
+    if (e.target.id === "network") { ui.chain = e.target.value; store.set("explore", ui); render(); }
     if (e.target.id === "sort") { ui.sort = e.target.value; store.set("explore", ui); render(); }
     if (e.target.id === "hideRejected") { ui.hideRejected = e.target.checked; store.set("explore", ui); render(); }
+    if (e.target.matches("[data-lang-select]")) { applyLang(e.target.value); render(); }
+    if (e.target.matches("[data-pref]")) {
+      const k = e.target.dataset.pref;
+      alertPrefs[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+      store.set("alertPrefs", alertPrefs);
+      toast("Preference saved locally");
+    }
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
 
@@ -360,88 +999,87 @@
     const m = $("#menu");
     m.hidden = !open;
     document.body.classList.toggle("noscroll", open);
-    if (open) m.querySelector("a,button").focus();
+    if (open) m.querySelector("a,button,select").focus();
   }
   function setTheme(th) {
     document.documentElement.dataset.theme = th;
     store.set("theme", th);
-    document.querySelectorAll("[data-theme-label]").forEach((el) => (el.textContent = th === "light" ? "Dark mode" : "Light mode"));
+    document.querySelectorAll("[data-theme-label]").forEach((el) => (el.textContent = tr(th === "light" ? "theme.dark" : "theme.light")));
   }
   function toast(msg) {
     const el = $("#toast"); el.textContent = msg; el.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 1800);
   }
-
   window.addEventListener("hashchange", () => { openMenu(false); render(); window.scrollTo(0, 0); });
-  document.addEventListener("click",e=>{
-    const choice=e.target.closest("[data-research],[data-range]");
-    if(!choice)return;
-    if(choice.dataset.range)windowMinutes=Number(choice.dataset.range);
-    else research=choice.dataset.research;
-    render();
-  });
-  function project(){
-    for(const n of feed?.networks||[])CHAINS[n.chain]??={name:n.name,short:n.chain.slice(0,3).toUpperCase(),color:"#387990"};
-    TOKENS=(feed?.rows||[]).filter(r=>Object.hasOwn(CHAINS,r.chain)&&/^[-\w:.]{1,128}$/.test(r.address)).map(row=>{
-      const id=row.chain+":"+row.address;
-      const createdMs=Date.parse(row.created),ageMin=Math.floor((Date.now()-createdMs)/60000);
-      const stale=failed||row.stale===true||!row.at||Date.now()-row.at>240000||row.at>Date.now();
-      const status=row.status==="pass"&&(stale||!(row.until>Date.now()))?"missing":row.status;
-      return {...row,id,stale,eval:{status},createdMs:Number.isFinite(createdMs)?createdMs:null,
-        ageMin:ageMin>=0?ageMin:null,hue:[...id].reduce((v,c)=>(v*31+c.charCodeAt(0))%360,0),
-        symbol:row.symbol||shortAddr(row.address),name:row.name||shortAddr(row.address),links:Object.fromEntries(Object.entries(row.links||{}).filter(([,v])=>/^https:\/\//i.test(v)))};
+
+  /* ---------------- data projection & polling ---------------- */
+  function project() {
+    for (const n of feed?.networks || []) CHAINS[n.chain] ??= { name: n.name, short: n.chain.slice(0, 3).toUpperCase(), color: "#387990" };
+    TOKENS = (feed?.rows || []).filter((r) => Object.hasOwn(CHAINS, r.chain) && /^[-\w:.]{1,128}$/.test(r.address)).map((row) => {
+      const id = row.chain + ":" + row.address;
+      const createdMs = Date.parse(row.created), ageMin = Math.floor((Date.now() - createdMs) / 60000);
+      const stale = failed || row.stale === true || !row.at || Date.now() - row.at > 240000 || row.at > Date.now();
+      const status = row.status === "pass" && (stale || !(row.until > Date.now())) ? "missing" : row.status;
+      return {
+        ...row, id, stale, eval: { status }, createdMs: Number.isFinite(createdMs) ? createdMs : null,
+        ageMin: ageMin >= 0 ? ageMin : null, hue: [...id].reduce((v, c) => (v * 31 + c.charCodeAt(0)) % 360, 0),
+        symbol: row.symbol || shortAddr(row.address), name: row.name || shortAddr(row.address),
+        links: Object.fromEntries(Object.entries(row.links || {}).filter(([, v]) => safeHref(v))),
+      };
     });
-    byId=Object.fromEntries(TOKENS.map(t=>[t.id,t]));
-    $("#connection").textContent=failed?"Feed unavailable · retained observations are stale. Rankings hidden.":feed?"":"Loading market observations…";
-    $("#quote").textContent=!coin?"Launch status unavailable":launched()?(coin.stale?"Market unavailable":fmtPrice(coin.market?.priceUsd)):coin.statusLabel;
+    byId = Object.fromEntries(TOKENS.map((t) => [t.id, t]));
+    $("#connection").textContent = failed ? "Feed unavailable · retained observations are stale. Rankings hidden." : feed ? "" : "Loading market observations…";
+    $("#quote").textContent = !coin ? "Launch status unavailable" : launched() ? (coin.stale ? "Market unavailable" : fmtPrice(coin.market?.priceUsd)) : coin.statusLabel;
     render();
   }
-  async function json(path){
-    const r=await fetch(path,{signal:AbortSignal.timeout(12000)});
-    if(!r.ok)throw Error();
+  async function json(path) {
+    const r = await fetch(path, { signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw Error();
     return r.json();
   }
-  let busy=false,tokenDue=0;
-  async function refresh(){
-    if(busy||document.hidden||!navigator.onLine)return;
-    busy=true;
-    try{
-      const [markets,token]=await Promise.allSettled([json("/api/markets"),Date.now()>=tokenDue?json("/api/token"):coin]);
-      if(Date.now()>=tokenDue){
-        coin=navigator.onLine?token.value:null;
-        tokenDue=Date.now()+(coin&&!coin.launched?300000:60000);
+  let busy = false, tokenDue = 0;
+  async function refresh() {
+    if (busy || document.hidden || !navigator.onLine) return;
+    busy = true;
+    try {
+      const [markets, token] = await Promise.allSettled([json("/api/markets"), Date.now() >= tokenDue ? json("/api/token") : coin]);
+      if (Date.now() >= tokenDue) {
+        coin = navigator.onLine ? token.value : null;
+        tokenDue = Date.now() + (coin && !coin.launched ? 300000 : 60000);
       }
-      failed=!Array.isArray(markets.value?.rows)||!navigator.onLine;
-      if(!failed)feed=markets.value;
+      failed = !Array.isArray(markets.value?.rows) || !navigator.onLine;
+      if (!failed) feed = markets.value;
       project();
-    }finally{busy=false;}
+    } finally { busy = false; }
   }
-  if(!location.hash){
-    const [,path,chain,mint]=location.pathname.split("/");
-    if(path==="token"&&/^[-\w:.]+$/.test(mint||"")){
-      const tag={solana:"sol",bsc:"bnb",ethereum:"eth"}[chain]??chain;
-      location.hash="/token/"+tag+":"+mint;
-    }else if(new URLSearchParams(location.search).get("view")==="token")location.hash="/gradar";
+  if (!location.hash) {
+    const [, path, chain, mint] = location.pathname.split("/");
+    if (path === "token" && /^[-\w:.]+$/.test(mint || "")) {
+      const tag = { solana: "sol", bsc: "bnb", ethereum: "eth" }[chain] ?? chain;
+      location.hash = "/token/" + tag + ":" + mint;
+    } else if (new URLSearchParams(location.search).get("view") === "token") location.hash = "/gradar";
   }
-  setTheme(store.get("theme","dark"));
+  setTheme(store.get("theme", "dark"));
+  applyLang(lang);
   updateSavedBadge();
-  project();refresh();
-  // Browsers only poll shared snapshots. Slow down in degraded mode.
-  let timer,delay=30000;
-  function schedule(){
+  project();
+  refresh();
+
+  let timer, delay = 30000;
+  function schedule() {
     clearTimeout(timer);
-    delay=failed?Math.min(300000,delay*2):feed?.slower?90000:60000;
-    timer=setTimeout(async()=>{if(!document.hidden&&navigator.onLine)await refresh();schedule();},delay);
+    delay = failed ? Math.min(300000, delay * 2) : feed?.slower ? 90000 : 60000;
+    timer = setTimeout(async () => { if (!document.hidden && navigator.onLine) await refresh(); schedule(); }, delay);
   }
   schedule();
-  setInterval(()=>{
-    if(document.hidden)return;
-    if(route().name==="gradar"&&document.querySelector('a[href^="https://pump.fun/"]')&&Date.now()-Date.parse(coin?.market?.fetchedAt)>=180000)render();
-    if(TOKENS.some(t=>!t.stale&&Date.now()-t.at>240000||t.eval.status==="pass"&&t.until<=Date.now())||
-       Object.values(feed?.views||{}).flat().some(v=>v.until<=Date.now()&&v.until>Date.now()-2000))project();
-  },1000);
-  window.addEventListener("offline",()=>{failed=true;coin=null;tokenDue=0;project();});
-  window.addEventListener("online",()=>{refresh();schedule();});
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden){project();refresh();schedule();}else clearTimeout(timer);});
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+  setInterval(() => {
+    if (document.hidden) return;
+    if (route().name === "gradar" && document.querySelector('a[href^="https://pump.fun/"]') && Date.now() - Date.parse(coin?.market?.fetchedAt) >= 180000) render();
+    if (TOKENS.some((t) => (!t.stale && Date.now() - t.at > 240000) || (t.eval.status === "pass" && t.until <= Date.now())) ||
+        Object.values(feed?.views || {}).flat().some((v) => v.until <= Date.now() && v.until > Date.now() - 2000)) project();
+  }, 1000);
+  window.addEventListener("offline", () => { failed = true; coin = null; tokenDue = 0; project(); });
+  window.addEventListener("online", () => { refresh(); schedule(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { project(); refresh(); schedule(); } else clearTimeout(timer); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();

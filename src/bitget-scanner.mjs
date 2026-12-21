@@ -106,15 +106,41 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     const previous=new Map((old.rows??[]).map(r=>[key(r),r]));
     const fresh=unique(result.data.tokenList.map(identity).filter(Boolean)).filter(r=>!previous.has(key(r)));
     const room=1000-Object.keys(old.flagged??{}).length;
-    const pool=[...(room>=50?fresh:[]),...previous.values()];
+    const prevRows=[...previous.values()];
     // Retain the last batch while its successors await initial pricing.
     state.retained=(old.rows??[]).filter(r=>r.points?.length);
-    // Give each represented network a slot before filling by recency.
-    const queues=networks.map(n=>pool.filter(r=>r.chain===n.chain));
-    const rows=[];
-    while(rows.length<50&&queues.some(q=>q.length)){
-      for(const q of queues)if(q.length&&rows.length<50)rows.push(q.shift());
-    }
+    const chainCounts=new Map();
+    const roundRobin=(items,limit,used)=>{
+      const eligible=items.filter(r=>!used.has(key(r)));
+      const queues=networks.map(n=>({chain:n.chain,list:eligible.filter(r=>r.chain===n.chain)}));
+      const picked=[];
+      while(picked.length<limit&&queues.some(q=>q.list.length)){
+        queues.sort((a,b)=>(chainCounts.get(a.chain)??0)-(chainCounts.get(b.chain)??0));
+        const q=queues.find(x=>x.list.length);
+        if(!q)break;
+        const item=q.list.shift();
+        used.add(key(item));
+        chainCounts.set(q.chain,(chainCounts.get(q.chain)??0)+1);
+        picked.push(item);
+      }
+      return picked;
+    };
+    const used=new Set();
+    // 50 active research slots: 20 highest-priority + 15 newly discovered + 15 rotating.
+    const priorityPool=prevRows
+      .filter(r=>!old.flagged?.[key(r)]&&(r.points?.length||r.liquidityUsd>0))
+      .sort((a,b)=>(b.liquidityUsd??0)-(a.liquidityUsd??0));
+    const prioritySlots=roundRobin(priorityPool,20,used);
+    const newSlots=roundRobin(room>=50?fresh:[],15,used);
+    const rotatingStart=Number.isInteger(old.rotateCursor)?old.rotateCursor:0;
+    const remainingPool=[...prevRows,...(room>=50?fresh:[])].filter(r=>!used.has(key(r)));
+    const rotatedPool=remainingPool.length
+      ?[...remainingPool.slice(rotatingStart%remainingPool.length),...remainingPool.slice(0,rotatingStart%remainingPool.length)]
+      :[];
+    const rotatingSlots=roundRobin(rotatedPool,Math.max(0,50-prioritySlots.length-newSlots.length),used);
+    const rows=[...prioritySlots,...newSlots,...rotatingSlots].slice(0,50);
+    if(remainingPool.length)state.rotateCursor=(rotatingStart+rotatingSlots.length)%remainingPool.length;
+    state.slotBreakdown={priority:prioritySlots.length,newlyDiscovered:newSlots.length,rotating:rotatingSlots.length,total:rows.length};
     state.rows=rows;
     state.discoveryDue=now+30*minute;
     if(rows.length&&room>=50)state.status='waiting';
@@ -136,15 +162,33 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
       if(s.support===1&&s.checking===false&&Number.isFinite(num(s.riskCount))){
         out.auditAt=now;coverage.audited++;
       }
+      out.security={
+        isHoneypot:typeof s.isHoneypot==='boolean'?s.isHoneypot:null,
+        sellTax:Number.isFinite(num(s.sellTax))?num(s.sellTax):null,
+        riskCount:Number.isFinite(num(s.riskCount))?num(s.riskCount):null,
+        warnCount:Number.isFinite(num(s.warnCount))?num(s.warnCount):null,
+        support:s.support??null,
+        checking:s.checking??null,
+      };
     }
     const m=normalizeBitgetMarketItem(item,row.chain,now);
     if(!m)return out;
-    const {priceUsd,marketCap,liquidityUsd,volume24h,change5m}=m.liveMarket;
+    const {
+      priceUsd,marketCap,fdv,liquidityUsd,volume5m,volume24h,buyVol24h,sellVol24h,
+      buys5m,sells5m,buys24h,sells24h,change5m,change1h,change24h,holders,
+      circulatingSupply,totalSupply,
+    }=m.liveMarket;
     coverage.priced++;
-    const address=item.market?.pairs?.[0]?.pool_address;
+    const address=item.market?.pairs?.[0]?.pool_address??item.market?.pairs?.[0]?.pair_address??item.market?.pairs?.[0]?.pairAddress;
     const pool=typeof address==='string'&&(/^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(address))?address:null;
-    return {...out,pool,name:m.name,symbol:m.symbol,marketCap,liquidityUsd,volume24h,change5m,
-      points:[...(row.points??[]),[now,priceUsd]].slice(-60)};
+    return {
+      ...out,pool,name:m.name,symbol:m.symbol,marketCap,fdv,liquidityUsd,
+      volume5m,volume24h,buyVol24h,sellVol24h,buys5m,sells5m,buys24h,sells24h,
+      change5m,change1h,change24h,holders,circulatingSupply,totalSupply,
+      top10HolderPct:m.top10HolderPct,devHolderPct:m.devHolderPct,
+      insiderPct:m.insiderPct,sniperPct:m.sniperPct,
+      points:[...(row.points??[]),[now,priceUsd]].slice(-60),
+    };
   });
   if(coverage.priced)state.retained=[];
   state.coverage=coverage;
