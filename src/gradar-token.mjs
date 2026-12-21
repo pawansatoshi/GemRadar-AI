@@ -141,6 +141,7 @@ export function buildPreLaunchSnapshot(env = {}, options = {}) {
 }
 
 function toFiniteNum(v) {
+  if(typeof v!=="number" && !(typeof v==="string" && v.trim()))return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -327,6 +328,12 @@ export async function fetchGradarTokenSnapshot(env = {}, options = {}) {
     riskDisclosure: BASE_RISK_DISCLOSURE,
   };
 
+  // Never join observations across a mint change or pool migration.
+  if(market.priceUsd>0 && market.pairAddress){
+    const prior=cached?.mint===cfg.mint?cached.snapshot?.market:null;
+    const history=prior?.pairAddress===market.pairAddress?prior.history??[]:[];
+    market.history=[...history,[now,market.priceUsd]].slice(-120);
+  }
   if (options.onCacheUpdate) {
     options.onCacheUpdate({ mint: cfg.mint, fetchedAtMs: now, snapshot });
   }

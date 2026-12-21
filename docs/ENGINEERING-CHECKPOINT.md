@@ -59,3 +59,8 @@ Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `r
 Base and main d0c5e93. Next task is to reconcile the verified Gemini dashboard, reports, tests and PWA with PR #12 while keeping the existing worker and safety gates.
 
 G14 changes cover src/{dashboard,professional-report}.mjs, server.mjs, vercel.json, brand-assets/manifest.webmanifest, scripts/verify-alpha-browser.mjs, test/{dashboard,v10-netlify-and-pwa}.test.mjs and docs/{ENGINEERING-CHECKPOINT,GEMINI-FINAL-IMPLEMENTATION-GUIDE,NETLIFY-RECOVERY,UNIFIED-EXECUTION-STATUS}.md. See the unified status for verification and rollback. No production action.
+
+## G15 · Netlify and Bitget
+Start from 85839aa. Validate live evidence, port the published shell and integrate bounded PR #13 discovery without replacing existing data or alert gates.
+
+G15a · src/bitget-scanner.mjs reuses PR #13 registry and link validation. The watchdog adds at most one scheduled call per five minutes and pauses at the read/write gates. src/markets.mjs projects a public feed from the existing cohort and separate observation-only rows, wired in src/worker.mjs. src/gradar-token.mjs retains observed same-mint and same-pool points. test/bitget-scanner.test.mjs and full Node 24 tests passed 341/341. scripts/check-bitget.mjs probes two read-only endpoints using existing credentials. Next verify live limits and Netlify client. Disable additional discovery with BITGET_DISCOVERY=off. No release yet.
