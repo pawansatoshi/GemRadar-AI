@@ -140,3 +140,22 @@ test("daySqlRowsWritten and daySqlReads accumulate across multiple instances wit
  assert.equal(second.status().daySqlRowsWritten,3);
 });
 
+
+test("full alarm cost paces repeated research through the UTC day without touching emergency reserves",()=>{
+ const f=fixture();
+ f.setTime(base-43200000);
+ const m=new InfraBudget(f.sql,{clock:f.clock});
+ let passes=0;
+ while(f.clock()<nextUtc(base)&&passes<1200){
+   const start=m.status();
+   if(!m.canResearch()&&!m.startCoverage())break;
+   for(let i=0;i<(passes%5?5:42);i++)m.exec("INSERT INTO samples VALUES(?,?)",passes*100+i,i);
+   if(m.coverageLeft!=null)m.finishCoverage(start.spentUnits,true);
+   const wait=m.workDelay(start);
+   m.alarm();m.checkpoint(start);
+   if(f.clock()<base+36000000)assert.ok(m.status().spentUnits<29488);
+   assert.ok(m.status().spentUnits<=38000&&!m.overrun);
+   f.setTime(f.clock()+wait);passes++;
+ }
+ assert.ok(passes>250&&f.clock()>=nextUtc(base));
+});

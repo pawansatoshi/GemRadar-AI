@@ -332,9 +332,12 @@
   const bot = "https://t.me/GemRadarPawanBot";
 
   /* ---------------- shared fragments ---------------- */
+  document.addEventListener("error",e=>{if(e.target?.matches?.(".tlogo img"))e.target.remove();},true);
   function tokenLogo(t, size = 40) {
     const c = CHAINS[t.chain] || { name: t.chain, short: t.chain.slice(0, 3).toUpperCase(), color: "#387990" };
-    return `<span class="tlogo" style="--h:${t.hue};--s:${size}px" aria-hidden="true">${esc(t.symbol.slice(0, 2))}<i class="chainbadge" style="background:${c.color}" title="${esc(c.name)}">${esc(c.short[0])}</i></span>`;
+    const icon = typeof t.logo==="string" && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\//i.test(t.logo)
+      ? `<img loading="lazy" referrerpolicy="no-referrer" decoding="async" src="${esc(t.logo)}" alt="">` : "";
+    return `<span class="tlogo" style="--h:${t.hue};--s:${size}px" aria-hidden="true">${esc(t.symbol.slice(0, 2))}${icon}<i class="chainbadge" style="background:${c.color}" title="${esc(c.name)}">${esc(c.short[0])}</i></span>`;
   }
   function statusPill(t) {
     const s = t.eval.status;
@@ -539,15 +542,17 @@
     if (!Array.isArray(raw)) return [];
     const out = [];
     for (const r of raw) {
-      if (Array.isArray(r) && r.length >= 5) {
-        const [t, o, h, l, c, v = 0] = r.map(Number);
+      const vol=Array.isArray(r)?r[5]:r?.v;
+      if(vol==null||String(vol).trim()===""||!Number.isFinite(Number(vol))||Number(vol)<0)continue;
+      if (Array.isArray(r) && r.length >= 6) {
+        const [t, o, h, l, c, v] = r.map(Number);
         if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
-          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v: Number.isFinite(v) && v >= 0 ? v : 0 });
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v });
         }
       } else if (r && typeof r === "object") {
-        const t = Number(r.t), o = Number(r.o), h = Number(r.h), l = Number(r.l), c = Number(r.c), v = Number(r.v ?? 0);
+        const t = Number(r.t), o = Number(r.o), h = Number(r.h), l = Number(r.l), c = Number(r.c), v = Number(r.v);
         if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
-          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v: Number.isFinite(v) && v >= 0 ? v : 0 });
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v });
         }
       }
     }
@@ -568,7 +573,7 @@
   }
 
   async function fetchCandles(t, period = candleTf, force = false) {
-    if (!t || !t.chain || !t.address) return;
+    if (document.hidden || !navigator.onLine || !t || !t.chain || !t.address) return;
     const key = candleKey(t, period);
     const prev = candleCache.get(key);
     if (prev?.loading) return;

@@ -344,3 +344,30 @@ test('web/audit.html contains all 14 blueprint sections and zero Netlify tracker
   assert.ok(!html.includes('data.js'),'Found demo data.js reference in web/audit.html');
   assert.ok(!html.includes('GEMRADAR_DEMO'),'Found GEMRADAR_DEMO reference in web/audit.html');
 });
+
+test('FullInfo accepts exact Solana identities, preserves real fields and propagates adverse checks',async()=>{
+  const {bitgetMultiChainBatch}=await import('../src/provider-adapters.mjs');
+  const a={chain:'sol',contract:'AbC',icon:'https://example.org/token.png',website:'https://example.org',
+   market:{price:'2',market_cap:'10',fdv:'14',volume_usd_24h:'8'},security:{chain:'sol',contract:'AbC',warnCount:1}};
+  const result=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+    {now,fullInfo:true,fetcher:async url=>{
+      assert.ok(url.endsWith('batchGetFullInfo'));
+      return Response.json({status:0,data:{list:[a,{...a,contract:'abc'},{...a,chain:'eth'}]}});
+    }});
+  assert.equal(result.items.length,1);
+  const item=result.items[0];
+  assert.equal(item.warningAt,now);
+  const key='solana:AbC';
+  const row=marketFeed({allCandidates:[{key,network:'solana',mint:'AbC'}]},{},{[key]:{...item,listed:{website:a.website},top10OwnerPct:18}},now).rows[0];
+  assert.deepEqual([row.mcap,row.fdv,row.vol24,row.logo,row.links.Website,row.holderDist.top10,row.status],[10,14,8,a.icon,'https://example.org/',18,'fail']);
+  assert.equal(row.gates.length,8);
+  assert.equal(row.reviewed,false);
+});
+
+test('Kline rejects incomplete, duplicate or inconsistent candles and retains measured zero turnover',async()=>{
+  const r=await bitgetGetKline('solana','AbC','15m',10,{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+    {now,fetcher:async()=>Response.json({status:0,data:{list:[
+      [now-10000,1,2,1,1],[now-5000,1,1,1,2,1],[now,1,2,1,2,0],[now,1,2,1,2,1]
+    ]}})});
+  assert.deepEqual(r.candles,[{t:now,o:1,h:2,l:1,c:2,v:0}]);
+});

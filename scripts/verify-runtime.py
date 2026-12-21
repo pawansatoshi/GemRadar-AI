@@ -51,6 +51,9 @@ def main():
                 infra_mode=infra.get("mode")
                 safe={k:item.get(k) for k in ("release","objectRelease","scanRelease","releaseMatches","scanner","scanFresh","telegram","telegramFresh","stored","received","added","source","verifiedAlerts","ranking")}
                 safe["mode"]=infra_mode
+                usage=infra.get("bitget") or {}
+                safe["bitget"]={k:usage.get(k) for k in ("charged","reserved","limit","provisional")}
+                safe["writeUnits"]=infra.get("spentUnits")
                 if safe["release"]!=release: continue
                 last_seen=safe
                 print(json.dumps(safe),flush=True)

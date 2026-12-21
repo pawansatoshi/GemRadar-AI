@@ -74,7 +74,13 @@ function marketMark(e,m,extra=null){
   :null;
  return {
   network:e.network,mint:e.mint,liveMarket:market,
+  ...(socialClaims?{listed:{website:socialClaims.websites?.[0]?.url,
+   twitter:socialClaims.socials?.find(x=>x.type==="twitter")?.url,
+   telegram:socialClaims.socials?.find(x=>x.type==="telegram")?.url}}:{}),
   ...(providerSocial?{providerSocial}:{}),
+  ...(extra?.warningAt?{warningAt:extra.warningAt}:{}),
+  ...(extra?.insiderPct!=null?{insiderPct:extra.insiderPct}:{}),
+  ...(extra?.sniperPct!=null?{sniperPct:extra.sniperPct}:{}),
   ...(extra?.name?{name:extra.name}:{}),
   ...(extra?.symbol?{symbol:extra.symbol}:{}),
   ...(extra?.top10HolderPct!=null?{top10OwnerPct:extra.top10HolderPct}:{}),
@@ -192,16 +198,16 @@ export async function maintain(radar,release,now=Date.now()){
   const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
   const needFresh=e=>!(now-time(saved[key(e)])<90000)&&!isBackedOff(key(e));
   // Single consolidated Bitget multi-chain batch runs on BOTH full and venueOnly passes when healthy/not cooling
-  // (1 signed call covers up to 100 SOL/BNB/ETH assets with per-chain floor + cold rotation).
+  // (1 FullInfo call covers up to 50 SOL/BNB/ETH assets with per-chain floor + cold rotation).
   let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,missedKeys:[]};
   let bitgetAttempted=false;
   if(hasBitget&&!bitgetCooling){
-   const prioritized=hotBatchForMarket(records.filter(needFresh).map(e=>applyMark(e,saved[key(e)],now)),now,{windowMs:90000,protectedKeys:ranked,limit:100,minPerChain:20,includeCold:12,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
-   const bgBatch=prioritized.filter(needFresh).slice(0,100);
+   const prioritized=hotBatchForMarket(records.filter(needFresh).map(e=>applyMark(e,saved[key(e)],now)),now,{windowMs:90000,protectedKeys:ranked,limit:50,minPerChain:10,includeCold:8,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
+   const bgBatch=prioritized.filter(needFresh).slice(0,50);
    if(bgBatch.length){
     bitgetAttempted=true;
     const reqEntries=bgBatch.map(e=>({chain:e.network,mint:e.mint}));
-    const bg=await guarded(()=>typeof radar.bitgetBatchShared==="function"?radar.bitgetBatchShared(reqEntries,now):radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(reqEntries,radar.env,{now:bgNow,prior})));
+    const bg=await guarded(()=>typeof radar.bitgetBatchShared==="function"?radar.bitgetBatchShared(reqEntries,now,30000,9000,true):radar.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(reqEntries,radar.env,{now:bgNow,prior})));
     if(bg.ok&&Array.isArray(bg.items)){
      const byK=new Map(bg.items.map(x=>[key({network:x.network??x.chain??"solana",mint:x.mint}),x]));
      const bgMarks=[],missed=[];
@@ -285,7 +291,7 @@ export async function maintain(radar,release,now=Date.now()){
     :prevHist.filter(x=>now-Date.parse(x.at)<=3600000).slice(-4);
    if(!existing||time(m)>time(existing)){
     const kept=existing?mergeAuditFields(existing,m):{};
-    const baseMark=existing?{...m,...(kept.sellability?{sellability:kept.sellability}:{}),...(kept.thirdPartyRisk?{thirdPartyRisk:kept.thirdPartyRisk}:{}),...(kept.evmContractAudit?{evmContractAudit:kept.evmContractAudit}:{}),...(kept.top10OwnerPct!=null?{top10OwnerPct:kept.top10OwnerPct}:{}),...(kept.devHolderPct!=null?{devHolderPct:kept.devHolderPct}:{}),...(kept.holders!=null?{holders:kept.holders}:{}),...(kept.authorities?{authorities:kept.authorities}:{}),...(kept.name?{name:kept.name}:{}),...(kept.symbol?{symbol:kept.symbol}:{}),...(kept.isPoolContract?{isPoolContract:true}:{}),...(kept.identityStatus?{identityStatus:kept.identityStatus}:{})}:m;
+    const baseMark=existing?{...(existing.warningAt?{warningAt:existing.warningAt}:{}),...m,...(kept.sellability?{sellability:kept.sellability}:{}),...(kept.thirdPartyRisk?{thirdPartyRisk:kept.thirdPartyRisk}:{}),...(kept.evmContractAudit?{evmContractAudit:kept.evmContractAudit}:{}),...(kept.top10OwnerPct!=null?{top10OwnerPct:kept.top10OwnerPct}:{}),...(kept.devHolderPct!=null?{devHolderPct:kept.devHolderPct}:{}),...(kept.holders!=null?{holders:kept.holders}:{}),...(kept.authorities?{authorities:kept.authorities}:{}),...(kept.name?{name:kept.name}:{}),...(kept.symbol?{symbol:kept.symbol}:{}),...(kept.isPoolContract?{isPoolContract:true}:{}),...(kept.identityStatus?{identityStatus:kept.identityStatus}:{})}:m;
     marks[k]=nextHist.length?{...baseMark,sampleHistory:nextHist}:baseMark;
    }else if(nextHist.length>prevHist.length){
     marks[k]={...existing,sampleHistory:nextHist};
@@ -435,7 +441,7 @@ export function freshnessCostReport(decisions=[],infra=null,now=Date.now()){
 // Reserve alarm + lease + checkpoint + measured SQL headroom per extra tick.
 // Full maintenance stays on its existing clock. No access to the command reserve.
 export function priorityDelay(infra, now, heavyDelay, start=now){
- const s=infra.status(),remaining=s.coverageLimit-s.spentUnits-512;
+ const s=infra.status(),remaining=(s.mode==="paced"&&s.researchLimit?s.researchLimit:s.coverageLimit)-s.spentUnits-512;
  const untilReset=86400000-now%86400000;
  if(!["paced","recovery-only"].includes(s.mode)||s.overrun||!(remaining>0))return heavyDelay;
  const interval=Math.max(105000,Math.ceil(untilReset*40/remaining));
@@ -451,9 +457,9 @@ export async function priorityMarket(radar,now,heavyDue){
  const active=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
  const rows=active.filter(r=>!(previous.assetBackoff?.[r.k]?.retryAt>now))
   .map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now)).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
- const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:100,minPerChain:20,includeCold:12,windowMs:90000});
+ const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:50,minPerChain:10,includeCold:8,windowMs:90000});
  if(!batch.length)return;
- const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000);
+ const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000,true);
  // Discard late responses if a newer coverage pass has already committed.
  const current=radar.get("coverage_v71")??{};
  if(current.started!==previous.started||current.lastCollectorSeq!==previous.lastCollectorSeq||current.priorityAt!==previous.priorityAt)return;
