@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Independent Expert Audit — GemRadar AI</title>
+  <meta name="description" content="An independent audit of GemRadar AI: product assessment, Bitget API findings, architecture issues, UI/UX direction and the execution roadmap.">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var t=JSON.parse(localStorage.getItem("gr:theme"));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/audit.css">
+</head>
+<body>
+  <header class="atop">
+    <a class="brand" href="/"><img class="logo" src="/assets/logo.svg" alt=""> GemRadar <small>AI</small></a>
+    <nav><a class="btn ghost" href="/">Open the app</a><button class="icon-btn" id="themeBtn" aria-label="Toggle theme">◐</button></nav>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow">Independent Expert Audit · 21 December 2026</p>
+    <h1>Strong idea. Unfinished execution.<br><span>One architecture, done properly.</span></h1>
+    <p class="lede">A review of the original production website, its source code, experimental PR #13, an Android screenshot, Bitget's official Web3 API documentation and competing platforms. The recommendation: do not discard the original project, and do not ship the Bitget-only experiment straight to production. Merge the best of both into a single platform.</p>
+    <div class="hero-stats">
+      <div><b class="mono">9/10</b><span>Product concept</span></div>
+      <div><b class="mono">4/10</b><span>Production readiness</span></div>
+      <div><b class="mono">0</b><span>Tokens fully auto-verified</span></div>
+      <div><b class="mono">50</b><span>Tokens per Bitget full-info request</span></div>
+    </div>
+    <p class="faint small">No code was changed, nothing was pushed, merged or deployed, and no trades were made during the audit.</p>
+  </section>
+
+  <div class="layout">
+    <nav class="toc" aria-label="Chapters">
+      <b>Chapters</b>
+      <ol>
+        <li><a href="#assessment">Honest assessment</a></li>
+        <li><a href="#bitget">The Bitget API discovery</a></li>
+        <li><a href="#production">Live production investigation</a></li>
+        <li><a href="#issues">Architecture issues</a></li>
+        <li><a href="#retain">What to keep</a></li>
+        <li><a href="#architecture">Target architecture</a></li>
+        <li><a href="#uiux">UI/UX direction</a></li>
+        <li><a href="#cards">Token card & detail spec</a></li>
+        <li><a href="#links">Buy & research links</a></li>
+        <li><a href="#budget">Zero-cost refresh strategy</a></li>
+        <li><a href="#capacity">Visitor capacity</a></li>
+        <li><a href="#intelligence">Intelligence design</a></li>
+        <li><a href="#gradar">GRADAR readiness</a></li>
+        <li><a href="#roadmap">Roadmap & verdict</a></li>
+      </ol>
+    </nav>
+
+    <article class="report">
+
+      <section id="assessment">
+        <h2><span class="n">01</span> Honest assessment</h2>
+        <p>These scores are the auditor's independent, subjective product assessment.</p>
+        <div class="scores" role="table" aria-label="Current score versus target, out of 10">
+          <div class="score-legend" aria-hidden="true"><span><i class="sw cur"></i>Current</span><span><i class="sw tgt"></i>Target</span></div>
+          <div id="scoreRows"></div>
+        </div>
+        <p>The product idea is strong. The problems are in execution, data completeness and presentation.</p>
+        <blockquote>As a crypto trader looking at the current website, I would not find a compelling reason to leave DEX Screener or GMGN and use GemRadar daily. That reason is what we have to create.</blockquote>
+      </section>
+
+      <section id="bitget">
+        <h2><span class="n">02</span> The biggest discovery — Bitget's API</h2>
+        <p>A detailed read of the official documentation confirmed an important endpoint that earlier assessments had doubted:</p>
+        <pre class="code"><code>POST /bgw-pro/market/v3/coin/batchGetFullInfo</code></pre>
+        <p>A single request returns combined market, security and project information for <b>up to 50 tokens</b>.</p>
+        <h3>Documented fields</h3>
+        <ul class="taglist">
+          <li>Name, symbol, logo</li><li>Price</li><li>Market cap</li><li>FDV</li><li>Liquidity</li><li>Website, X, Telegram</li>
+          <li>Discord, whitepaper</li><li>Project description</li><li>Total supply</li><li>Circulating supply</li><li>Holder count</li>
+          <li>Top 10 holder %</li><li>Developer holding</li><li>Developer previous token count</li><li>Developer rug history</li>
+          <li>Insider holding</li><li>Sniper holding</li><li>LP lock %</li><li>Security audit</li><li>Price changes</li><li>Trading volume</li><li>DEX pool info</li>
+        </ul>
+        <p class="callout warn">These are documented capabilities. Real response completeness per token still has to be verified with authenticated calls.</p>
+        <h3>Recommended endpoint combination</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>historical-coins</code></td><td>New token discovery</td></tr>
+            <tr><td><code>batchGetBaseInfo</code></td><td>Broad screening, up to 100 tokens</td></tr>
+            <tr><td><code>batchGetFullInfo</code></td><td>Detailed research, up to 50 tokens</td></tr>
+            <tr><td><code>batchGetTxInfo</code></td><td>Buy/sell activity</td></tr>
+            <tr><td><code>getKline</code></td><td>Candlestick charts</td></tr>
+            <tr><td><code>poolList</code></td><td>Liquidity and pool verification</td></tr>
+            <tr><td><code>security/audits</code></td><td>Missing security evidence</td></tr>
+            <tr><td><code>topRank/detail</code></td><td>Trending and market comparison</td></tr>
+            <tr><td>WebSocket</td><td>Selected real-time updates</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <section id="production">
+        <h2><span class="n">03</span> Live production investigation</h2>
+        <p class="faint">Snapshot taken 21 December 2026, 08:47 IST.</p>
+        <div class="kgrid">
+          <div><span>Tracked tokens</span><b class="mono">240</b></div>
+          <div><span>Fresh tokens</span><b class="mono">133</b><em>55.4% freshness</em></div>
+          <div><span>Priority freshness</span><b class="mono">89.3%</b></div>
+          <div><span>Security checked</span><b class="mono">71</b></div>
+          <div><span>Research queue</span><b class="mono">806</b></div>
+          <div class="bad"><span>Fully auto-verified</span><b class="mono">0</b></div>
+          <div class="bad"><span>Top 10 qualified</span><b class="mono">0</b></div>
+        </div>
+        <h3>Freshness by chain</h3>
+        <div id="chainRows" class="hbars"></div>
+        <h3>Bitget-sourced candidates</h3>
+        <p>Of 90 pending candidates, 58 had Bitget recorded as their market source. In the normalised production data (not raw Bitget responses):</p>
+        <div id="srcRows" class="hbars"></div>
+        <p class="callout">Liquidity is already arriving for most of these tokens — the experimental website simply does not display it properly.</p>
+      </section>
+
+      <section id="issues">
+        <h2><span class="n">04</span> Serious architecture issues</h2>
+        <div class="issues">
+          <div class="issue"><span class="sev">Critical</span><h3>Research is being suppressed automatically</h3>
+            <p>The production read governor was at <b>Level 3</b>. Internal daily read allocation is 2.5M, projected reads ≈3.9M, actual accumulated reads 535K. Existing code can block the automated audit workload after Level 2 — so prices keep updating while security research stops.</p></div>
+          <div class="issue"><span class="sev">Critical</span><h3>Experimental security audit is too slow</h3>
+            <p>100 tracked tokens, 10 audits per batch, one batch every 10 minutes: a full rotation takes about <b>100 minutes</b>, while some security evidence is only considered fresh for <b>15 minutes</b>.</p></div>
+          <div class="issue"><span class="sev">Critical</span><h3>Model accuracy is not established</h3>
+            <p>Historical outcome records do not reliably preserve the original prediction score, and a missing score can default to 50. Reported statistical improvements cannot be taken as proof of token-selection skill.</p></div>
+          <div class="issue"><span class="sev">Needs validation</span><h3>Chain ID mapping</h3>
+            <p>Different official Bitget examples use 100278, 501 and 0 for Solana. Experimental code reuses the market registry ID for security requests. Endpoint-specific validation is required — this is not yet a confirmed cause of failures.</p></div>
+        </div>
+      </section>
+
+      <section id="retain">
+        <h2><span class="n">05</span> What to keep from the original website</h2>
+        <div class="decisions">
+          <div class="dcol keep"><h3>Keep / preserve</h3><ul><li>Original GemRadar logo &amp; brand identity</li><li>Token detail inspector (improve)</li><li>Historical database</li><li>Telegram bot</li><li>Multilingual system</li><li>Dark / light theme</li><li>Watchlist</li><li>Security firewall</li><li>Interactive chart engine (upgrade)</li></ul></div>
+          <div class="dcol fix"><h3>Repair / redesign</h3><ul><li>AI ranking engine</li><li>GRADAR ecosystem page</li><li>Bitget experimental scanner (merge)</li><li>Multiple overlapping categories (simplify)</li></ul></div>
+          <div class="dcol drop"><h3>Remove</h3><ul><li>Public technical diagnostics</li><li>Automatic news fetching</li><li>Unnecessary wallet scripts</li><li>Duplicate market requests</li><li>Excessive banners</li><li>Large full-events polling</li></ul></div>
+        </div>
+      </section>
+
+      <section id="architecture">
+        <h2><span class="n">06</span> Recommended final architecture</h2>
+        <div class="flow" aria-label="Architecture flow diagram">
+          <div class="frow"><div class="node src">Bitget Web3 API</div></div>
+          <div class="arrow">↓</div>
+          <div class="frow four"><div class="node">New token discovery</div><div class="node">Batch market research</div><div class="node">Security &amp; holder evidence</div><div class="node">Charts &amp; transaction activity</div></div>
+          <div class="arrow">↓</div>
+          <div class="frow"><div class="node side">Independent verification<small>missing critical evidence only</small></div><div class="node core">Shared evidence database</div></div>
+          <div class="arrow">↓</div>
+          <div class="frow"><div class="node core">GemRadar intelligence engine</div><div class="node side">Historical performance → statistical learning<small>feeds back into the engine</small></div></div>
+          <div class="arrow">↓</div>
+          <div class="frow"><div class="node">Risk firewall</div><div class="arrow inline">→</div><div class="node">Dynamic ranking</div><div class="arrow inline">→</div><div class="node core">Shared cached snapshot</div></div>
+          <div class="arrow">↓</div>
+          <div class="frow three"><div class="node out">Mobile website</div><div class="node out">Desktop website</div><div class="node out">Telegram bot</div></div>
+        </div>
+        <h3>Principles</h3>
+        <ul class="checks">
+          <li>Bitget is the primary market data provider.</li>
+          <li>Independent verification only for missing critical evidence.</li>
+          <li>No upstream API calls per website visitor.</li>
+          <li>One centralised research engine, one shared database, one ranking algorithm.</li>
+          <li>Website and Telegram always show consistent results.</li>
+          <li>Zero dependency on external paid AI.</li>
+        </ul>
+      </section>
+
+      <section id="uiux">
+        <h2><span class="n">07</span> Professional UI/UX</h2>
+        <p>The biggest problem in the screenshot is a compressed desktop interface on a mobile screen. A layout replay across nine viewport widths found a single-column layout at 390px, while 980px reproduced the two-column layout from the screenshot — Android desktop mode or local HTML viewer scaling is the likely cause. The Copy button measured only 29px tall (touch targets should be at least 44px).</p>
+        <h3>Design references</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Platform</th><th>Adopt</th></tr></thead>
+          <tbody>
+            <tr><td>OKX DEX</td><td>Professional filters</td></tr><tr><td>Bitget Wallet</td><td>Token discovery experience</td></tr>
+            <tr><td>GMGN</td><td>Wallet intelligence</td></tr><tr><td>DEX Screener</td><td>Market data hierarchy</td></tr>
+            <tr><td>Birdeye</td><td>Token analytics</td></tr><tr><td>Axiom</td><td>Launch-stage monitoring</td></tr>
+            <tr><td>TradingView</td><td>Chart experience</td></tr><tr><td>CoinMarketCap</td><td>Market information</td></tr>
+            <tr><td>Apple</td><td>Typography and visual hierarchy</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Mobile navigation — four primary tabs only</h3>
+        <div class="tabs4">
+          <div><b>🔍 Explore</b><span>New tokens, momentum, market discovery</span></div>
+          <div><b>💎 Research</b><span>Verified picks, AI ranking</span></div>
+          <div><b>⭐ Saved</b><span>Personal watchlist</span></div>
+          <div><b>🔔 Alerts</b><span>Price, security and Telegram alerts</span></div>
+        </div>
+        <p class="muted">Everything else lives in a secondary menu: GRADAR, About, Methodology, Language, Theme, Help, official social accounts.</p>
+        <p><a class="btn primary" href="/">See this navigation in the preview app →</a></p>
+      </section>
+
+      <section id="cards">
+        <h2><span class="n">08</span> Token card &amp; detail page</h2>
+        <p>Nobody should have to open a token to see the basics.</p>
+        <div class="two">
+          <div><h3>Listing — always visible</h3><ul class="checks"><li>Logo, name, symbol</li><li>Chain logo</li><li>Token / pool age</li><li>Price and 5-minute change</li><li>Market cap and liquidity</li><li>Security status</li><li>Website, X, Telegram</li><li>Favourite button</li><li>24h volume (desktop / expanded)</li></ul></div>
+          <div><h3>Detail page</h3><ul class="checks"><li>Interactive candlestick chart</li><li>Market cap and FDV separately</li><li>Holders and holder growth</li><li>Buy/sell transactions and volume</li><li>Liquidity growth</li><li>Developer, insider and sniper holdings</li><li>Top 10 concentration, LP lock, contract security</li><li>Research summary: why discovered, risk explanation</li><li>Historical ranking, performance since discovery</li><li>Telegram alerts, share report</li></ul></div>
+        </div>
+      </section>
+
+      <section id="links">
+        <h2><span class="n">09</span> Direct buy &amp; research links</h2>
+        <p>With the correct contract and pair address stored, outbound links need no extra market-data API calls.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Destination</th><th>Use</th></tr></thead>
+          <tbody>
+            <tr><td>Bitget Wallet</td><td>Approved trading destination (DApp deep link — needs validation)</td></tr>
+            <tr><td>OKX DEX</td><td>External swap</td></tr>
+            <tr><td>Jupiter · Raydium</td><td>Solana trading</td></tr>
+            <tr><td>Pump.fun</td><td>Eligible launchpad tokens</td></tr>
+            <tr><td>PancakeSwap</td><td>BNB Chain trading</td></tr>
+            <tr><td>Uniswap</td><td>Ethereum trading (officially supports custom swap links)</td></tr>
+            <tr><td>DEX Screener · GeckoTerminal</td><td>Chart, pair and pool research</td></tr>
+            <tr><td>Solscan · BscScan · Etherscan</td><td>Contract verification</td></tr>
+            <tr><td>GMGN · Birdeye</td><td>Additional research and analytics</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Guardrails</h3>
+        <ul class="crosses">
+          <li>No button opens on the wrong chain.</li><li>Unverified destinations stay hidden.</li>
+          <li>No automatic wallet connection.</li><li>No automatic transactions.</li>
+          <li>Risky tokens are never presented as a recommended purchase.</li>
+        </ul>
+      </section>
+
+      <section id="budget">
+        <h2><span class="n">10</span> Zero-cost refresh strategy</h2>
+        <p>The earlier 1,008 calls/day design was reconsidered. Recommended starting configuration:</p>
+        <div class="budget" role="img" aria-label="Daily call budget: 288 discovery, 480 research, 24 enrichment, 216 reserve, out of 1008">
+          <i style="flex:288" class="b1"></i><i style="flex:480" class="b2"></i><i style="flex:24" class="b3"></i><i style="flex:216" class="b4"></i>
+        </div>
+        <div class="tbl"><table>
+          <thead><tr><th>Operation</th><th>Frequency</th><th class="r">Calls/day</th></tr></thead>
+          <tbody>
+            <tr><td><i class="sw b1"></i>New token discovery</td><td>Every 5 min</td><td class="r mono">288</td></tr>
+            <tr><td><i class="sw b2"></i>Full research batch (50 tokens)</td><td>Every 3 min</td><td class="r mono">480</td></tr>
+            <tr><td><i class="sw b3"></i>Additional enrichment</td><td>Shared budget</td><td class="r mono">24</td></tr>
+            <tr class="tot"><td>Total</td><td></td><td class="r mono">792</td></tr>
+            <tr><td><i class="sw b4"></i>Emergency reserve (against internal 1,008 cap)</td><td></td><td class="r mono">216</td></tr>
+          </tbody>
+        </table></div>
+        <h3>50 active research slots</h3>
+        <div class="slots"><div><b class="mono">20</b><span>Highest priority</span></div><div><b class="mono">15</b><span>Newly discovered</span></div><div><b class="mono">15</b><span>Rotating research</span></div></div>
+        <p>The historical 240 candidates are preserved.</p>
+        <p class="callout warn">792 calls/day is a proposed operating budget, not Bitget's actual free allowance. Account-specific rate limits and endpoint costs must be confirmed with authenticated testing.</p>
+        <h3>WebSocket — optional at first</h3>
+        <p>Bitget supports WebSocket subscriptions: up to five simultaneous connections per partner and up to 500 expanded subscription items per connection, covering token updates, real-time trades and candles. Events missed during a disconnect are not replayed, so WebSocket should stay optional initially, and the hosting cost of a persistent connection needs evaluating.</p>
+      </section>
+
+      <section id="capacity">
+        <h2><span class="n">11</span> How many visitors can be served for free?</h2>
+        <p>Under the proposed lightweight architecture's assumptions:</p>
+        <div class="tbl"><table>
+          <thead><tr><th class="r">Daily visitors</th><th class="r">Dynamic requests/day</th><th class="r">Est. monthly transfer</th></tr></thead>
+          <tbody>
+            <tr><td class="r mono">100</td><td class="r mono">400</td><td class="r mono">1.08 GB</td></tr>
+            <tr><td class="r mono">1,000</td><td class="r mono">4,000</td><td class="r mono">10.8 GB</td></tr>
+            <tr><td class="r mono">10,000</td><td class="r mono">40,000</td><td class="r mono">108 GB</td></tr>
+            <tr><td class="r mono">100,000</td><td class="r mono">400,000</td><td class="r mono">1,080 GB</td></tr>
+          </tbody>
+        </table></div>
+        <p>The key design choice: visitors read a shared cached snapshot, so traffic does not multiply upstream API calls. Before commercial promotion of GRADAR, review the chosen host's free-tier terms — some hobby tiers restrict commercial use — and measure real capacity.</p>
+      </section>
+
+      <section id="intelligence">
+        <h2><span class="n">12</span> Intelligence engine design</h2>
+        <p>Current formula: Growth 45% · Early Entry 35% · Security 10% · Confidence 10%. The recommendation is to <b>not</b> pick new arbitrary percentages without historical validation.</p>
+        <p class="callout"><b>Mandatory security gates first. Statistical ranking second.</b></p>
+        <div class="two">
+          <div><h3>Questions the engine must answer</h3><ul class="qs">
+            <li>Is liquidity genuinely increasing?</li><li>Are independent buyers increasing?</li><li>Has the developer launched suspicious projects before?</li>
+            <li>Could trading volume be manipulated?</li><li>Is the valuation still early-stage?</li><li>Is liquidity sufficient for a real exit?</li>
+            <li>Does the project have real utility?</li><li>Is holder concentration excessive?</li><li>Are the social accounts genuine?</li><li>How did similar historical tokens perform?</li></ul></div>
+          <div><h3>Every decision must be explainable</h3><ul class="qs">
+            <li>Why was it discovered?</li><li>Why was it selected?</li><li>Why was it rejected?</li><li>Why was it removed?</li>
+            <li>What changed?</li><li>What evidence is missing?</li><li>When will it be checked again?</li></ul>
+            <p class="muted">This can become GemRadar's strongest differentiator.</p></div>
+        </div>
+      </section>
+
+      <section id="gradar">
+        <h2><span class="n">13</span> Would people buy GRADAR?</h2>
+        <p>Based on the current presentation and incomplete product operation, a launch is <b>not recommended yet</b>. GRADAR needs its own professional landing page with:</p>
+        <ol class="grid-list">
+          <li>Product introduction</li><li>Working intelligence dashboard</li><li>Why GemRadar AI?</li><li>Historical performance — including failures</li>
+          <li>Token utility</li><li>Transparent tokenomics</li><li>Development roadmap</li><li>Founder — Pawan Upadhyay</li>
+          <li>Public GitHub development</li><li>Security &amp; transparency centre</li><li>Official community accounts</li><li>FAQ</li>
+        </ol>
+        <p class="callout">GRADAR must never receive a promotional advantage inside the independent research rankings. The most powerful marketing is a genuinely useful working product.</p>
+      </section>
+
+      <section id="roadmap">
+        <h2><span class="n">14</span> Execution roadmap</h2>
+        <div class="roadmap">
+          <div class="phase p0"><b>P0</b><ul><li>Authenticated Bitget full API capability audit</li><li>Research governor and scheduler repair</li><li>Holder and sellability evidence recovery</li></ul></div>
+          <div class="phase p1"><b>P1</b><ul><li>Merge original and experimental architecture</li><li>Professional responsive UI/UX</li><li>Market cap, liquidity, volume and security data</li><li>Charts and external trading links</li></ul></div>
+          <div class="phase p2"><b>P2</b><ul><li>Dynamic verified AI Top 10</li><li>Telegram integration and alerts</li><li>Continuous 24–48 hour production validation</li></ul></div>
+          <div class="phase p3"><b>P3</b><ul><li>Predictive intelligence validation</li><li>GRADAR ecosystem and launch readiness</li></ul></div>
+        </div>
+        <div class="verdict">
+          <h3>Final verdict</h3>
+          <p>Stop building new versions and adding features. Complete one architecture properly.</p>
+          <ul class="checks">
+            <li>Bitget-first architecture</li><li>Reuse the original website's useful components</li><li>Premium, exchange-quality responsive UI</li>
+            <li>Independent mathematical intelligence</li><li>Minimum necessary external providers</li><li>Zero additional monthly spend as the target</li>
+            <li>An evidence-based, genuine Top 10</li><li>Production rollout only after live verification</li>
+          </ul>
+        </div>
+      </section>
+
+      <footer class="afoot faint small">This report is research and product guidance, not financial advice. Figures marked as documented capabilities or proposed budgets still require authenticated verification.</footer>
+    </article>
+  </div>
+
+  <script>
+  (function () {
+    var scores = [["Product concept",9,10],["Branding",7,9],["Original website UI",6,9],["Experimental website UI",4,9],["Mobile experience",4,9],["Data reliability",4,9],["AI intelligence",5,9],["Token research completeness",3,9],["Production readiness",4,9],["GRADAR launch readiness",3,9]];
+    document.getElementById("scoreRows").innerHTML = scores.map(function (s) {
+      var tone = s[1] >= 8 ? "good" : s[1] >= 6 ? "mid" : "low";
+      return '<div class="srow" role="row"><span role="rowheader">' + s[0] + '</span><div class="strack" role="cell" aria-label="' + s[1] + ' of 10, target ' + s[2] + '"><i class="tgt" style="width:' + s[2] * 10 + '%"></i><i class="cur ' + tone + '" style="width:' + s[1] * 10 + '%"></i></div><b class="mono" role="cell">' + s[1] + '<span class="faint">/' + s[2] + '</span></b></div>';
+    }).join("");
+    function bars(id, rows) {
+      document.getElementById(id).innerHTML = rows.map(function (r) {
+        var p = r[1] / r[2] * 100;
+        return '<div class="hb"><span>' + r[0] + '</span><div class="htrack"><i style="width:' + p + '%"></i></div><b class="mono">' + r[1] + '/' + r[2] + ' <span class="faint">' + p.toFixed(0) + '%</span></b></div>';
+      }).join("");
+    }
+    bars("chainRows", [["Solana",75,88],["Ethereum",34,63],["BNB Chain",24,89]]);
+    bars("srcRows", [["Positive price",58,58],["Positive liquidity",55,58],["Positive live market cap",1,58]]);
+    document.getElementById("themeBtn").addEventListener("click", function () {
+      var th = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = th;
+      try { localStorage.setItem("gr:theme", JSON.stringify(th)); } catch (e) {}
+    });
+  })();
+  </script>
+</body>
+</html>
