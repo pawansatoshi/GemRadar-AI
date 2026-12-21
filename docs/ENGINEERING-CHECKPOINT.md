@@ -78,3 +78,5 @@ G16c · Baseline correction on 72a9a55. Count case-sensitive Website, X and Tele
 
 G16d · 9a63800 live follow-up. Normalize Bitget holder fractions before applying percentage thresholds. Preserve historical records, avoid scaling native percentage-point values or normalizing the same field twice.
 G16d · src/{bitget-budget,infra-budget,maintenance,markets,provider-adapters,worker}.mjs and test/{bitget-scanner,infra-budget}.test.mjs. Local node --test --test-isolation=none test/*.test.mjs passed 365/365, npm run lint, npm test (60 files) and npm run build passed. See status for deferred chart and budget findings. Verify CI then the deployed inspector. Revert this follow-up to roll back without modifying the ledger.
+
+G16e · f818971 follow-up in src/bitget-budget.mjs and test/bitget-scanner.test.mjs. Run 50843496078 confirmed 696 local charges including forfeited reservations. Isolated recovery now reserves one request instead of eight. No credits reset. Local lint, 366/366 individual tests, 60 test files and build passed. Verify the PR head, then runtime. Roll back with a revert.

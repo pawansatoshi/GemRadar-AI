@@ -398,3 +398,13 @@ test('chart reservations survive eviction and leave the scheduled lease intact',
  radar.infra.status=()=>({spentUnits:37000,coverageLimit:38000});
  assert.equal(admitChart(radar,now+1800000).ok,false);
 });
+
+test('isolated recovery batches do not forfeit seven extra requests per eviction',()=>{
+ const state=new Map();
+ for(let i=0;i<4;i++){
+  const radar={get:k=>state.get(k),put:(k,v)=>state.set(k,v),env:{},infra:{status:()=>({mode:'recovery-only'})}};
+  assert.equal(admitBitget(radar,now+i*300000).ok,true);
+  assert.equal(usage(radar,now+i*300000).reserved,i+1);
+  assert.equal(usage(radar,now+i*300000).charged,i+1);
+ }
+});

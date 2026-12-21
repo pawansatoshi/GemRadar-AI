@@ -23,7 +23,10 @@ export function admitBitget(radar,now){
       charged>=limit?resetAt:day*DAY+Math.ceil((charged-burst+1)*DAY/limit)};
   }
   if(charged===reserved){
-    const left=Math.min(8,limit-reserved);
+    // The isolated maintenance pass makes one batch call. Reserving eight
+    // before eviction would charge seven unused requests on every restart.
+    const isolated=radar.infra?.status?.().mode==="recovery-only";
+    const left=Math.min(isolated?1:8,limit-reserved);
     radar.put(KEY,{day,reserved:reserved+left,chartNext:radar.get(KEY)?.chartNext??0});
     radar.bitgetLease={day,left};
   }
