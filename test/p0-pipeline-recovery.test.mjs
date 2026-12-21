@@ -303,3 +303,51 @@ test("bounded finalized recovery leaves failed ranges intact and retains new gap
  assert.equal(compact.length,64);
  assert.ok(many.every(x=>compact.some(y=>y.from<=x.from&&y.to>=x.to)));
 });
+
+import { applyMark as applyMaintMark, coverageSummary as maintCoverageSummary, freshnessCostReport as maintFreshnessCostReport } from "../src/maintenance.mjs";
+
+test("maintenance coverage freshness stays strictly <180s while priorityDelay bridges 121s-210s inside 240s market TTL", () => {
+  const now = Date.parse("2026-12-21T10:50:19.000Z");
+  const at179 = new Date(now - 179000).toISOString();
+  const at181 = new Date(now - 181000).toISOString();
+  const base = { network: "solana", mint: SOL_MINT, kind: "provider-pool", name: "Test", observedAt: new Date(now - 600000).toISOString() };
+  const row179 = applyMaintMark(base, { network: "solana", mint: SOL_MINT, kind: "provider-pool", liveMarket: { priceUsd: 1, liquidityUsd: 5000, pairAddress: "pair-1", venue: "Raydium", source: "Bitget Web3", checkedAt: at179 } }, now);
+  const row181 = applyMaintMark(base, { network: "solana", mint: SOL_MINT, kind: "provider-pool", liveMarket: { priceUsd: 1, liquidityUsd: 5000, pairAddress: "pair-1", venue: "Raydium", source: "Bitget Web3", checkedAt: at181 } }, now);
+  assert.equal(row179.liveMarket?.checkedAt, at179);
+  assert.equal(row181.liveMarket, undefined);
+  assert.equal(maintCoverageSummary([row179], now).solana.fresh, 1);
+  assert.equal(maintCoverageSummary([row181], now).solana.fresh, 0);
+});
+
+test("priorityDelay schedules affordable 121s-210s refreshes inside 240s TTL while respecting reserve and ceiling", () => {
+  const untilReset = 3600000; // 1h remaining in UTC day
+  const now = 86400000 - untilReset;
+  // remaining = 800 => ceil(3600000 * 40 / 800) = 180000ms (>120s old cliff, <=210s new gate)
+  const infraOk = { status: () => ({ coverageLimit: 38000, spentUnits: 38000 - 512 - 800, mode: "recovery-only" }) };
+  assert.equal(priorityDelay(infraOk, now, 386000), 180000);
+  // Over 210s (remaining = 600 => 240000ms) must still fall back to heavyDelay to protect free-tier quota
+  const infraTight = { status: () => ({ coverageLimit: 38000, spentUnits: 38000 - 512 - 600, mode: "recovery-only" }) };
+  assert.equal(priorityDelay(infraTight, now, 386000), 386000);
+  // Overrun or exhausted reserve must fall back to heavyDelay
+  const infraOverrun = { status: () => ({ coverageLimit: 38000, spentUnits: 30000, mode: "recovery-only", overrun: true }) };
+  assert.equal(priorityDelay(infraOverrun, now, 386000), 386000);
+  const infraEmpty = { status: () => ({ coverageLimit: 38000, spentUnits: 37500, mode: "recovery-only" }) };
+  assert.equal(priorityDelay(infraEmpty, now, 386000), 386000);
+});
+
+test("freshnessCostReport keeps strict 180s gate honest", () => {
+  const now = Date.parse("2026-12-21T10:50:19.000Z");
+  const iso = (t) => new Date(t).toISOString();
+  const ok180 = maintFreshnessCostReport([
+    { at: iso(now), venueOnly: true, deltaUnits: 40, freshTotal: 20, trackedTotal: 100 },
+    { at: iso(now - 180000), venueOnly: true, deltaUnits: 40, freshTotal: 18, trackedTotal: 100 },
+  ], null, now);
+  assert.equal(ok180.maxIntervalMs, 180000);
+  assert.equal(ok180.withinFreshnessGate, true);
+  const over210 = maintFreshnessCostReport([
+    { at: iso(now), venueOnly: true, deltaUnits: 40, freshTotal: 0, trackedTotal: 100 },
+    { at: iso(now - 210000), venueOnly: true, deltaUnits: 40, freshTotal: 18, trackedTotal: 100 },
+  ], null, now);
+  assert.equal(over210.maxIntervalMs, 210000);
+  assert.equal(over210.withinFreshnessGate, false);
+});

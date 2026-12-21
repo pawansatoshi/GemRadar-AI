@@ -1,0 +1,33 @@
+name: Early Alpha regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/early-alpha-v3', 'feat/persistent-alpha-v4', 'fix/provider-fairness-v4', 'feat/alpha-v42-ux']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Complete existing and new unit tests
+        run: node --test test/*.test.mjs
+      - name: Check module syntax
+        run: |
+          for file in src/*.mjs test/*.mjs; do node --check "$file"; done
+      - name: Install pinned browser test dependency
+        run: npm install --no-save --no-package-lock playwright@1.51.1
+      - name: Install Chromium, Firefox, and WebKit for rendered checks
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Render viewports, RTL, interactive charts, and verify interactions across browsers
+        run: |
+          for b in chromium firefox webkit; do
+            BROWSER="$b" node scripts/verify-alpha-browser.mjs
+          done
+

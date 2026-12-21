@@ -139,11 +139,11 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     }
     const m=normalizeBitgetMarketItem(item,row.chain,now);
     if(!m)return out;
-    const {priceUsd,marketCap,liquidityUsd,volume24h}=m.liveMarket;
+    const {priceUsd,marketCap,liquidityUsd,volume24h,change5m}=m.liveMarket;
     coverage.priced++;
     const address=item.market?.pairs?.[0]?.pool_address;
     const pool=typeof address==='string'&&(/^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(address))?address:null;
-    return {...out,pool,name:m.name,symbol:m.symbol,marketCap,liquidityUsd,volume24h,
+    return {...out,pool,name:m.name,symbol:m.symbol,marketCap,liquidityUsd,volume24h,change5m,
       points:[...(row.points??[]),[now,priceUsd]].slice(-60)};
   });
   if(coverage.priced)state.retained=[];
@@ -188,7 +188,7 @@ export function researchCandidates(state,now){
   for(const r of state?.rows??[]){
     const network=supported[r.chain];
     const [at,priceUsd]=r.points?.at(-1)??[];
-    if(!network||!r.pool||state.flagged?.[key(r)]||!(priceUsd>0&&at<=now&&now-at<180000))continue;
+    if(!network||!r.pool||state.flagged?.[key(r)]||!(priceUsd>0&&at<=now&&now-at<240000))continue;
     const checkedAt=new Date(at).toISOString();
     rows.push({network,mint:r.contract,name:r.name,symbol:r.symbol,kind:'provider-pool',observedAt:checkedAt,
       liveMarket:{priceUsd,checkedAt,pairAddress:r.pool,source:'Bitget Web3 FullInfo',marketCap:r.marketCap,liquidityUsd:r.liquidityUsd,volume24h:r.volume24h},

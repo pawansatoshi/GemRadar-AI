@@ -107,3 +107,78 @@ test('cached legacy evidence cannot substitute for an expired public decision',(
   assert.equal(marketFeed(top,{}, {},now).views.top.length,0);
   assert.equal(marketFeed(top,{}, {},now).views.gems.length,1);
 });
+
+import {normalizeBitgetMarketItem} from '../src/provider-adapters.mjs';
+import {researchCandidates} from '../src/bitget-scanner.mjs';
+
+test('expired ranking quotes retain last observed price and historical chart points without ranking',()=>{
+  const oldAt=now-3*3600000;
+  const oldIso=new Date(oldAt).toISOString();
+  const prevIso=new Date(oldAt-300000).toISOString();
+  const candidate={
+    network:'solana',mint:'SOLMINT',key:'solana:SOLMINT',name:'Retained',symbol:'RET',
+    tier:'pending-verification',reasonCodes:['MARKET_STALE_OR_MISSING'],nextAction:'Refresh market observation',
+    liveMarket:{priceUsd:0.0042,liquidityUsd:12345,marketCap:420000,volume24h:88000,change5m:15,pairAddress:'PAIR1',checkedAt:oldIso,source:'Bitget Web3 authenticated market feed'},
+    alpha:{market:null,rankScore:20,scores:{security:{score:0},growth:{score:0},entry:{score:0},confidence:{score:0}}},
+  };
+  const marks={'solana:SOLMINT':{
+    liveMarket:candidate.liveMarket,
+    sampleHistory:[
+      {venue:'dex:PAIR1',price:0.0038,at:prevIso},
+      {venue:'dex:PAIR1',price:0.0042,at:oldIso},
+    ],
+  }};
+  const feed=marketFeed({at:new Date(now).toISOString(),allCandidates:[candidate],publicTop10:[{...candidate,autonomousQualified:true,publicExpiresAt:now+1000}]},{},marks,now);
+  assert.equal(feed.rows.length,1);
+  const row=feed.rows[0];
+  assert.equal(row.price,0.0042);
+  assert.equal(row.liq,12345);
+  assert.equal(row.mcap,420000);
+  assert.equal(row.vol24,88000);
+  assert.equal(row.at,oldAt);
+  assert.equal(row.stale,true);
+  assert.equal(row.ch5m,null);
+  assert.equal(row.source,'Bitget Web3 authenticated market feed');
+  assert.equal(row.points.length,2);
+  assert.notEqual(row.status,'pass');
+  assert.equal(feed.views.top.length,0);
+  assert.equal(feed.views.gems.length,0);
+  assert.equal(feed.views.momentum.length,0);
+});
+
+test('normalizeBitgetMarketItem maps Bitget snake_case market fields',()=>{
+  const parsed=normalizeBitgetMarketItem({
+    contract:'0x'+'a'.repeat(40),
+    name:'Snake',
+    symbol:'SNK',
+    price:'1.25',
+    liquidity:'55000',
+    market_cap:'1250000',
+    turnover_24h:'340000',
+    turnover_5m:'9500',
+    change_5m:'4.2',
+    change_24h:'19.5',
+  },'bsc',now);
+  assert.equal(parsed.liveMarket.priceUsd,1.25);
+  assert.equal(parsed.liveMarket.liquidityUsd,55000);
+  assert.equal(parsed.liveMarket.marketCap,1250000);
+  assert.equal(parsed.liveMarket.volume24h,340000);
+  assert.equal(parsed.liveMarket.volume5m,9500);
+  assert.equal(parsed.liveMarket.change5m,4.2);
+  assert.equal(parsed.liveMarket.change24h,19.5);
+});
+
+test('researchCandidates aligns with Option B 240s market freshness TTL',()=>{
+  const fresh=researchCandidates({rows:[{chain:'sol',contract:'M1',pool:'P1',name:'Fresh',symbol:'FR',points:[[now-210000,1]]}]},now);
+  const expired=researchCandidates({rows:[{chain:'sol',contract:'M2',pool:'P2',name:'Old',symbol:'OL',points:[[now-241000,1]]}]},now);
+  assert.equal(fresh.length,1);
+  assert.equal(expired.length,0);
+});
+
+test('stale scanner observations do not expose ch5m for Movers or Trending',()=>{
+  const feed=marketFeed({},{rows:[{chain:'base',contract:'b1',symbol:'B1',change5m:12,points:[[now-600000,1],[now-241000,1.2]]}]},{},now);
+  assert.equal(feed.rows[0].stale,true);
+  assert.equal(feed.rows[0].ch5m,null);
+  assert.equal(feed.rows[0].price,1.2);
+  assert.equal(feed.rows[0].points.length,2);
+});

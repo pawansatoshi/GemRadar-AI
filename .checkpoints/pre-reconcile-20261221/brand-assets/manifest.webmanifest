@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "GemRadar AI",
+  "short_name": "GemRadar AI",
+  "description": "Discover. Research. Verify. Autonomous multi-chain token intelligence for Solana, BNB Chain, and Ethereum.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07090d",
+  "theme_color": "#07090d",
+  "icons": [
+    { "src": "/brand/icon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/GemRadarAI-PumpFun-Token.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}

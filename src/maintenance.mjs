@@ -8,11 +8,13 @@ import {bitgetBatchBaseInfo,bitgetMultiChainBatch} from "./provider-adapters.mjs
 import {marketSample} from "./early-alpha.mjs";
 import {poolObservations} from "./multichain.mjs";
 import {policy} from "./core.mjs";
-import {key} from "./ranking.mjs";
+import {key,EVIDENCE_TTLS} from "./ranking.mjs";
 import {hasResolvedIdentity,isPoolMintMismatch,sanitizeIdentityLabel} from "./token-identity.mjs";
 const iso=t=>new Date(t).toISOString();
 const chains=["solana","bsc","ethereum"];
 const time=e=>Date.parse(e?.liveMarket?.checkedAt??e?.curveValue?.checkedAt??"");
+// Keep strict 180s curve/coverage freshness gate (covered by test/coverage.test.mjs);
+// priorityDelay uses the owner-approved 240s market TTL (minus 30s margin) so affordable ticks do not fall off the cliff to heavyDelay.
 const fresh=(t,now)=>t<=now&&now-t<180000;
 const backoffDelay=misses=>misses<2?0:Math.min(6*3600000,900000*2**(misses-2));
 function mergeAuditFields(target,mark){
@@ -437,7 +439,7 @@ export function priorityDelay(infra, now, heavyDelay, start=now){
  const untilReset=86400000-now%86400000;
  if(!["paced","recovery-only"].includes(s.mode)||s.overrun||!(remaining>0))return heavyDelay;
  const interval=Math.max(105000,Math.ceil(untilReset*40/remaining));
- if(interval>120000||interval>=heavyDelay)return heavyDelay;
+ if(interval>EVIDENCE_TTLS.marketMs-30000||interval>=heavyDelay)return heavyDelay;
  return Math.min(heavyDelay,Math.max(5000,start+interval-now));
 }
 

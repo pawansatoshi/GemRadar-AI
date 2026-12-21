@@ -833,8 +833,8 @@ export class Radar {
     const covered=rows.filter(e=>{
       const m=marketSample(e,now);
       const at=Date.parse(m?.at);
-      if(!m?.venue||!m.source||/aggregate/i.test(m.source)||!(at<=now&&now-at<180000))return false;
-      nextExpiry=Math.min(nextExpiry,at+180000);
+      if(!m?.venue||!m.source||/aggregate/i.test(m.source)||!(at<=now&&now-at<EVIDENCE_TTLS.marketMs))return false;
+      nextExpiry=Math.min(nextExpiry,at+EVIDENCE_TTLS.marketMs);
       return activeDue.has(e.network+":"+e.mint);
     }).length;
     const totalFreshActive=Object.values(result.intelligence.coverage??{}).reduce((n,c)=>n+(c?.fresh??0),0);

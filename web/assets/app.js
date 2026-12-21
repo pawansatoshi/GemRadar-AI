@@ -44,6 +44,15 @@
     if (min < 60 * 48) return Math.floor(min / 60) + "h";
     return Math.floor(min / 1440) + "d";
   }
+  function fmtShortTime(at) {
+    if (!at) return "";
+    const d = new Date(at);
+    if (!Number.isFinite(d.getTime())) return "";
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
   const shortAddr = (a) => a.slice(0, 5) + "…" + a.slice(-4);
 
   /* ---------------- chains & links ---------------- */
@@ -118,10 +127,10 @@
   function tokenRow(t) {
     return `<div class="trow" role="listitem">
       <a class="trow-link" href="#/token/${t.id}" aria-label="Open ${esc(t.name)}"></a>
-      <div class="c-token">${tokenLogo(t)}<div class="tname"><b>${esc(t.symbol)}</b><span class="faint">${t.stale?(t.at?"Stale · ":"No quote · "):""}${esc(t.name)}</span></div></div>
+      <div class="c-token">${tokenLogo(t)}<div class="tname"><b>${esc(t.symbol)}</b><span class="faint">${t.stale?(t.at?"Stale · "+esc(fmtShortTime(t.at))+" · ":"No quote · "):""}${esc(t.name)}</span></div></div>
       <div class="c-age"><span class="lbl">Age</span><span class="mono">${fmtAge(t.ageMin)}</span></div>
       <div class="c-price"><span class="lbl">Price</span><span class="mono">${fmtPrice(t.price)}</span></div>
-      <div class="c-ch"><span class="lbl">5m</span><span class="mono ${cls(t.ch5m)}">${fmtPct(t.ch5m)}</span></div>
+      <div class="c-ch"><span class="lbl">5m</span><span class="mono ${t.stale?"":cls(t.ch5m)}">${t.stale?"—":fmtPct(t.ch5m)}</span></div>
       <div class="c-mcap"><span class="lbl">MCap</span><span class="mono">${fmtUsd(t.mcap)}</span></div>
       <div class="c-liq"><span class="lbl">Liq</span><span class="mono">${fmtUsd(t.liq)}</span></div>
       <div class="c-vol"><span class="lbl">Vol 24h</span><span class="mono">${fmtUsd(t.vol24)}</span></div>
@@ -198,7 +207,7 @@
   function viewResearch(){
     const tab=[["top","Top 10"],["gems","Gems"],["momentum","Momentum"]];
     const ranked=(feed?.views[research]||[]).filter(r=>!failed&&r.until>Date.now())
-      .map(r=>byId[r.id]).filter(t=>t?.eval.status==="pass");
+      .map(r=>byId[r.id]).filter(t=>t?.eval.status==="pass"&&!t.stale);
     const held=TOKENS.filter(t=>t.eval.status!=="pass");
     return heading("Research","Only tokens that clear every required check can rank. Missing evidence leaves a slot open.")+
       `<div class="chips">${tab.map(([k,v])=>`<button class="chip" data-research="${k}" aria-pressed="${research===k}">${v}</button>`).join("")}</div>
@@ -236,14 +245,18 @@
       }).join("")||'<li class="panel">No recent decisions available.</li>'}</ul>`;
   }
   function chart(points=[]){
-    const data=points.filter(([at,p])=>Number.isFinite(p)&&p>0&&at>=Date.now()-windowMinutes*60000&&at<=Date.now());
-    const controls=`<div class="chips">${[15,60,120].map(m=>`<button class="chip" data-range="${m}" aria-pressed="${windowMinutes===m}">${m}m</button>`).join("")}</div>`;
+    const valid=points.filter(([at,p])=>Number.isFinite(p)&&p>0&&Number.isFinite(at)&&at<=Date.now()).sort((a,b)=>a[0]-b[0]);
+    const inRange=windowMinutes===0?valid:valid.filter(([at])=>at>=Date.now()-windowMinutes*60000);
+    const historical=windowMinutes!==0&&inRange.length<2&&valid.length>=2;
+    const data=historical?valid:inRange;
+    const controls=`<div class="chips">${[[15,"15m"],[60,"60m"],[120,"120m"],[0,"All"]].map(([m,l])=>`<button class="chip" data-range="${m}" aria-pressed="${windowMinutes===m}">${l}</button>`).join("")}</div>`;
     if(data.length<2)return controls+'<p class="muted">Waiting for two comparable price observations.</p>';
     const prices=data.map(p=>p[1]),low=Math.min(...prices),high=Math.max(...prices);
     const x=t=>12+576*(t-data[0][0])/(data.at(-1)[0]-data[0][0]||1);
     const y=p=>high===low?100:182-160*(p-low)/(high-low);
     const path=data.map(([at,p],i)=>(!i||at-data[i-1][0]>360000?"M":"L")+x(at)+" "+y(p)).join(" ");
-    return controls+`<p>Low ${fmtPrice(low)} · High ${fmtPrice(high)}</p><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at,p])=>`<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${when(at)} · ${fmtPrice(p)}</title></circle>`).join("")}</svg><small>${when(data[0][0])} — ${when(data.at(-1)[0])}</small>`;
+    const label=historical?`<p class="muted small">Historical · no fresh points in ${windowMinutes}m · last observed ${when(data.at(-1)[0])}</p>`:"";
+    return controls+label+`<p>Low ${fmtPrice(low)} · High ${fmtPrice(high)}</p><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at,p])=>`<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${when(at)} · ${fmtPrice(p)}</title></circle>`).join("")}</svg><small>${when(data[0][0])} — ${when(data.at(-1)[0])}</small>`;
   }
   const contract=a=>`<div class="addr-row"><code>${esc(a)}</code><button class="btn copy" data-copy="${esc(a)}"><span>Copy</span></button></div>`;
   function viewToken(id){
@@ -372,7 +385,7 @@
     TOKENS=(feed?.rows||[]).filter(r=>Object.hasOwn(CHAINS,r.chain)&&/^[-\w:.]{1,128}$/.test(r.address)).map(row=>{
       const id=row.chain+":"+row.address;
       const createdMs=Date.parse(row.created),ageMin=Math.floor((Date.now()-createdMs)/60000);
-      const stale=failed||!row.at||Date.now()-row.at>180000||row.at>Date.now();
+      const stale=failed||row.stale===true||!row.at||Date.now()-row.at>240000||row.at>Date.now();
       const status=row.status==="pass"&&(stale||!(row.until>Date.now()))?"missing":row.status;
       return {...row,id,stale,eval:{status},createdMs:Number.isFinite(createdMs)?createdMs:null,
         ageMin:ageMin>=0?ageMin:null,hue:[...id].reduce((v,c)=>(v*31+c.charCodeAt(0))%360,0),
@@ -424,7 +437,7 @@
   setInterval(()=>{
     if(document.hidden)return;
     if(route().name==="gradar"&&document.querySelector('a[href^="https://pump.fun/"]')&&Date.now()-Date.parse(coin?.market?.fetchedAt)>=180000)render();
-    if(TOKENS.some(t=>!t.stale&&Date.now()-t.at>180000||t.eval.status==="pass"&&t.until<=Date.now())||
+    if(TOKENS.some(t=>!t.stale&&Date.now()-t.at>240000||t.eval.status==="pass"&&t.until<=Date.now())||
        Object.values(feed?.views||{}).flat().some(v=>v.until<=Date.now()&&v.until>Date.now()-2000))project();
   },1000);
   window.addEventListener("offline",()=>{failed=true;coin=null;tokenDue=0;project();});
