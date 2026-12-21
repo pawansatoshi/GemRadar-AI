@@ -262,3 +262,85 @@ test('marketFeed emits all 8 security gates, bonding-curve LP pass, provisional 
   assert.equal(feed.events[0].code,'RANK_PROMOTED');
 });
 
+import fs from 'node:fs';
+import {
+  bitgetBatchTxInfo,
+  bitgetGetKline,
+  bitgetPoolList,
+  bitgetSecurityAudits,
+  bitgetTopRankDetail,
+} from '../src/provider-adapters.mjs';
+
+test('new Bitget v3 adapters normalize payloads cleanly and fail closed without fabrication',async()=>{
+  const creds={BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'};
+  const mockJson=data=>async()=>new Response(JSON.stringify({status:0,data}),{status:200,headers:{'Content-Type':'application/json'}});
+
+  const tx=await bitgetBatchTxInfo([{chain:'solana',contract:'MINT1'}],creds,{now,fetcher:mockJson({list:[{chain:'sol',contract:'MINT1',txs_5m:{buys:4,sells:2,volume:900},txs_24h:{buys:120,sells:80,buy_volume:30000,sell_volume:18000,volume:48000}}]})});
+  assert.equal(tx.ok,true);
+  assert.equal(tx.items[0].buys5m,4);
+  assert.equal(tx.items[0].sells24h,80);
+  assert.equal(tx.items[0].buyVol24h,30000);
+  assert.equal(tx.items[0].volume24h,48000);
+
+  const kl=await bitgetGetKline('solana','MINT1','15m',60,creds,{now,fetcher:mockJson({list:[
+    [Math.floor(now/1000)-60,'1.0','1.2','0.9','1.1','500'],
+    {ts:now,open:'1.1',high:'1.3',low:'1.05',close:'1.25',volume:'750'},
+    [now,'bad','1','1','1','0'],
+  ]})});
+  assert.equal(kl.ok,true);
+  assert.equal(kl.candles.length,2);
+  assert.equal(kl.candles[0].t,Math.floor(now/1000)*1000-60000);
+  assert.equal(kl.candles[1].c,1.25);
+  assert.equal(kl.candles[1].v,750);
+
+  const pools=await bitgetPoolList('bsc','0x'+'a'.repeat(40),creds,{now,fetcher:mockJson({list:[
+    {pair_address:'SMALL',dex:'v2',liquidity:'1000',volume_24h:'200'},
+    {pair_address:'BIG',dex:'pancakeswap',liquidity:'90000',volume_24h:'15000',lp_lock_percent:'95'},
+  ]})});
+  assert.equal(pools.ok,true);
+  assert.equal(pools.pools[0].address,'BIG');
+  assert.equal(pools.pools[0].lpLockedPct,95);
+
+  const aud=await bitgetSecurityAudits([{chain:'ethereum',contract:'0x'+'b'.repeat(40)}],creds,{now,fetcher:mockJson({list:[
+    {chain:'eth',contract:'0x'+'b'.repeat(40),security:{is_honeypot:'0',riskCount:0,sellTax:1.5,lp_lock_percent:'88',is_open_source:'1'}},
+  ]})});
+  assert.equal(aud.ok,true);
+  assert.equal(aud.audits[0].isHoneypot,false);
+  assert.equal(aud.audits[0].sellTax,1.5);
+  assert.equal(aud.audits[0].openSource,true);
+
+  const rank=await bitgetTopRankDetail('topGainers',creds,{now,fetcher:mockJson({list:[
+    {chain:'sol',contract:'TOP1',name:'Top',symbol:'TOP',price:'2.5',liquidity:'40000'},
+  ]})});
+  assert.equal(rank.ok,true);
+  assert.equal(rank.name,'topGainers');
+  assert.equal(rank.items.length,1);
+  assert.equal(rank.items[0].liveMarket.priceUsd,2.5);
+});
+
+test('Radar GET /candles fails closed on invalid params and preview mode without fabricating candles',async()=>{
+  const radar={env:{PREVIEW_MODE:'true'},ctx:{storage:{sql:{exec:()=>({toArray:()=>[]})}}},get:()=>null,put:()=>{}};
+  const bad=await Radar.prototype.fetch.call(radar,new Request('https://internal/candles?chain=&contract='));
+  assert.equal(bad.status,400);
+  const badJson=await bad.json();
+  assert.equal(badJson.state,'invalid-input');
+  assert.deepEqual(badJson.candles,[]);
+
+  const prev=await Radar.prototype.fetch.call(radar,new Request('https://internal/candles?chain=sol&contract=So11111111111111111111111111111111111111112&period=15m'));
+  assert.equal(prev.status,200);
+  const prevJson=await prev.json();
+  assert.equal(prevJson.ok,false);
+  assert.equal(prevJson.state,'preview-disabled');
+  assert.deepEqual(prevJson.candles,[]);
+});
+
+test('web/audit.html contains all 14 blueprint sections and zero Netlify trackers or demo datasets',()=>{
+  const html=fs.readFileSync(new URL('../web/audit.html',import.meta.url),'utf8');
+  const ids=['assessment','bitget','production','issues','retain','architecture','uiux','cards','links','budget','capacity','intelligence','gradar','roadmap'];
+  for(const id of ids){
+    assert.ok(html.includes(`id="${id}"`),`Missing audit section #${id}`);
+  }
+  assert.ok(!/netlify\.app|netlify\.com/i.test(html),'Found stray netlify reference in web/audit.html');
+  assert.ok(!html.includes('data.js'),'Found demo data.js reference in web/audit.html');
+  assert.ok(!html.includes('GEMRADAR_DEMO'),'Found GEMRADAR_DEMO reference in web/audit.html');
+});

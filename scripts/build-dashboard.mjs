@@ -7,6 +7,7 @@ await mkdir("dist", { recursive: true });
 const page=await readFile("web/index.html","utf8");
 for(const file of ["assets/app.js","owner/owner.js"])new Script(await readFile("web/"+file,"utf8"));
 for(const folder of ["assets","owner"])await cp("web/"+folder,"dist/"+folder,{recursive:true});
+if(existsSync("web/audit.html"))await cp("web/audit.html","dist/audit.html");
 await writeFile("dist/index.html", assertNonBlocking(nonBlockingShell(page)));
 
 if (existsSync("brand-assets")) {

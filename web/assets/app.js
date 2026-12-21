@@ -1,6 +1,8 @@
 (function () {
   "use strict";
   let TOKENS = [], byId = Object.create(null), feed, coin, failed = false, research = "top", windowMinutes = 60, candleTf = "15m";
+  const candleCache = new Map();
+  let chartZoom = { key: "", span: 60, offset: 0 }, dragPan = null;
   const $ = (sel, el = document) => el.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -533,22 +535,99 @@
   }
 
   /* ---------------- Token Intelligence Inspector ---------------- */
-  function candlestickSvg(candles) {
+  function normCandles(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const r of raw) {
+      if (Array.isArray(r) && r.length >= 5) {
+        const [t, o, h, l, c, v = 0] = r.map(Number);
+        if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v: Number.isFinite(v) && v >= 0 ? v : 0 });
+        }
+      } else if (r && typeof r === "object") {
+        const t = Number(r.t), o = Number(r.o), h = Number(r.h), l = Number(r.l), c = Number(r.c), v = Number(r.v ?? 0);
+        if (Number.isFinite(t) && Number.isFinite(o) && Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && o > 0 && h > 0 && l > 0 && c > 0) {
+          out.push({ t: t < 1e12 ? t * 1000 : t, o, h, l, c, v: Number.isFinite(v) && v >= 0 ? v : 0 });
+        }
+      }
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  function candleKey(t, tf = candleTf) {
+    return t ? `${t.chain}:${t.address}:${tf}` : "";
+  }
+
+  function clampZoom(total, key) {
+    if (chartZoom.key !== key) chartZoom = { key, span: Math.min(total, 60), offset: 0 };
+    const span = Math.max(Math.min(10, total), Math.min(total, Math.round(chartZoom.span || total)));
+    const maxOffset = Math.max(0, total - span);
+    const offset = Math.max(0, Math.min(maxOffset, Math.round(chartZoom.offset || 0)));
+    chartZoom = { key, span, offset };
+    return chartZoom;
+  }
+
+  async function fetchCandles(t, period = candleTf, force = false) {
+    if (!t || !t.chain || !t.address) return;
+    const key = candleKey(t, period);
+    const prev = candleCache.get(key);
+    if (prev?.loading) return;
+    if (!force && prev && Date.now() - (prev.fetchedAt || 0) < (period === "1m" || period === "5m" ? 300000 : 600000)) return;
+    candleCache.set(key, { loading: true, ok: false, state: "loading", reason: "Requesting live OHLCV candles from Bitget getKline…", candles: prev?.candles || [] });
+    render();
+    try {
+      const url = `/api/candles?chain=${encodeURIComponent(t.chain)}&contract=${encodeURIComponent(t.address)}&period=${encodeURIComponent(period)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        candleCache.set(key, { loading: false, ok: false, state: "error", reason: data?.reason || `Candle endpoint returned HTTP ${res.status}.`, candles: [], fetchedAt: Date.now() });
+      } else {
+        const bars = normCandles(data.candles);
+        candleCache.set(key, {
+          loading: false,
+          ok: Boolean(data.ok) && bars.length >= 2,
+          state: data.state || (bars.length >= 2 ? "ok" : "unavailable"),
+          reason: data.reason || (bars.length >= 2 ? "" : "Fewer than 2 genuine OHLCV bars returned."),
+          source: data.source || "Bitget Web3 getKline",
+          at: data.at || null,
+          candles: bars,
+          fetchedAt: Date.now(),
+        });
+      }
+    } catch {
+      candleCache.set(key, { loading: false, ok: false, state: "network-error", reason: "Unable to reach /api/candles (network timeout or offline).", candles: [], fetchedAt: Date.now() });
+    }
+    if (route().name === "token" && route().arg === t.id) render();
+  }
+
+  function candlestickSvg(rawCandles, t = null, meta = null) {
+    const all = normCandles(rawCandles);
     const tfs = ["1m", "5m", "15m", "1h", "4h"];
+    const key = candleKey(t, candleTf) || `inline:${candleTf}:${all.length}`;
+    const { span, offset } = clampZoom(all.length, key);
+    const end = all.length - offset;
+    const start = Math.max(0, end - span);
+    const candles = all.slice(start, end);
     const controls = `<div class="tfs">${tfs.map((tf) => `<button class="chip sm" data-tf="${tf}" aria-pressed="${candleTf === tf}">${tf}</button>`).join("")}</div>`;
+    const tools = `<div class="chart-tools" role="group" aria-label="Chart zoom controls">
+      <button class="zbtn" type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>
+      <button class="zbtn" type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
+      <button class="zbtn" type="button" data-zoom="reset" aria-label="Reset zoom" title="Reset view">Reset</button>
+      ${t ? `<button class="zbtn" type="button" data-candle-retry="1" aria-label="Refresh candles" title="Refresh candles">↻</button>` : ""}
+    </div>`;
     const W = 600, H = 260, pTop = 18, pBot = 200, vTop = 212, vBot = 250;
     const min = Math.min(...candles.map((c) => c.l));
     const max = Math.max(...candles.map((c) => c.h));
-    const span = max - min || max * 0.01 || 1;
+    const priceSpan = max - min || max * 0.01 || 1;
     const maxVol = Math.max(...candles.map((c) => c.v || 0), 1);
     const step = (W - 70) / candles.length;
     const cw = Math.max(2, Math.min(12, step * 0.65));
-    const yP = (v) => pBot - ((v - min) / span) * (pBot - pTop);
+    const yP = (v) => pBot - ((v - min) / priceSpan) * (pBot - pTop);
     const yV = (v) => vBot - (v / maxVol) * (vBot - vTop);
     const last = candles.at(-1);
     const lastY = yP(last.c);
     const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-      const val = min + span * f, y = yP(val);
+      const val = min + priceSpan * f, y = yP(val);
       return `<line class="gl" x1="8" x2="${W - 62}" y1="${y}" y2="${y}"/><text class="axis" x="${W - 56}" y="${y + 3}">${esc(fmtPrice(val))}</text>`;
     }).join("");
     const bars = candles.map((c, i) => {
@@ -563,36 +642,50 @@
         <rect class="vb" x="${cx - cw / 2}" y="${yV(c.v || 0)}" width="${cw}" height="${vh}"/>
       </g>`;
     }).join("");
-    return `<div class="pricebar" style="margin-bottom:6px"><span class="faint small">OHLC candlesticks · ${candles.length} bars</span>${controls}</div>
-      <div class="chart" data-candles='${esc(JSON.stringify(candles.slice(-120)))}'>
-        <svg class="kline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token OHLC candlestick chart">
+    const srcLabel = meta?.source || "Bitget Web3 getKline";
+    return `<div class="pricebar" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><span class="faint small">${esc(srcLabel)} · ${candles.length}/${all.length} bars (${esc(candleTf)})${meta?.loading ? " · Refreshing…" : ""}</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${controls}${tools}</div></div>
+      <div class="chart" data-candles="${esc(JSON.stringify(candles))}" data-total-candles="${all.length}" data-candle-key="${esc(key)}">
+        <svg class="kline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token OHLC candlestick chart. Scroll to zoom and drag to pan.">
           ${grid}${bars}
           <line class="lastline" x1="8" x2="${W - 62}" y1="${lastY}" y2="${lastY}"/>
           <rect class="lasttag" x="${W - 60}" y="${lastY - 9}" width="58" height="18" rx="4"/>
           <text class="lasttxt" x="${W - 31}" y="${lastY + 3}" text-anchor="middle">${esc(fmtPrice(last.c))}</text>
           <line class="xh" id="xh-v" x1="0" x2="0" y1="${pTop}" y2="${vBot}" hidden/>
         </svg>
-        <div class="ohlc mono small" id="ohlc-readout">O ${fmtPrice(last.o)} · H ${fmtPrice(last.h)} · L ${fmtPrice(last.l)} · C ${fmtPrice(last.c)} · Vol ${fmtUsd(last.v)}</div>
+        <div class="ohlc mono small" id="ohlc-readout">${esc(fmtShortTime(last.t))} · O ${fmtPrice(last.o)} · H ${fmtPrice(last.h)} · L ${fmtPrice(last.l)} · C ${fmtPrice(last.c)} · Vol ${fmtUsd(last.v)}</div>
+        <small class="faint">Drag horizontally to pan · Scroll or use +/− to zoom · Hover for OHLC readout</small>
       </div>`;
   }
 
-  function chart(points = [], candles = null) {
-    if (Array.isArray(candles) && candles.length >= 2) return candlestickSvg(candles);
+  function chart(points = [], candles = null, t = null, meta = null) {
+    const cached = t ? candleCache.get(candleKey(t, candleTf)) : null;
+    const activeMeta = meta || cached || null;
+    const activeCandles = normCandles(activeMeta?.candles?.length >= 2 ? activeMeta.candles : candles);
+    if (activeCandles.length >= 2) return candlestickSvg(activeCandles, t, activeMeta);
+
+    const tfs = ["1m", "5m", "15m", "1h", "4h"];
+    const tfBar = t ? `<div class="tfs" aria-label="Candle timeframes">${tfs.map((tf) => `<button class="chip sm" data-tf="${tf}" aria-pressed="${candleTf === tf}">${tf}</button>`).join("")}</div>` : "";
     const valid = points.filter(([at, p]) => Number.isFinite(p) && p > 0 && Number.isFinite(at) && at <= Date.now()).sort((a, b) => a[0] - b[0]);
     const inRange = windowMinutes === 0 ? valid : valid.filter(([at]) => at >= Date.now() - windowMinutes * 60000);
     const historical = windowMinutes !== 0 && inRange.length < 2 && valid.length >= 2;
     const data = historical ? valid : inRange;
-    const controls = `<div class="chips" style="margin-bottom:8px">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>`;
-    if (data.length < 2) return controls + '<p class="muted">Waiting for two comparable price observations. Full OHLC candlesticks appear only when real candle data is returned by the provider.</p>';
+    const controls = `<div class="pricebar" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><div class="chips">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>${tfBar}</div>`;
+    const noteText = activeMeta?.loading
+      ? "Loading live OHLCV candles from Bitget getKline…"
+      : activeMeta?.reason
+        ? `OHLCV unavailable (${activeMeta.state || "unavailable"}): ${activeMeta.reason}`
+        : "OHLCV candlesticks load on demand from live Bitget getKline data. Select a timeframe or click Load candles — no synthetic candles are generated.";
+    const note = t ? `<div class="candle-note"><span>${esc(noteText)}</span><button class="btn sm" type="button" data-candle-retry="1"${activeMeta?.loading ? " disabled" : ""}>${activeMeta?.loading ? "Loading…" : activeMeta ? "Retry candles" : "Load OHLCV candles"}</button></div>` : "";
+    if (data.length < 2) return controls + '<p class="muted">Waiting for two comparable price observations. Full OHLC candlesticks appear only when real candle data is returned by the provider.</p>' + note;
     const prices = data.map((p) => p[1]), low = Math.min(...prices), high = Math.max(...prices);
-    const x = (t) => 12 + 576 * (t - data[0][0]) / (data.at(-1)[0] - data[0][0] || 1);
+    const x = (tm) => 12 + 576 * (tm - data[0][0]) / (data.at(-1)[0] - data[0][0] || 1);
     const y = (p) => (high === low ? 100 : 182 - 160 * (p - low) / (high - low));
     const path = data.map(([at, p], i) => (!i || at - data[i - 1][0] > 360000 ? "M" : "L") + x(at) + " " + y(p)).join(" ");
     const label = historical ? `<p class="muted small">Historical · no fresh points in ${windowMinutes}m · last observed ${esc(when(data.at(-1)[0]))}</p>` : "";
     return controls + label +
       `<p class="small mono muted" style="margin:4px 0 8px">Low ${fmtPrice(low)} · High ${fmtPrice(high)} · Real sampled USD prices (no synthetic candles)</p>
       <div class="chart"><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at, p]) => `<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${esc(when(at))} · ${esc(fmtPrice(p))}</title></circle>`).join("")}</svg></div>
-      <small class="faint">${esc(when(data[0][0]))} — ${esc(when(data.at(-1)[0]))}</small>`;
+      <small class="faint">${esc(when(data[0][0]))} — ${esc(when(data.at(-1)[0]))}</small>${note}`;
   }
 
   function holderBar(label, val, maxPct) {
@@ -646,7 +739,7 @@
             </div>
           </div>
           <p class="faint small" style="margin:0 0 10px">${t.stale ? (t.at ? "Stale · " : "No quote · ") : ""}${esc(t.source || "Source unavailable")} · ${esc(when(t.at))}</p>
-          ${chart(t.points, t.candles)}
+          ${chart(t.points, t.candles, t)}
         </section>
 
         <section class="panel">
@@ -921,8 +1014,29 @@
     const choice = e.target.closest("[data-research],[data-range],[data-tf]");
     if (choice) {
       if (choice.dataset.range) windowMinutes = Number(choice.dataset.range);
-      else if (choice.dataset.tf) candleTf = choice.dataset.tf;
-      else research = choice.dataset.research;
+      else if (choice.dataset.tf) {
+        candleTf = choice.dataset.tf;
+        const t = route().name === "token" ? byId[route().arg] : null;
+        if (t) { fetchCandles(t, candleTf, false); return; }
+      } else research = choice.dataset.research;
+      render();
+      return;
+    }
+    const retryCandle = e.target.closest("[data-candle-retry]");
+    if (retryCandle) {
+      const t = route().name === "token" ? byId[route().arg] : null;
+      if (t) fetchCandles(t, candleTf, true);
+      return;
+    }
+    const zbtn = e.target.closest("[data-zoom]");
+    if (zbtn) {
+      const box = zbtn.closest(".chart-panel")?.querySelector(".chart");
+      const total = Number(box?.dataset?.totalCandles) || 60;
+      const key = box?.dataset?.candleKey || chartZoom.key;
+      const cur = clampZoom(total, key);
+      if (zbtn.dataset.zoom === "in") chartZoom = { key, span: Math.max(10, Math.round(cur.span * 0.72)), offset: cur.offset };
+      else if (zbtn.dataset.zoom === "out") chartZoom = { key, span: Math.min(total, Math.round(cur.span * 1.4)), offset: cur.offset };
+      else chartZoom = { key, span: Math.min(total, 60), offset: 0 };
       render();
       return;
     }
@@ -945,8 +1059,42 @@
     if (e.target.closest("[data-theme-toggle]")) { setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); return; }
   });
 
-  // Candlestick crosshair readout
+  // Candlestick drag pan, wheel zoom, and crosshair readout
+  document.addEventListener("pointerdown", (e) => {
+    const svg = e.target.closest?.("svg.kline");
+    if (!svg) return;
+    const box = svg.parentElement;
+    const total = Number(box?.dataset?.totalCandles) || 0;
+    const key = box?.dataset?.candleKey || chartZoom.key;
+    if (total < 11) return;
+    const cur = clampZoom(total, key);
+    dragPan = { x: e.clientX, offset: cur.offset, span: cur.span, total, key, width: svg.getBoundingClientRect().width || 530 };
+    svg.classList.add("grabbing");
+    try { svg.setPointerCapture(e.pointerId); } catch {}
+  });
+  document.addEventListener("pointerup", () => {
+    if (!dragPan) return;
+    dragPan = null;
+    document.querySelectorAll("svg.kline.grabbing").forEach((el) => el.classList.remove("grabbing"));
+  });
+  document.addEventListener("pointercancel", () => {
+    if (!dragPan) return;
+    dragPan = null;
+    document.querySelectorAll("svg.kline.grabbing").forEach((el) => el.classList.remove("grabbing"));
+  });
   document.addEventListener("pointermove", (e) => {
+    if (dragPan) {
+      const dx = e.clientX - dragPan.x;
+      const barPx = Math.max(4, (dragPan.width * (530 / 600)) / Math.max(1, dragPan.span));
+      const shift = Math.round(dx / barPx);
+      const maxOffset = Math.max(0, dragPan.total - dragPan.span);
+      const nextOffset = Math.max(0, Math.min(maxOffset, dragPan.offset + shift));
+      if (nextOffset !== chartZoom.offset) {
+        chartZoom = { key: dragPan.key, span: dragPan.span, offset: nextOffset };
+        render();
+      }
+      return;
+    }
     const svg = e.target.closest?.("svg.kline");
     if (!svg) return;
     const box = svg.parentElement;
@@ -968,6 +1116,22 @@
       readout.textContent = `${fmtShortTime(c.t)} · O ${fmtPrice(c.o)} · H ${fmtPrice(c.h)} · L ${fmtPrice(c.l)} · C ${fmtPrice(c.c)} · Vol ${fmtUsd(c.v)}`;
     } catch {}
   });
+  document.addEventListener("wheel", (e) => {
+    const svg = e.target.closest?.("svg.kline");
+    if (!svg) return;
+    const box = svg.parentElement;
+    const total = Number(box?.dataset?.totalCandles) || 0;
+    if (total < 11) return;
+    e.preventDefault();
+    const key = box?.dataset?.candleKey || chartZoom.key;
+    const cur = clampZoom(total, key);
+    const factor = e.deltaY > 0 ? 1.2 : 0.82;
+    const nextSpan = Math.max(10, Math.min(total, Math.round(cur.span * factor)));
+    if (nextSpan !== cur.span) {
+      chartZoom = { key, span: nextSpan, offset: Math.min(Math.max(0, total - nextSpan), cur.offset) };
+      render();
+    }
+  }, { passive: false });
 
   let qTimer;
   document.addEventListener("input", (e) => {

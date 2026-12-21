@@ -423,6 +423,138 @@ export async function bitgetTokenSecurity(chain, contract, env = {}, opts = {}) 
   };
 }
 
+// Additional Bitget Web3 v3 endpoint adapters (documented schemas — verify live via scripts/probe-bitget.mjs)
+export async function bitgetBatchTxInfo(items = [], env = {}, opts = {}) {
+  const list = items
+    .map((x) => ({ chain: BITGET_CHAINS[x?.chain] ?? x?.chain, contract: typeof x?.contract === "string" ? x.contract.trim() : "" }))
+    .filter((x) => x.chain && x.contract)
+    .slice(0, 50);
+  if (!list.length) return { ok: false, state: "empty", reason: "No contracts provided", items: [] };
+  const res = await bitgetRequest("/bgw-pro/market/v3/coin/batchGetTxInfo", { list }, env, opts);
+  if (!res.ok) return { ...res, items: [] };
+  const rawList = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data) ? res.data : [];
+  const normalized = rawList.map((r) => {
+    const c = r?.contract ?? r?.address;
+    if (!c) return null;
+    const t24 = r?.txs_24h ?? r?.txInfo_24h ?? r?.txn_24h ?? {};
+    const t5 = r?.txs_5m ?? r?.txInfo_5m ?? r?.txn_5m ?? {};
+    return {
+      chain: r.chain,
+      contract: c,
+      buys5m: finNum(t5.buys ?? r.buys_5m ?? r.buys5m),
+      sells5m: finNum(t5.sells ?? r.sells_5m ?? r.sells5m),
+      buys24h: finNum(t24.buys ?? r.buys_24h ?? r.buys24h),
+      sells24h: finNum(t24.sells ?? r.sells_24h ?? r.sells24h),
+      buyVol24h: finNum(t24.buy_volume ?? r.buy_volume_24h ?? r.buy_turnover_24h ?? r.buyVol24h),
+      sellVol24h: finNum(t24.sell_volume ?? r.sell_volume_24h ?? r.sell_turnover_24h ?? r.sellVol24h),
+      volume5m: finNum(t5.volume ?? r.turnover_5m ?? r.volume_5m),
+      volume24h: finNum(t24.volume ?? r.turnover_24h ?? r.volume_24h),
+    };
+  }).filter(Boolean);
+  return { ...res, items: normalized };
+}
+
+const VALID_KLINE_PERIODS = new Set(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]);
+export async function bitgetGetKline(chain, contract, period = "15m", size = 60, env = {}, opts = {}) {
+  const bgwChain = BITGET_CHAINS[chain] ?? chain;
+  const safePeriod = VALID_KLINE_PERIODS.has(period) ? period : "15m";
+  const safeSize = Math.max(2, Math.min(120, Math.floor(Number(size) || 60)));
+  if (!bgwChain || typeof contract !== "string" || !contract.trim()) {
+    return { ok: false, state: "invalid-input", reason: "Unsupported chain or contract", candles: [] };
+  }
+  const res = await bitgetRequest(
+    "/bgw-pro/market/v3/coin/getKline",
+    { chain: bgwChain, contract: contract.trim(), period: safePeriod, size: safeSize },
+    env,
+    opts
+  );
+  if (!res.ok) return { ...res, candles: [] };
+  const raw = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data?.klines) ? res.data.klines : Array.isArray(res.data) ? res.data : [];
+  const candles = [];
+  for (const row of raw) {
+    const tRaw = Array.isArray(row) ? row[0] : row?.ts ?? row?.t ?? row?.time;
+    const tsNum = Number(tRaw);
+    const t = Number.isFinite(tsNum) ? (tsNum > 0 && tsNum < 1e12 ? tsNum * 1000 : tsNum) : Date.parse(tRaw);
+    const o = posNum(Array.isArray(row) ? row[1] : row?.open ?? row?.o);
+    const h = posNum(Array.isArray(row) ? row[2] : row?.high ?? row?.h);
+    const l = posNum(Array.isArray(row) ? row[3] : row?.low ?? row?.l);
+    const c = posNum(Array.isArray(row) ? row[4] : row?.close ?? row?.c);
+    const v = finNum(Array.isArray(row) ? row[5] : row?.volume ?? row?.turnover ?? row?.v) ?? 0;
+    if (!Number.isFinite(t) || o === null || h === null || l === null || c === null) continue;
+    candles.push({ t, o, h, l, c, v: v >= 0 ? v : 0 });
+  }
+  candles.sort((a, b) => a.t - b.t);
+  return { ...res, period: safePeriod, candles: candles.slice(-120) };
+}
+
+export async function bitgetPoolList(chain, contract, env = {}, opts = {}) {
+  const bgwChain = BITGET_CHAINS[chain] ?? chain;
+  if (!bgwChain || typeof contract !== "string" || !contract.trim()) {
+    return { ok: false, state: "invalid-input", reason: "Unsupported chain or contract", pools: [] };
+  }
+  const res = await bitgetRequest(
+    "/bgw-pro/market/v3/coin/poolList",
+    { chain: bgwChain, contract: contract.trim() },
+    env,
+    opts
+  );
+  if (!res.ok) return { ...res, pools: [] };
+  const raw = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data?.pools) ? res.data.pools : Array.isArray(res.data) ? res.data : [];
+  const pools = raw.map((p) => {
+    const address = p?.pool_address ?? p?.pair_address ?? p?.pairAddress ?? p?.address ?? null;
+    if (!address) return null;
+    return {
+      address: String(address),
+      dex: typeof p?.dex === "string" ? p.dex : typeof p?.dexName === "string" ? p.dexName : null,
+      liquidityUsd: finNum(p?.liquidity ?? p?.liquidityUsd ?? p?.tvl),
+      volume24h: finNum(p?.volume_24h ?? p?.turnover_24h ?? p?.volume24h),
+      lpLockedPct: finNum(p?.lp_lock_percent ?? p?.lpLockPct ?? p?.lock_percent),
+      createdAt: p?.create_time ?? p?.createdAt ?? null,
+    };
+  }).filter(Boolean).sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0));
+  return { ...res, pools };
+}
+
+export async function bitgetSecurityAudits(items = [], env = {}, opts = {}) {
+  const list = items
+    .map((x) => ({ chain: BITGET_CHAINS[x?.chain] ?? x?.chain, contract: typeof x?.contract === "string" ? x.contract.trim() : "" }))
+    .filter((x) => x.chain && x.contract)
+    .slice(0, 50);
+  if (!list.length) return { ok: false, state: "empty", reason: "No contracts provided", audits: [] };
+  const res = await bitgetRequest("/bgw-pro/market/v3/coin/security/audits", { list }, env, opts);
+  if (!res.ok) return { ...res, audits: [] };
+  const raw = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data) ? res.data : [];
+  const audits = raw.map((a) => {
+    const c = a?.contract ?? a?.address;
+    if (!c) return null;
+    const sec = a.security && typeof a.security === "object" ? a.security : a;
+    return {
+      chain: a.chain,
+      contract: c,
+      isHoneypot: typeof sec.isHoneypot === "boolean" ? sec.isHoneypot : sec.is_honeypot === "1" ? true : sec.is_honeypot === "0" ? false : null,
+      highRisk: sec.highRisk === true || Number(sec.riskCount) > 0,
+      riskCount: finNum(sec.riskCount ?? sec.risk_count),
+      warnCount: finNum(sec.warnCount ?? sec.warn_count),
+      buyTax: finNum(sec.buyTax ?? sec.buy_tax),
+      sellTax: finNum(sec.sellTax ?? sec.sell_tax),
+      lpLockedPct: finNum(sec.lp_lock_percent ?? sec.lpLockPct),
+      mintAuth: typeof sec.mintAuth === "boolean" ? sec.mintAuth : null,
+      freezeAuth: typeof sec.freezeAuth === "boolean" ? sec.freezeAuth : null,
+      openSource: typeof sec.openSource === "boolean" ? sec.openSource : sec.is_open_source === "1" ? true : sec.is_open_source === "0" ? false : null,
+    };
+  }).filter(Boolean);
+  return { ...res, audits };
+}
+
+export async function bitgetTopRankDetail(name = "topGainers", env = {}, opts = {}) {
+  const safeName = ["topGainers", "Hotpicks", "trending"].includes(name) ? name : "topGainers";
+  const res = await bitgetRequest("/bgw-pro/market/v3/topRank/detail", { name: safeName }, env, opts);
+  if (!res.ok) return { ...res, items: [] };
+  const raw = Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data) ? res.data : [];
+  const items = raw.map((r) => normalizeBitgetMarketItem(r, r?.chain ?? "unknown", Date.now())).filter(Boolean);
+  return { ...res, name: safeName, items };
+}
+
 // ── 4. GoPlus Security API Adapter (OAuth2 SHA-1 Access Token + Security) ───
 export async function goplusSignature(appKey, appSecret, timeSec) {
   return sha1Hex(String(appKey) + String(timeSec) + String(appSecret));

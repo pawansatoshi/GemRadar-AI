@@ -29,7 +29,7 @@ import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
 import {commitFinalizedScan,scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
-import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
+import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetGetKline,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
 import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
 import {cohortSummary,combinedTop10,rankingReport,rankDetailReport,plainReport,tokenListReport,researchReport,performanceReport} from "./professional-report.mjs";
 import {InfraBudget, BudgetExhausted} from "./infra-budget.mjs";
@@ -2398,6 +2398,43 @@ export class Radar {
       this.publicRankCache=this.lastComputedRank=this.readSnapshot=null;
       return json({ok:true,skipped:false,seq:verified.seq,applied});
     }
+    if(path==="/candles"&&request.method==="GET"){
+      const u=new URL(request.url);
+      const chain=(u.searchParams.get("chain")??"").toLowerCase();
+      const contract=(u.searchParams.get("contract")??"").trim();
+      const rawPeriod=u.searchParams.get("period")??"15m";
+      const period=["1m","5m","15m","30m","1h","4h","1d"].includes(rawPeriod)?rawPeriod:"15m";
+      if(!chain||!/^[-\w:.]{1,128}$/.test(contract)){
+        return json({ok:false,state:"invalid-input",reason:"Invalid chain or contract",period,candles:[]},400);
+      }
+      const normChain={solana:"sol",ethereum:"eth",bsc:"bnb"}[chain]??chain;
+      const cacheKey=`${normChain}:${contract}:${period}`;
+      const nowMs=Date.now();
+      const ttl=period==="1m"||period==="5m"?300000:600000;
+      this.klineCache??=new Map();
+      const hit=this.klineCache.get(cacheKey);
+      if(hit&&nowMs-hit.at<ttl){
+        return new Response(JSON.stringify({...hit.payload,cached:true}),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
+      }
+      if(previewMode){
+        return json({ok:false,state:"preview-disabled",reason:"Preview mode disables live Bitget getKline requests. Genuine OHLCV candles are served in production once authenticated.",period,candles:[]});
+      }
+      if(!this.env?.BITGET_WEB3_API_KEY||!this.env?.BITGET_WEB3_API_SECRET){
+        return json({ok:false,state:"unconfigured",reason:"Bitget Web3 credentials are not configured.",period,candles:[]});
+      }
+      const budget=bitgetUsage(this,nowMs);
+      if(budget.charged>=budget.limit){
+        return json({ok:false,state:"budget-capped",reason:"Daily Bitget request budget reached; cached candles preserved.",period,candles:hit?.payload?.candles??[]});
+      }
+      const res=await this.runAdapter("bitget-explore","bopenapi.bgwapi.io",({now,prior})=>
+        bitgetGetKline(normChain,contract,period,60,this.env,{now,prior,timeout:6000}));
+      const payload=res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
+        ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
+        :{ok:false,state:res?.state??"unavailable",reason:res?.reason??"Bitget getKline returned fewer than 2 OHLCV bars for this token/timeframe.",period,at:new Date(nowMs).toISOString(),candles:[]};
+      if(this.klineCache.size>=100){const oldest=this.klineCache.keys().next().value;if(oldest)this.klineCache.delete(oldest);}
+      this.klineCache.set(cacheKey,{at:nowMs,payload});
+      return new Response(JSON.stringify(payload),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
+    }
     if((path==="/snapshot"||path==="/markets")&&request.method==="GET"){
       if(path==="/markets"&&this.exploreCache?.expires>Date.now()){
         return new Response(this.exploreCache.body,{headers:this.exploreCache.headers});
@@ -2520,6 +2557,6 @@ export default {
     if(p==="/api/admin/logout"&&req.method==="POST"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/logout",{method:"POST",headers:req.headers});}
     if(p.startsWith("/api/admin/announcements")&&(req.method==="GET"||req.method==="POST")){const raw=req.method==="POST"?await req.text():undefined;const innerPath=p.slice("/api".length);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal"+innerPath,{method:req.method,headers:req.headers,...(raw!==undefined?{body:raw}:{})});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/markets")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets");if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/markets")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets");if(p==="/api/candles"){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };

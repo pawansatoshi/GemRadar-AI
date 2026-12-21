@@ -5,8 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import worker, { Radar } from "./src/worker.mjs";
 
 const WEB_ROOT=path.resolve("web");
-const WEB_ASSETS=new Map(["index.html","assets/app.js","assets/app.css","assets/base.css","owner/index.html","owner/owner.js"].map(f=>["/"+f,f]));
+const WEB_ASSETS=new Map(["index.html","audit.html","assets/app.js","assets/app.css","assets/base.css","assets/audit.css","owner/index.html","owner/owner.js"].map(f=>["/"+f,f]));
 WEB_ASSETS.set("/","index.html");
+WEB_ASSETS.set("/audit","audit.html");
 WEB_ASSETS.set("/owner/","owner/index.html");
 WEB_ASSETS.set("/owner","owner/index.html");
 const BRAND_ROOT = path.resolve("brand-assets");
