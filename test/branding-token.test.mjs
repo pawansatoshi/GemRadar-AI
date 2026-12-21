@@ -149,7 +149,7 @@ test("worker exposes GET /api/token with truthful pre-launch state", async () =>
   assert.equal(body.identity.ticker, "$GRADAR");
 });
 
-test("dashboard integrates official branding, header/footer socials, hero, $GRADAR page, Brand Kit, and safe wallet connect", () => {
+test("dashboard integrates official branding, header/footer socials, hero, $GRADAR page, Brand Kit, and wallet-free access", () => {
   const requiredInPage = [
     'href="/favicon.svg"',
     'href="/favicon.ico"',
@@ -166,13 +166,14 @@ test("dashboard integrates official branding, header/footer socials, hero, $GRAD
     "Buy Disabled — Not Yet Launched",
     "Download Complete Brand Kit (ZIP)",
     "GemRadarAI-Brand-Kit.zip",
-    "Connect Phantom / Solflare",
+    "Wallet-free research",
     "never requests seed phrases or private keys",
     "strictly separated from GemRadar AI",
   ];
   for (const snippet of requiredInPage) {
     assert.ok(page.includes(snippet), `Missing dashboard snippet: ${snippet}`);
   }
+  assert.doesNotMatch(page,/toggleWallet|wallet-btn|window\.(phantom|solflare|solana)\b/);
   assert.equal(/enter seed|paste private key/i.test(page), false);
 });
 

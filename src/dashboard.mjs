@@ -189,8 +189,6 @@ select{width:auto;min-width:132px}
 .social-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:0 8px;border:1px solid var(--edge);border-radius:9px;background:var(--surface);color:var(--muted);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
 .social-link:hover{background:var(--surface-2);border-color:var(--edge-strong);color:var(--text)}
 .social-link svg{width:14px;height:14px;flex:none}
-.wallet-btn{background:var(--surface-2);border-color:var(--edge-strong);font-family:var(--font-mono);font-size:11px!important}
-.wallet-btn[data-connected="true"]{background:var(--positive-bg);color:var(--positive-ink);border-color:transparent}
 .menu-btn{display:none}
 .miniapp-line{display:block;font-family:var(--font-mono);font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
 
@@ -612,7 +610,6 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
           </a>
         </nav>
         <button id="pwa-install" class="install-btn" type="button" hidden aria-label="Install GemRadar AI app">Install App</button>
-        <button id="wallet-btn" class="wallet-btn" type="button" aria-label="Connect read-only Solana wallet (Phantom or Solflare)">Connect Wallet</button>
         <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
         <button id="lang" type="button" aria-label="Cycle language">हिन्दी</button>
         <select id="lang-select" aria-label="Select interface language">
@@ -713,7 +710,7 @@ const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleS
 const pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
 const LANG_CODES=["en","hi","es","pt","ar","tr","id"];
-let data=null,tokenData=null,tokenArtMode="symbol",walletPubkey=null,walletProviderName=null,tab="AI Top 10",lang="en",themePref="dark",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
+let data=null,tokenData=null,tokenArtMode="symbol",tab="AI Top 10",lang="en",themePref="dark",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
 try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));const sl=localStorage.getItem("gemradar-lang");lang=LANG_CODES.includes(sl)?sl:"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
 if(tg&&tg.initData)document.body.dataset.miniapp="true";
 else delete document.body.dataset.miniapp;
@@ -1809,47 +1806,6 @@ function dlLink(label,file){
   a.setAttribute("download",file.split("/").pop());
   return a;
 }
-function getWalletProvider(){
-  if(typeof window==="undefined")return null;
-  if(window.phantom&&window.phantom.solana&&typeof window.phantom.solana.connect==="function")return {name:"Phantom",provider:window.phantom.solana};
-  if(window.solflare&&typeof window.solflare.connect==="function")return {name:"Solflare",provider:window.solflare};
-  if(window.solana&&window.solana.isPhantom&&typeof window.solana.connect==="function")return {name:"Phantom",provider:window.solana};
-  return null;
-}
-function updateWalletButton(){
-  const b=$("wallet-btn");if(!b)return;
-  if(walletPubkey){
-    b.textContent=(walletProviderName||"SOL")+": "+shortAddr(walletPubkey);
-    b.dataset.connected="true";
-    b.title="Connected read-only ("+walletPubkey+"). Click to disconnect.";
-  }else{
-    b.textContent="Connect Wallet";
-    b.dataset.connected="false";
-    b.title="Read-only Phantom or Solflare connection. Never asks for seed phrases or private keys.";
-  }
-}
-async function toggleWallet(){
-  const found=getWalletProvider();
-  if(walletPubkey){
-    try{if(found&&typeof found.provider.disconnect==="function")await found.provider.disconnect();}catch{}
-    walletPubkey=null;walletProviderName=null;updateWalletButton();
-    if(tab==="Token")render();
-    return;
-  }
-  if(!found){
-    const msg="No Phantom or Solflare browser wallet detected. GemRadar AI never asks for seed phrases or private keys.";
-    if(tab==="Token"){tokenData=tokenData||{};render();}
-    const b=$("wallet-btn");if(b){b.textContent="Install Phantom/Solflare";b.title=msg;setTimeout(updateWalletButton,3500);}
-    return;
-  }
-  try{
-    const resp=await found.provider.connect();
-    const pk=resp&&resp.publicKey?resp.publicKey.toString():(found.provider.publicKey?found.provider.publicKey.toString():null);
-    if(valid(pk)){walletPubkey=pk;walletProviderName=found.name;}
-  }catch{}
-  updateWalletButton();
-  if(tab==="Token")render();
-}
 async function loadTokenData(){
   try{
     const r=await fetch("/api/token",{cache:"no-store",signal:AbortSignal.timeout(8000)});
@@ -1875,7 +1831,7 @@ function renderTokenScreen(list){
     utility:[
       {feature:"Public multi-chain dashboard (SOL / BNB / ETH)",status:"implemented",detail:"Available now in read-only mode without holding any token."},
       {feature:"Telegram AI Bot research & risk audits",status:"implemented",detail:"Available via @GemRadarPawanBot with transparent evidence reporting."},
-      {feature:"Read-only Phantom / Solflare wallet connect",status:"implemented",detail:"Public-key connection only; never requests seed phrases or private keys."},
+      {feature:"Wallet-free research",status:"implemented",detail:"GemRadar never requests seed phrases or private keys."},
       {feature:"Advanced multi-chain research alerts",status:"planned",detail:"Future optional token-gated feature; not yet active."},
       {feature:"Custom whale & wallet intelligence cohorts",status:"planned",detail:"Future optional token-gated feature; not yet active."},
       {feature:"Extended historical outcome archive",status:"planned",detail:"Future optional token-gated feature; not yet active."},
@@ -2001,13 +1957,6 @@ function renderTokenScreen(list){
     row.append(badge,node("p",r.phase),node("small",r.detail,"muted"));
     roadCard.append(row);
   }
-  const wBox=node("div",undefined,"detail");
-  wBox.append(
-    node("strong","Solana Wallet (Phantom / Solflare · Read-Only)"),
-    node("p",walletPubkey?("Connected "+walletProviderName+": "+shortAddr(walletPubkey)+" · Token-gated membership is planned for after verified launch."):"Connect a Solana wallet strictly in read-only mode to prepare for optional future token-gated research features. GemRadar AI never requests seed phrases, private keys, or transaction signatures for browsing."),
-    button(walletPubkey?"Disconnect Wallet":"Connect Phantom / Solflare",toggleWallet)
-  );
-  roadCard.append(wBox);
   list.append(roadCard);
 
   // Future Roadmap Only: GRADAR Earn (Coming Soon — no active mining/staking/payouts)
@@ -2322,7 +2271,7 @@ function render(){
   document.documentElement.lang=lang;
   document.documentElement.dir=lang==="ar"?"rtl":"ltr";
   updateMiniAppNote();
-  updateWalletButton();
+
   syncTelegramBackButton();
   renderHeartbeat();
   const nextLangIdx=(LANG_CODES.indexOf(lang)+1)%LANG_CODES.length;
@@ -2517,7 +2466,6 @@ async function load(){
 
 $("theme").onclick=cycleTheme;
 $("help").onclick=()=>setTab("Help");
-if($("wallet-btn"))$("wallet-btn").onclick=toggleWallet;
 if($("hero-explore"))$("hero-explore").onclick=()=>{setTab("AI Top 10");const el=$("stats");if(el)el.scrollIntoView({behavior:"smooth",block:"start"});};
 if($("hero-token"))$("hero-token").onclick=()=>setTab("Token");
 $("menu-toggle").onclick=toggleDrawer;
@@ -2597,7 +2545,7 @@ if(pwaBtn&&!isStandalone&&!tg?.initData){
 if((location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1")&&!tg?.initData&&"serviceWorker" in navigator){
   window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}),{once:true});
 }
-restoreView();applyTheme();updateWalletButton();updateConnectivityBanner();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
+restoreView();applyTheme();updateConnectivityBanner();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
 setInterval(()=>{
   if(document.visibilityState!=="visible")return;
   const cd=$("sr-countdown");if(cd)cd.textContent=fmtCountdown(Date.now());

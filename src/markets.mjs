@@ -34,7 +34,8 @@ function normalizeCandles(raw){
     const v=Array.isArray(c)?c[5]:c?.v??c?.volume;
     const ts=typeof t==='number'?t:Date.parse(t);
     if(!Number.isFinite(ts)||!positive(Number(o))||!positive(Number(h))||!positive(Number(l))||!positive(Number(cl)))continue;
-    out.push({t:ts,o:Number(o),h:Number(h),l:Number(l),c:Number(cl),v:nonNeg(Number(v))??0});
+    if(v==null||String(v).trim()===''||nonNeg(Number(v))===null||Number(h)<Math.max(o,cl)||Number(l)>Math.min(o,cl))continue;
+    out.push({t:ts,o:Number(o),h:Number(h),l:Number(l),c:Number(cl),v:Number(v)});
   }
   return out.length>=2?out.sort((a,b)=>a.t-b.t).slice(-120):null;
 }
@@ -213,7 +214,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
     const flaggedAt=scan.flagged?.[k]??null;
     const gates=buildGates({e:{network:e.chain==='sol'?'solana':e.chain==='bnb'?'bsc':e.chain==='eth'?'ethereum':e.chain,mint:e.contract},scanRow:e,flaggedAt,liq:nonNeg(e.liquidityUsd),mcap:positive(e.marketCap),holderDist,marketAt:at,now});
     rows.set(k,{
-      chain:e.chain,address:e.contract,name:e.name,symbol:e.symbol,at,price,
+      chain:e.chain,address:e.contract,logo:e.logo??null,name:e.name,symbol:e.symbol,at,price,
       pool:validPool(e.pool),launchpad:detectLaunchpad({network:e.chain==='sol'?'solana':e.chain,mint:e.contract}),
       liq:e.liquidityUsd??null,mcap:e.marketCap??null,fdv:e.fdv??null,
       vol24:e.volume24h??null,vol5m:e.volume5m??null,
@@ -255,10 +256,11 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
       .filter(p=>(!venue||p.venue===venue)&&positive(p.price)&&Date.parse(p.at)<=now)
       .map(p=>[Date.parse(p.at),p.price]);
     const points=mergePoints([hist,Number.isFinite(at)&&positive(price)?[[at,price]]:[]],now);
-    const blocked=scan.flagged?.[key]||e.tier==='rejected'||e.alpha?.critical?.length||e.automatedReview?.status==='FAIL_RISK';
+    const blocked=mark?.warningAt||scan.flagged?.[key]||e.tier==='rejected'||e.alpha?.critical?.length||e.automatedReview?.status==='FAIL_RISK';
     const observedStale=!hasFreshMarket&&Boolean(retained||Number.isFinite(mAt));
     const until=blocked||observedStale?null:expiry.get(key);
-    const links=linkReport({website:e.socials?.website,twitter:e.socials?.x,telegram:e.socials?.telegram}).links;
+    const owned=linkReport({website:e.socials?.website,twitter:e.socials?.x,telegram:e.socials?.telegram}).links;
+    const links={...scanRow?.links,...linkReport(mark?.listed??{}).links,...owned};
     const lm=mark?.liveMarket??e.liveMarket??e.market??{};
     const liq=hasFreshMarket?number(m?.liquidity):(retained?.liq??null);
     const mcap=hasFreshMarket?(m?.valuationKind==='market cap'?number(m.valuation):positive(lm.marketCap)):(retained?.mcap??null);
@@ -267,14 +269,14 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
     const volFromCandidate=Date.parse(e.liveMarket?.checkedAt)===at?number(e.liveMarket.volume24h):null;
     const vol24=volFromMark??retained?.vol24??volFromCandidate??nonNeg(scanRow?.volume24h);
     const holderDist={
-      top10:number(e.holders?.top10OwnerPct??e.top10HolderPct??scanRow?.top10HolderPct),
-      dev:number(e.creatorHoldingPct??e.devHolderPct??scanRow?.devHolderPct),
-      insider:number(e.insiderPct??scanRow?.insiderPct),
-      sniper:number(e.sniperPct??scanRow?.sniperPct),
+      top10:number(e.holders?.top10OwnerPct??e.top10HolderPct??mark?.top10OwnerPct??scanRow?.top10HolderPct),
+      dev:number(e.creatorHoldingPct??e.devHolderPct??mark?.devHolderPct??scanRow?.devHolderPct),
+      insider:number(e.insiderPct??mark?.insiderPct??scanRow?.insiderPct),
+      sniper:number(e.sniperPct??mark?.sniperPct??scanRow?.sniperPct),
     };
-    const gates=buildGates({e,scanRow,flaggedAt:scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
+    const gates=buildGates({e,scanRow,flaggedAt:mark?.warningAt??scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
     const row={
-      chain:tags[e.network],address:e.mint,name:e.name,symbol:e.symbol,
+      chain:tags[e.network],address:e.mint,logo:lm.icon??scanRow?.logo??null,name:mark?.name||e.name,symbol:mark?.symbol||e.symbol,
       created:e.createdAt??e.poolCreatedAt,pool,launchpad:detectLaunchpad(e),
       at:number(at),price,source:hasFreshMarket?(m?.source??null):(retained?.source??null),
       liq,mcap,fdv,
@@ -296,10 +298,10 @@ export function marketFeed(top={},scan={},marks={},now=Date.now()){
       stale:!hasFreshMarket&&!(until>now&&!observedStale),
       points,candles:normalizeCandles(mark?.candles??e.candles??scanRow?.candles),
       links,holderDist,gates,
-      reviewed:Boolean(e.review?.reviewMethod&&Date.parse(e.review.checkedAt)>now-86400000),
+      reviewed:Boolean(Object.keys(links).length&&Object.keys(links).every(k=>owned[k]===links[k])&&e.review?.reviewMethod&&Date.parse(e.review.checkedAt)>now-86400000),
       until,
       status:blocked?'fail':until?'pass':e.reasonCodes?.length?'warn':'missing',
-      reason:e.alpha?.critical?.[0]??(scan.flagged?.[key]?'Bitget risk or warning recorded':e.nextAction),
+      reason:e.alpha?.critical?.[0]??(mark?.warningAt||scan.flagged?.[key]?'Bitget risk or warning recorded':e.nextAction),
       score:number(e.alpha?.rankScore),
       signals:['security','growth','entry','confidence'].map(k=>number(e.alpha?.scores?.[k]?.score)),
       scoringVersion:'early-alpha-v3',

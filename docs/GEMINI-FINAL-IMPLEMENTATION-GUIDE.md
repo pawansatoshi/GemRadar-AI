@@ -71,3 +71,5 @@ Report real before/after rows per operation (use `daySqlReads`, `daySqlRowsWritt
 The historical instructions above predate the merged pipeline. Do not reapply the handoff patch. See [integration status](UNIFIED-EXECUTION-STATUS.md) for the reconciled export. Use the published Netlify theme and the single offline handler in src/client. Check the draft PR regression run before any further changes.
 
 G15 replaces the public build source with web/ on the existing Vercel project. Use the current deployment notes in UNIFIED-EXECUTION-STATUS.md. Do not restore polling of full events, external charts, news requests, wallet scripts, public diagnostics or separate social requests.
+
+G16 · Use the G16 section of UNIFIED-EXECUTION-STATUS for the verified schema, bounded market refresh, test evidence and rollback. Preserve wallet-free access and the existing production targets.

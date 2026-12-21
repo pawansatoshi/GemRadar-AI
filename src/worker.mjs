@@ -164,7 +164,7 @@ export class Radar {
     const record=result=>{const {data,...status}=result,previous=this.get("provider_health_"+key);if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||dispatched||now-Date.parse(previous.at??"")>=300000)this.put("provider_health_"+key,status);this.metricsBuffer=requestMetrics(this.metricsBuffer??this.get("adaptive_request_metrics"),key,result,dispatched);if(!this.lastMetricsFlush||now-this.lastMetricsFlush>=300000){this.put("adaptive_request_metrics",this.metricsBuffer);this.lastMetricsFlush=now;}return result;};
     const cached=this.marketCache.read(url,now);if(cached&&validate(cached.data))return record(cached);
     if(prior?.retryAt>now)return record({ok:false,state:"cooldown",reason:prior.reason,retryAt:prior.retryAt,at:prior.at,http:prior.http});
-    if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
+    if(this.providerLocks.has(host))return {ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()};
     const gap=host==="api.geckoterminal.com"?6500:host==="api.jup.ag"?2200:host==="api.dexscreener.com"?1200:1500;
     this.hostLastRequest??=new Map();
     this.hostAdaptiveBudget??=new Map();
@@ -209,7 +209,8 @@ export class Radar {
     this.hostBudgetFlushAt??=new Map();
     const prior=this.get("provider_cooldown_"+host);
     const record=result=>{
-      const {data,items,normalized,risk,tokenCache,authDiagnostics,requestedKeys,...status}=result;
+      if(healthKey==="bitget-chart")return result;
+      const {data,items,candles,normalized,risk,tokenCache,authDiagnostics,requestedKeys,...status}=result;
       if(Array.isArray(requestedKeys)&&status.requestedCount==null)status.requestedCount=requestedKeys.length;
       const previous=this.get("provider_health_"+healthKey);
       if(!previous||previous.state!==status.state||previous.reason!==status.reason||previous.retryAt!==status.retryAt||previous.http!==status.http||previous.authState!==status.authState||previous.rateLimited!==status.rateLimited||previous.pricedCount!==status.pricedCount||now-Date.parse(previous.at??"")>=300000){
@@ -218,7 +219,7 @@ export class Radar {
       return result;
     };
     if(prior?.retryAt>now)return record({ok:false,state:"cooldown",authState:prior.authState??(prior.http===429?"authenticated":null),rateLimited:Boolean(prior.rateLimited||prior.http===429),reason:prior.reason,retryAt:prior.retryAt,at:prior.at??new Date(now).toISOString(),http:prior.http??null});
-    if(this.providerLocks.has(host))return record({ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()});
+    if(this.providerLocks.has(host))return {ok:false,state:"deferred",reason:"provider request already in flight",at:new Date(now).toISOString()};
     const gap=host==="bopenapi.bgwapi.io"?4000:host==="api.gopluslabs.io"?1200:0;
     const lastReq=this.hostLastRequest.get(host)??this.get("provider_last_request_"+host)??0;
     const wait=gap?Math.max(0,lastReq+gap-now):0;
@@ -237,13 +238,15 @@ export class Radar {
       this.hostAdaptiveBudget.set(host,admission.state);
       this.hostLastRequest.set(host,execNow);
       const lastFlush=this.hostBudgetFlushAt.get(host)??0;
-      if(execNow-lastFlush>=300000){
+      if(execNow-lastFlush>=300000&&healthKey!=="bitget-chart"){
         this.put("adaptive_budget_"+host,admission.state);
         this.put("provider_last_request_"+host,execNow);
         this.hostBudgetFlushAt.set(host,execNow);
       }
       const priorHealth=this.get("provider_health_"+healthKey);
       const result=await executor({now:execNow,prior:prior??priorHealth});
+      const protect=healthKey==="bitget-chart"&&result?.retryAt&&this.infra.startCoverage();
+      try{
       if(result?.http===429&&result?.state!=="cooldown"){
         const strikes=Math.min(5,(this.get("provider_429_strikes_"+host)??0)+1);
         this.put("provider_429_strikes_"+host,strikes);
@@ -258,21 +261,22 @@ export class Radar {
         this.put("provider_last_request_"+host,Date.now());
         this.hostBudgetFlushAt.set(host,Date.now());
       }
-      else if(result?.ok){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
+      else if(healthKey!=="bitget-chart"&&result?.ok&&prior){this.put("provider_cooldown_"+host,null);this.put("provider_429_strikes_"+host,0);}
+      }finally{if(protect)this.infra.coverageLeft=null;}
       return record(result??{ok:false,state:"degraded",reason:"empty-adapter-result",at:new Date(execNow).toISOString()});
     }catch(e){return record({ok:false,state:"degraded",reason:errorCode(e),at:new Date(now).toISOString()});}
     finally{this.providerLocks.delete(host);}
   }
-  async bitgetBatchShared(entries=[],now=Date.now(),ttlMs=30000,timeout=9000){
+  async bitgetBatchShared(entries=[],now=Date.now(),ttlMs=30000,timeout=9000,fullInfo=false){
     const clean=(Array.isArray(entries)?entries:[]).filter(x=>x?.mint).slice(0,100);
     if(!clean.length)return {ok:false,state:"empty",items:[],requestedCount:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{}};
-    const cacheKey=clean.map(x=>{const c=x.chain??x.network??"solana";return c+":"+(c==="solana"?x.mint:String(x.mint).toLowerCase());}).sort().join("|");
+    const cacheKey=(fullInfo?"full:":"base:")+clean.map(x=>{const c=x.chain??x.network??"solana";return c+":"+(c==="solana"?x.mint:String(x.mint).toLowerCase());}).sort().join("|");
     this.bitgetBatchCache??=new Map();
     const cached=this.bitgetBatchCache.get(cacheKey);
     if(cached&&now-cached.at<ttlMs)return {...cached.result,cacheHit:true};
     this.bitgetInFlight??=new Map();
     if(this.bitgetInFlight.has(cacheKey))return this.bitgetInFlight.get(cacheKey);
-    const pending=this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior,timeout}));
+    const pending=this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior,timeout,fullInfo}));
     this.bitgetInFlight.set(cacheKey,pending);
     let result;
     try{result=await pending;}finally{this.bitgetInFlight.delete(cacheKey);}
@@ -801,6 +805,10 @@ export class Radar {
     const now=Date.now(),maintenance=this.get("coverage_v71")??{};
     const rows=[...this.sql.exec("SELECT k,due,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),maintenance.marks?.[r.k],now));
     applyWarnings(rows,this.get("bitget_explore_v1")?.flagged);
+    for(const row of rows){
+      const warning=maintenance.marks?.[(row.network??"solana")+":"+row.mint]?.warningAt;
+      if(warning)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:"Bitget FullInfo",checkedAt:new Date(warning).toISOString()};
+    }
     const idMap=new Map([...this.sql.exec("SELECT k,status,name,symbol,decimals,is_pool FROM token_identities")].map(r=>[r.k,r]));
     for(const r of rows){
       const id=idMap.get((r.network??"solana")+":"+(r.network==="solana"?r.mint:String(r.mint).toLowerCase()));
@@ -1043,14 +1051,16 @@ export class Radar {
     let infra;
     try{
       infra=this.infra.status();
-      const recoveryKey=String(BUILD_RELEASE)+":v9.3-recovery";
+      const recoveryKey="v9.3-recovery";
       if((infra.budgetBreakdown?.researchRemaining??0)>=256&&this.get("v9_provider_recovery_key")!==recoveryKey){
         const setIfDiff=(k,v)=>{if(JSON.stringify(this.get(k))!==JSON.stringify(v))this.put(k,v);};
         setIfDiff("v9_provider_recovery_key",recoveryKey);
         if(this.infra.venueCost>48)this.infra.venueCost=Math.min(this.infra.venueCost,24);
         setIfDiff("goplus_token",null);
-        setIfDiff("provider_cooldown_api.gopluslabs.io",null);
-        setIfDiff("provider_429_strikes_api.gopluslabs.io",0);
+        if(!(this.get("provider_cooldown_api.gopluslabs.io")?.retryAt>Date.now())){
+          setIfDiff("provider_cooldown_api.gopluslabs.io",null);
+          setIfDiff("provider_429_strikes_api.gopluslabs.io",0);
+        }
         for(const gk of ["provider_health_goplus-bsc","provider_health_goplus-ethereum","provider_health_goplus-solana"]){
           const gh=this.get(gk);
           if(gh&&/signature verification failure/i.test(gh.reason??""))setIfDiff(gk,null);
@@ -1105,7 +1115,7 @@ export class Radar {
             // Zero-HTTP snapshot-only outcome sampling keeps horizon tracking moving without burning external requests.
             try{await this.runOutcomeSampling(Date.now(),{snapshotOnly:true});}catch{}
           }
-          if(postInfra.mode==="paced"&&(postInfra.budgetBreakdown?.researchRemaining??0)>600&&Date.now()<this.cycle.deadline-6000){
+          if(postInfra.mode==="paced"&&postInfra.spentUnits<postInfra.researchLimit*(Date.now()%86400000)/86400000+1500&&(postInfra.budgetBreakdown?.researchRemaining??0)>600&&Date.now()<this.cycle.deadline-6000){
             try{
               const cursor=this.get("paced_step_cursor")??0;
               this.put("paced_step_cursor",(cursor+1)%5);
@@ -1136,7 +1146,7 @@ export class Radar {
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      const end=Date.now(),fullDelay=this.infra.delay();
+      const end=Date.now(),fullDelay=this.infra.workDelay(infra,end-alarmStart);
       let delayMs=fullDelay;
       if(priorityEnabled&&!this.settings().paused){
         const remaining=heavyDue?Math.max(1000,heavyDue-end):fullDelay;
@@ -2426,7 +2436,17 @@ export class Radar {
       if(budget.charged>=budget.limit){
         return json({ok:false,state:"budget-capped",reason:"Daily Bitget request budget reached; cached candles preserved.",period,candles:hit?.payload?.candles??[]});
       }
-      const res=await this.runAdapter("bitget-explore","bopenapi.bgwapi.io",({now,prior})=>
+      // Public chart reads must leave prepaid calls for the scheduled refresh.
+      // Only cache misses for known assets are allowed to reach Bitget.
+      const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
+        ({solana:"sol",ethereum:"eth",bsc:"bnb"})[m.network]===normChain)||
+        this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract);
+      const infra=this.infra.status();
+      if(!tracked||this.settings().paused||infra.overrun||infra.spentUnits+512>=infra.coverageLimit||
+         this.bitgetLease?.day!==budget.day||this.bitgetLease.left<3||this.chartNext>nowMs)
+        return json({ok:false,state:"deferred",candles:[]});
+      this.chartNext=nowMs+60000;
+      const res=await this.runAdapter("bitget-chart","bopenapi.bgwapi.io",({now,prior})=>
         bitgetGetKline(normChain,contract,period,60,this.env,{now,prior,timeout:6000}));
       const payload=res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
         ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
@@ -2492,7 +2512,7 @@ export class Radar {
       if(previewMode)return json({objectRelease:BUILD_RELEASE,previewMode:true,status:this.get("status")??previewStatus,telegram:previewTelegram,infrastructure:this.infra.status(),stored:null,ranking:null});
       try{await this.tick();
         try{await scanMarkets(this);}catch(error){console.warn("Explore refresh deferred",error.name);}
-        const cached=this.readSnapshot?.payload,rank=this.lastComputedRank??cached?.top10;if(!this.watchdogStored||Date.now()-this.watchdogStored.at>=300000)this.watchdogStored={at:Date.now(),count:[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n};return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),infrastructure:this.infra.status(),stored:this.watchdogStored?.count??null,ranking:rank?{policy:rank.policy,evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,registry:rank.registry,countsByChain:rank.countsByChain,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}:null});}
+        const cached=this.readSnapshot?.payload,rank=this.lastComputedRank??cached?.top10;if(!this.watchdogStored||Date.now()-this.watchdogStored.at>=300000)this.watchdogStored={at:Date.now(),count:[...this.sql.exec("SELECT COUNT(*) AS n FROM events")][0].n};return json({objectRelease:BUILD_RELEASE,status:this.get("status"),telegram:this.get("telegram_status"),infrastructure:{...this.infra.status(),bitget:bitgetUsage(this)},stored:this.watchdogStored?.count??null,ranking:rank?{policy:rank.policy,evaluated:rank.evaluated,live:rank.liveCount,strict:rank.qualified,registry:rank.registry,countsByChain:rank.countsByChain,diagnostics:rank.diagnostics,profileDiscovery:this.get("profile_discovery_status"),providers:this.providerHealth(),evm:{bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")}}:null});}
       catch(e){return json({objectRelease:BUILD_RELEASE,status:this.get("status")??{state:"error",reason:"Watchdog failed"},telegram:this.get("telegram_status"),runtimeError:{type:e?.name??"Error"}});}
     }
     const minute=Math.floor(Date.now()/60000);

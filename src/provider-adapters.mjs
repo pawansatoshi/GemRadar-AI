@@ -290,6 +290,7 @@ export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
     sniperPct: finNum(raw.sniper_holder_percent ?? s.sniper_holder_percent ?? raw.sniperPct),
     devHolderPct: finNum(raw.dev_holder_percent ?? s.dev_holder_percent ?? raw.devHolderPct),
     liveMarket: {
+      ...(typeof raw.icon==="string" && raw.icon.length<=512 && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\//i.test(raw.icon)?{icon:raw.icon}:{}),
       priceUsd,
       liquidityUsd: liquidityUsd !== null && liquidityUsd >= 0 ? liquidityUsd : null,
       marketCap: posNum(m.market_cap ?? m.mcap ?? m.marketCap ?? raw.marketCap ?? raw.market_cap ?? raw.mcap),
@@ -355,7 +356,9 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
   }
   const requestedCount = list.length;
   if (!requestedCount) return { ok: false, state: "empty", reason: "No contracts provided", items: [], requestedCount: 0, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: requestedByChain };
-  const res = requestedCount === 1
+  const res = opts.fullInfo && requestedCount <= 50
+    ? await bitgetRequest("/bgw-pro/market/v3/coin/batchGetFullInfo", { list }, env, opts)
+    : requestedCount === 1
     ? await bitgetRequest("/bgw-pro/market/v3/coin/getBaseInfo", list[0], env, opts)
     : await bitgetRequest("/bgw-pro/market/v3/coin/batchGetBaseInfo", { list }, env, opts);
   if (!res.ok) return { ...res, items: [], requestedCount, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: { solana: 0, bsc: 0, ethereum: 0 } };
@@ -373,6 +376,16 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
     if (!radarChain) continue;
     const normalized = normalizeBitgetMarketItem(item, radarChain, stamp);
     if (!normalized) continue;
+    if (opts.fullInfo && (!seen.has(BITGET_CHAINS[radarChain]+":"+normalized.mint) || chainTag!==BITGET_CHAINS[radarChain])) continue;
+    if(opts.fullInfo){
+      const security=item.security;
+      const match=security?.chain===chainTag&&typeof security.contract==="string"&&
+        (chainTag==="sol"?security.contract:security.contract.toLowerCase())===normalized.mint;
+      if(match&&(security.highRisk===true||finNum(security.highRisk)>0||finNum(security.riskCount)>0||
+        finNum(security.warnCount)>0||security.isHoneypot===true||security.riskChecks?.length||security.warnChecks?.length)){
+        normalized.warningAt=stamp;
+      }
+    }
     items.push(normalized);
     byChain[radarChain] = (byChain[radarChain] ?? 0) + 1;
     if (normalized.liveMarket?.priceUsd > 0) pricedCount++;
@@ -479,9 +492,10 @@ export async function bitgetGetKline(chain, contract, period = "15m", size = 60,
     const h = posNum(Array.isArray(row) ? row[2] : row?.high ?? row?.h);
     const l = posNum(Array.isArray(row) ? row[3] : row?.low ?? row?.l);
     const c = posNum(Array.isArray(row) ? row[4] : row?.close ?? row?.c);
-    const v = finNum(Array.isArray(row) ? row[5] : row?.volume ?? row?.turnover ?? row?.v) ?? 0;
+    const v = finNum(Array.isArray(row) ? row[5] : row?.volume ?? row?.turnover ?? row?.v);
     if (!Number.isFinite(t) || o === null || h === null || l === null || c === null) continue;
-    candles.push({ t, o, h, l, c, v: v >= 0 ? v : 0 });
+    if(t<=0 || v===null || v<0 || h<Math.max(o,c) || l>Math.min(o,c) || candles.some(x=>x.t===t))continue;
+    candles.push({ t, o, h, l, c, v });
   }
   candles.sort((a, b) => a.t - b.t);
   return { ...res, period: safePeriod, candles: candles.slice(-120) };

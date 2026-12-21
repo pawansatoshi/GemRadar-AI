@@ -33,7 +33,7 @@ const ROADMAP = Object.freeze([
 const UTILITY_MATRIX = Object.freeze([
   { feature: "Public multi-chain dashboard (SOL / BNB / ETH)", status: "implemented", detail: "Available now in read-only mode without holding any token." },
   { feature: "Telegram AI Bot research & risk audits", status: "implemented", detail: "Available via @GemRadarPawanBot with transparent evidence reporting." },
-  { feature: "Read-only Phantom / Solflare wallet connect", status: "implemented", detail: "Public-key connection only; never requests seed phrases or private keys." },
+  {feature:"Wallet-free research",status:"implemented",detail:"GemRadar never requests seed phrases or private keys."},
   { feature: "Advanced multi-chain research alerts", status: "planned", detail: "Future optional token-gated feature; not yet active." },
   { feature: "Custom whale & wallet intelligence cohorts", status: "planned", detail: "Future optional token-gated feature; not yet active." },
   { feature: "Extended historical outcome archive", status: "planned", detail: "Future optional token-gated feature; not yet active." },

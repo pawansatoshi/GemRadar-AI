@@ -182,7 +182,7 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     const address=item.market?.pairs?.[0]?.pool_address??item.market?.pairs?.[0]?.pair_address??item.market?.pairs?.[0]?.pairAddress;
     const pool=typeof address==='string'&&(/^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(address))?address:null;
     return {
-      ...out,pool,name:m.name,symbol:m.symbol,marketCap,fdv,liquidityUsd,
+      ...out,pool,logo:m.liveMarket.icon??null,name:m.name,symbol:m.symbol,marketCap,fdv,liquidityUsd,
       volume5m,volume24h,buyVol24h,sellVol24h,buys5m,sells5m,buys24h,sells24h,
       change5m,change1h,change24h,holders,circulatingSupply,totalSupply,
       top10HolderPct:m.top10HolderPct,devHolderPct:m.devHolderPct,

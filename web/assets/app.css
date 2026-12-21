@@ -448,3 +448,4 @@ html[dir="rtl"] .side-sec a, html[dir="rtl"] .linklike { text-align: right; }
   .chip { min-height: 44px; }
 }
 
+.tlogo img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}

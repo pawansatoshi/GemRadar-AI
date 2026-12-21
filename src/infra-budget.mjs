@@ -153,6 +153,24 @@ export class InfraBudget {
   return {policy:"v6-reserved-write-budget",day:this.day,reservedUnits:this.reserved,spentUnits:used,researchLimit:this.policy.researchLimit,totalLimit:this.policy.totalLimit,coverageLimit:this.coverageCeiling(),rowMultiplier:mult,budgetBreakdown:{researchLimit:this.policy.researchLimit,researchSpent,totalSpent:used,researchRemaining,maintenanceAndCommandReserve:maintenanceReserve,commandAlertHeadroom,strictProtectedReserve:2000},reconciliation:{ledgerUnits:used,guardedSqlRowsWritten:this.dayRowsWritten,rawSqlRowsWritten:this.dayRawRowsWritten,totalMeasuredRowsWritten:totalMeasured,overheadUnits:Math.max(0,used-this.dayRowsWritten*mult),dashboardVerificationRequired:true},estimatedCycleUnits:this.cost,estimatedVenueUnits:this.venueCost,lastCheckpoint:this.lastCheckpoint,daySqlReads:this.dayRowsRead,daySqlRowsWritten:this.dayRowsWritten,dayRawSqlRowsWritten:this.dayRawRowsWritten,reportedSqlReadsThisInstance:this.rowsRead??null,databaseBytes:this.raw.databaseSize??null,reportedSqlRowsThisInstance:this.rowsWritten,estimatedUnitsThisInstance:this.estimatedUnits,skippedCleanupThisInstance:this.skipped,resetAt:new Date(nextUtc(this.clock())).toISOString(),...cadence(used,this.clock(),this.policy),accountQuotaKnown:false,overrun:this.overrun};
  }
  canResearch(){const s=this.status();return !this.overrun&&s.mode!=="recovery-only"&&s.mode!=="paced";}
+ // Price the entire alarm, including paced tasks, checkpoint and next alarm.
+ // Let an expensive pass earn its cost back before starting another one.
+ workDelay(start,elapsed=0){
+  const s=this.status(),now=this.clock(),base=this.delay();
+  if(!start||start.day!==s.day||s.overrun||!this.canCommand())return base;
+  const recovery=s.mode==="recovery-only";
+  const ceiling=recovery?this.coverageCeiling():this.policy.researchLimit;
+  const available=ceiling-s.spentUnits-512;
+  if(available<=0)return base;
+  const remaining=nextUtc(now)-now;
+  const cost=Math.max(0,s.spentUnits-start.spentUnits)+2*this.policy.rowCost;
+  // Cap the gap at the time required to return to the daily trajectory.
+  const target=(now%DAY)/DAY*(ceiling-512);
+  const deficit=Math.max(0,s.spentUnits+2*this.policy.rowCost-target);
+  const earned=Math.ceil(DAY*deficit/(ceiling-512));
+  const price=Math.ceil(cost*remaining/available);
+  return Math.min(remaining+1000,Math.max(base,Math.min(earned,price)-elapsed));
+ }
  delay(){
   const s=this.status(),now=this.clock(),reset=nextUtc(now)-now+1000;
   if(this.overrun||!this.canCommand())return Math.max(1000,reset);
