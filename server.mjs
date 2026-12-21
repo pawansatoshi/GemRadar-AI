@@ -5,6 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import worker, { Radar } from "./src/worker.mjs";
 
 const BRAND_ROOT = path.resolve("brand-assets");
+const CLIENT_ROOT = path.resolve("src/client");
+const CLIENT_ASSET_MAP = new Map([
+  ["/sw.js", "sw.js"],
+  ["/privacy.html", "privacy.html"],
+  ["/snapshot.schema.json", "snapshot.schema.json"],
+]);
 const ROOT_ASSET_MAP = new Map([
   ["/favicon.ico", "favicon.ico"],
   ["/favicon.svg", "favicon.svg"],
@@ -22,11 +28,18 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
   ".zip": "application/zip",
   ".md": "text/markdown;charset=utf-8",
+  ".js": "application/javascript;charset=utf-8",
+  ".html": "text/html;charset=utf-8",
+  ".json": "application/json;charset=utf-8",
   ".webmanifest": "application/manifest+json;charset=utf-8",
 };
 function serveBrandAsset(url, isHead, res) {
+  let root = BRAND_ROOT;
   let rel = null;
-  if (ROOT_ASSET_MAP.has(url.pathname)) {
+  if (CLIENT_ASSET_MAP.has(url.pathname)) {
+    root = CLIENT_ROOT;
+    rel = CLIENT_ASSET_MAP.get(url.pathname);
+  } else if (ROOT_ASSET_MAP.has(url.pathname)) {
     rel = ROOT_ASSET_MAP.get(url.pathname);
   } else if (url.pathname.startsWith("/brand/")) {
     try {
@@ -44,8 +57,8 @@ function serveBrandAsset(url, isHead, res) {
     res.end("Forbidden");
     return true;
   }
-  const full = path.resolve(BRAND_ROOT, rel);
-  if (!full.startsWith(BRAND_ROOT + path.sep) || !existsSync(full)) {
+  const full = path.resolve(root, rel);
+  if (!full.startsWith(root + path.sep) || !existsSync(full)) {
     res.writeHead(404, { "Content-Type": "text/plain;charset=utf-8" });
     res.end("Not found");
     return true;
@@ -70,7 +83,7 @@ function serveBrandAsset(url, isHead, res) {
   const headers = {
     "Content-Type": contentType,
     "Content-Length": String(st.size),
-    "Cache-Control": "public, max-age=3600",
+    "Cache-Control": url.pathname === "/sw.js" ? "no-cache" : "public, max-age=3600",
     "X-Content-Type-Options": "nosniff",
   };
   if (wantsDownload) {
@@ -208,7 +221,17 @@ const server = createServer(async (req, res) => {
       if (chunks.length) reqBody = Buffer.concat(chunks);
     }
 
-    const webRequest = new Request(url.href, reqBody ? { method, headers, body: reqBody } : { method, headers });
+    let forwardHref = url.href;
+    if (url.pathname === "/api/v1/snapshot") {
+      const mapped = new URL(url.href);
+      mapped.pathname = "/api/snapshot";
+      forwardHref = mapped.href;
+    } else if (/^\/token\/(solana|bsc|ethereum)\/[a-zA-Z0-9]+$/.test(url.pathname)) {
+      const mapped = new URL(url.href);
+      mapped.pathname = "/";
+      forwardHref = mapped.href;
+    }
+    const webRequest = new Request(forwardHref, reqBody ? { method, headers, body: reqBody } : { method, headers });
     const webResponse = await worker.fetch(webRequest, env);
 
     const outHeaders = {};

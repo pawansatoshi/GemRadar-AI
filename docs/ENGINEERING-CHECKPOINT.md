@@ -54,3 +54,8 @@ Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in thes
 
 ## 2. Read-amplification work (R1–R4)
 Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. All unit tests (existing + new) passed in owner-verified CI for batch 2. Rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Still open in R2: status-builder rebuild frequency, `tgInboxStats()` (raw storage), creator-history OR query — need a real `worker.mjs` edit with a checkout.
+
+## G14 · integration/netlify-pr12-reconciled
+Base and main d0c5e93. Next task is to reconcile the verified Gemini dashboard, reports, tests and PWA with PR #12 while keeping the existing worker and safety gates.
+
+G14 changes cover src/{dashboard,professional-report}.mjs, server.mjs, vercel.json, brand-assets/manifest.webmanifest, scripts/verify-alpha-browser.mjs, test/{dashboard,v10-netlify-and-pwa}.test.mjs and docs/{ENGINEERING-CHECKPOINT,GEMINI-FINAL-IMPLEMENTATION-GUIDE,NETLIFY-RECOVERY,UNIFIED-EXECUTION-STATUS}.md. See the unified status for verification and rollback. No production action.

@@ -1,13 +1,13 @@
 export const page = String.raw`<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>GemRadar AI · Discover. Research. Verify. · Multi-Chain Intelligence</title>
 <meta name="description" content="GemRadar AI delivers autonomous multi-chain token discovery, security verification, and evidence-backed risk research across Solana, BNB Chain, and Ethereum.">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A0B0E">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F5F7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090d">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f9">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="GemRadar AI">
 <meta property="og:title" content="GemRadar AI — Discover. Research. Verify.">
@@ -27,108 +27,114 @@ export const page = String.raw`<!doctype html>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
   color-scheme:light;
-  --font-display:"Space Grotesk","DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  --font-sans:"DM Sans","Noto Sans Devanagari","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --bg:#F4F5F7;
-  --surface:#FFFFFF;
-  --surface-low:#F8F9FB;
-  --surface-2:#EEF0F4;
-  --surface-high:#E4E6EC;
-  --edge:#D5D7E0;
-  --edge-strong:#B5B8C6;
-  --text:#1B1B22;
-  --muted:#464553;
-  --accent:#1F108E;
-  --accent-hover:#3730A3;
-  --accent-ink:#FFFFFF;
-  --accent-soft:#E2DFFF;
-  --accent-soft-ink:#2D2C55;
-  --positive:#0D7A56;
-  --positive-bg:#D3F4E5;
-  --positive-ink:#064E37;
-  --warning:#B45309;
-  --warning-bg:#FEF3C7;
-  --warning-ink:#78350F;
-  --danger:#BA1A1A;
-  --danger-bg:#FFDAD6;
-  --danger-ink:#93000A;
-  --info:#1D4ED8;
-  --info-bg:#DBEAFE;
-  --info-ink:#1E3A8A;
-  --shadow:0 1px 2px rgba(27,27,34,0.04);
+  --font-display:"Manrope","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-sans:"Manrope","Noto Sans Devanagari","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --bg:#f4f6f9;
+  --surface:#ffffff;
+  --surface-low:#eef1f5;
+  --surface-2:#f6f8fb;
+  --surface-high:#e8edf4;
+  --edge:#e1e6ed;
+  --edge-strong:#cfd6e0;
+  --text:#0d1420;
+  --muted:#4a5566;
+  --faint:#7a8596;
+  --accent:#0ea47a;
+  --accent-hover:#0b8e69;
+  --accent-ink:#ffffff;
+  --accent-soft:rgba(14,164,122,0.10);
+  --accent-soft-ink:#097355;
+  --positive:#0f9d63;
+  --positive-bg:rgba(15,157,99,0.10);
+  --positive-ink:#086640;
+  --warning:#b7791f;
+  --warning-bg:rgba(183,121,31,0.11);
+  --warning-ink:#784c0e;
+  --danger:#d93448;
+  --danger-bg:rgba(217,52,72,0.09);
+  --danger-ink:#991b2b;
+  --info:#2f6fdb;
+  --info-bg:rgba(47,111,219,0.09);
+  --info-ink:#1e4a96;
+  --radius:14px;
+  --radius-sm:9px;
+  --shadow:0 4px 18px rgba(15,25,40,0.06);
   font-family:var(--font-sans);
-  font-size:14px;
+  font-size:14.5px;
   line-height:1.5;
   background:var(--bg);
   color:var(--text);
+  -webkit-font-smoothing:antialiased;
 }
 @media(prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
     color-scheme:dark;
-    --bg:#0D0F18;
-    --surface:#131622;
-    --surface-low:#090B12;
-    --surface-2:#1A1E2E;
-    --surface-high:#23283B;
-    --edge:#2A2F42;
-    --edge-strong:#3C435E;
-    --text:#E4E1EB;
-    --muted:#B8B6C8;
-    --accent:#C3C0FF;
-    --accent-hover:#D8D6FF;
-    --accent-ink:#231691;
-    --accent-soft:#2D2C55;
-    --accent-soft-ink:#E2DFFF;
-    --positive:#34D399;
-    --positive-bg:#064E37;
-    --positive-ink:#D3F4E5;
-    --warning:#FBBF24;
-    --warning-bg:#78350F;
-    --warning-ink:#FEF3C7;
-    --danger:#FFB4AB;
-    --danger-bg:#93000A;
-    --danger-ink:#FFDAD6;
-    --info:#60A5FA;
-    --info-bg:#1E3A8A;
-    --info-ink:#DBEAFE;
-    --shadow:0 1px 2px rgba(0,0,0,0.28);
+    --bg:#07090d;
+    --surface:#10151d;
+    --surface-low:#0c1016;
+    --surface-2:#151b25;
+    --surface-high:#1c2432;
+    --edge:#1f2733;
+    --edge-strong:#2a3442;
+    --text:#e8edf4;
+    --muted:#a3aebd;
+    --faint:#6b7686;
+    --accent:#3ee6b0;
+    --accent-hover:#2fd38a;
+    --accent-ink:#04140e;
+    --accent-soft:rgba(62,230,176,0.12);
+    --accent-soft-ink:#3ee6b0;
+    --positive:#2fd38a;
+    --positive-bg:rgba(47,211,138,0.12);
+    --positive-ink:#3ee6b0;
+    --warning:#f5b942;
+    --warning-bg:rgba(245,185,66,0.13);
+    --warning-ink:#fcd379;
+    --danger:#ff5c6c;
+    --danger-bg:rgba(255,92,108,0.12);
+    --danger-ink:#ff99a3;
+    --info:#6aa7ff;
+    --info-bg:rgba(106,167,255,0.12);
+    --info-ink:#9ec5ff;
+    --shadow:0 10px 40px rgba(0,0,0,0.45);
   }
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#0D0F18;
-  --surface:#131622;
-  --surface-low:#090B12;
-  --surface-2:#1A1E2E;
-  --surface-high:#23283B;
-  --edge:#2A2F42;
-  --edge-strong:#3C435E;
-  --text:#E4E1EB;
-  --muted:#B8B6C8;
-  --accent:#C3C0FF;
-  --accent-hover:#D8D6FF;
-  --accent-ink:#231691;
-  --accent-soft:#2D2C55;
-  --accent-soft-ink:#E2DFFF;
-  --positive:#34D399;
-  --positive-bg:#064E37;
-  --positive-ink:#D3F4E5;
-  --warning:#FBBF24;
-  --warning-bg:#78350F;
-  --warning-ink:#FEF3C7;
-  --danger:#FFB4AB;
-  --danger-bg:#93000A;
-  --danger-ink:#FFDAD6;
-  --info:#60A5FA;
-  --info-bg:#1E3A8A;
-  --info-ink:#DBEAFE;
-  --shadow:0 1px 2px rgba(0,0,0,0.28);
+  --bg:#07090d;
+  --surface:#10151d;
+  --surface-low:#0c1016;
+  --surface-2:#151b25;
+  --surface-high:#1c2432;
+  --edge:#1f2733;
+  --edge-strong:#2a3442;
+  --text:#e8edf4;
+  --muted:#a3aebd;
+  --faint:#6b7686;
+  --accent:#3ee6b0;
+  --accent-hover:#2fd38a;
+  --accent-ink:#04140e;
+  --accent-soft:rgba(62,230,176,0.12);
+  --accent-soft-ink:#3ee6b0;
+  --positive:#2fd38a;
+  --positive-bg:rgba(47,211,138,0.12);
+  --positive-ink:#3ee6b0;
+  --warning:#f5b942;
+  --warning-bg:rgba(245,185,66,0.13);
+  --warning-ink:#fcd379;
+  --danger:#ff5c6c;
+  --danger-bg:rgba(255,92,108,0.12);
+  --danger-ink:#ff99a3;
+  --info:#6aa7ff;
+  --info-bg:rgba(106,167,255,0.12);
+  --info-ink:#9ec5ff;
+  --shadow:0 10px 40px rgba(0,0,0,0.45);
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:var(--bg);color:var(--text);min-height:100vh;min-height:100dvh;scrollbar-width:thin}
@@ -149,64 +155,64 @@ input,select{width:100%;background:var(--surface);border:1px solid var(--edge);b
 select{width:auto;min-width:132px}
 [hidden]{display:none!important}
 
-/* AppShell Layout */
-.app-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;min-height:100dvh;background:var(--bg)}
-.sidebar{position:sticky;top:0;height:100vh;height:100dvh;background:var(--surface);border-right:1px solid var(--edge);display:flex;flex-direction:column;justify-content:space-between;padding:16px 12px;z-index:30;overflow-y:auto}
-.brand-row{display:flex;align-items:center;gap:10px;padding:4px 8px 12px;border-bottom:1px solid var(--edge);margin-bottom:12px}
-.brand-mark{width:36px;height:36px;border-radius:9px;background:#0A0B0E;border:1px solid var(--edge);color:#E8ECF2;display:grid;place-items:center;flex:none;overflow:hidden}
+/* AppShell Layout — aligned with recovered Netlify published shell */
+.app-shell{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh;min-height:100dvh;background:var(--bg)}
+.sidebar{position:sticky;top:0;height:100vh;height:100dvh;background:var(--surface-low);border-right:1px solid var(--edge);display:flex;flex-direction:column;justify-content:space-between;padding:20px 14px;z-index:30;overflow-y:auto}
+.brand-row{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;border-bottom:1px solid var(--edge);margin-bottom:14px}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:#07090d;border:1px solid var(--edge-strong);color:#e8edf4;display:grid;place-items:center;flex:none;overflow:hidden}
 .brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
-.brand-kicker{display:block;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)}
+.brand-kicker{display:block;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--accent)}
 .nav-rail{display:grid;gap:4px}
-.nav-item{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left;padding:9px 11px;min-height:42px;color:var(--muted)}
-.nav-item:hover{background:var(--surface-2);color:var(--text);border-color:transparent}
-.nav-item[aria-current="page"]{background:var(--accent-soft);color:var(--accent-soft-ink);border-color:var(--edge);font-weight:600}
+.nav-item{justify-content:flex-start;width:100%;border-color:transparent;border-radius:10px;background:transparent;text-align:left;padding:9px 12px;min-height:42px;color:var(--muted);font-weight:600}
+.nav-item:hover{background:var(--surface);color:var(--text);border-color:transparent}
+.nav-item[aria-current="page"]{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:700}
 .nav-icon{width:16px;height:16px;flex:none;opacity:.88}
-.heartbeat-box{margin-top:16px;padding:12px;border:1px solid var(--edge);border-radius:10px;background:var(--surface-2);display:grid;gap:8px}
-.hb-title{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--muted)}
+.heartbeat-box{margin-top:16px;padding:12px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);display:grid;gap:8px}
+.hb-title{font-family:var(--font-mono);font-size:10.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)}
 .hb-row{display:flex;align-items:center;justify-content:space-between;font-size:12px}
 .hb-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--warning)}
 .hb-dot[data-state="observed"]{background:var(--positive)}
 .hb-dot[data-state="degraded"],.hb-dot[data-state="stale"]{background:var(--warning)}
-.hb-dot[data-state="pending"]{background:var(--muted)}
+.hb-dot[data-state="pending"]{background:var(--faint)}
 
 .workspace-col{min-width:0;display:flex;flex-direction:column}
-.topbar{position:sticky;top:0;z-index:25;background:var(--surface);border-bottom:1px solid var(--edge);padding:8px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.topbar-left{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:0}
+.topbar{position:sticky;top:0;z-index:25;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--edge);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.topbar-left{display:flex;align-items:center;gap:10px;flex:1 1 260px;min-width:0}
 .topbar-brand{display:flex;align-items:center;gap:8px;min-width:0;flex:0 0 auto}
-.topbar-logo{width:28px;height:28px;border-radius:7px;background:#0A0B0E;border:1px solid var(--edge);flex:none;display:block}
-.topbar-search{position:relative;flex:1 1 200px;max-width:300px;min-width:0}
-.topbar-search input{min-height:40px;padding:8px 12px 8px 34px;background:var(--surface-2);border-color:var(--edge);font-size:13px;margin:0}
-.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none}
+.topbar-logo{width:28px;height:28px;border-radius:8px;background:#07090d;border:1px solid var(--edge);flex:none;display:block}
+.topbar-search{position:relative;flex:1 1 200px;max-width:320px;min-width:0}
+.topbar-search input{min-height:42px;padding:8px 12px 8px 34px;border-radius:11px;background:var(--surface);border-color:var(--edge);font-size:13.5px;margin:0}
+.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--faint);pointer-events:none}
 .topbar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.topbar-actions button,.topbar-actions a.action,.topbar-actions select{min-height:38px;padding:6px 10px;font-size:12px}
+.topbar-actions button,.topbar-actions a.action,.topbar-actions select{min-height:38px;padding:6px 11px;font-size:12.5px;border-radius:10px}
 .social-strip{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}
-.social-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:0 8px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-low);color:var(--text);text-decoration:none;font-size:12px;font-weight:500;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
-.social-link:hover{background:var(--surface-2);border-color:var(--edge-strong)}
-.social-link svg{width:15px;height:15px;flex:none}
+.social-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;min-width:36px;padding:0 8px;border:1px solid var(--edge);border-radius:9px;background:var(--surface);color:var(--muted);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
+.social-link:hover{background:var(--surface-2);border-color:var(--edge-strong);color:var(--text)}
+.social-link svg{width:14px;height:14px;flex:none}
 .wallet-btn{background:var(--surface-2);border-color:var(--edge-strong);font-family:var(--font-mono);font-size:11px!important}
 .wallet-btn[data-connected="true"]{background:var(--positive-bg);color:var(--positive-ink);border-color:transparent}
 .menu-btn{display:none}
-.miniapp-line{display:block;font-family:var(--font-mono);font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.miniapp-line{display:block;font-family:var(--font-mono);font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
 
-.main-stage{flex:1;width:100%;max-width:1680px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:14px;align-content:start}
+.main-stage{flex:1;width:100%;max-width:1360px;margin:0 auto;padding:22px 24px 60px;display:grid;gap:14px;align-content:start}
 .main-split{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
-.main-split[data-inspector="open"]{grid-template-columns:minmax(0,1fr) 360px}
+.main-split[data-inspector="open"]{grid-template-columns:minmax(0,1fr) 380px}
 .content-pane{min-width:0;display:grid;gap:12px;align-content:start}
 
 /* Brand Hero Banner */
-.hero-banner{position:relative;overflow:hidden;border:1px solid #232833;border-radius:14px;background:radial-gradient(circle at 82% 50%,#1B222F 0%,#0E1117 48%,#090B0E 100%);color:#F1F5F9;padding:20px 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
-.hero-banner::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,rgba(16,185,129,0.06) 0%,transparent 38%,transparent 100%)}
+.hero-banner{position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:14px;background:radial-gradient(circle at 82% 50%,#141c28 0%,#0c1016 55%,#07090d 100%);color:#e8edf4;padding:22px 26px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
+.hero-banner::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,rgba(62,230,176,0.06) 0%,transparent 40%,transparent 100%)}
 .hero-copy{position:relative;z-index:1;display:grid;gap:8px;min-width:0}
-.hero-kicker{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#34D399}
-.hero-copy h2{font-family:"Plus Jakarta Sans",var(--font-display);font-size:clamp(22px,2.4vw,30px);font-weight:700;letter-spacing:-0.03em;color:#FFFFFF;line-height:1.15}
-.hero-copy p{color:#B8C2D0;font-size:13px;max-width:62ch;line-height:1.5}
-.hero-meta{font-family:var(--font-mono);font-size:11px;color:#8D98A8;letter-spacing:0.03em}
+.hero-kicker{font-family:var(--font-mono);font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#3ee6b0}
+.hero-copy h2{font-family:var(--font-display);font-size:clamp(22px,2.4vw,30px);font-weight:800;letter-spacing:-0.03em;color:#ffffff;line-height:1.15;text-wrap:balance}
+.hero-copy p{color:#a3aebd;font-size:13.5px;max-width:64ch;line-height:1.55}
+.hero-meta{font-family:var(--font-mono);font-size:11px;color:#6b7686;letter-spacing:0.02em}
 .hero-ctas{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
-.hero-btn-primary{background:#F8FAFC!important;color:#0A0B0E!important;border-color:#F8FAFC!important;font-weight:600!important}
-.hero-btn-primary:hover{background:#E2E8F0!important}
-.hero-btn-secondary{background:rgba(255,255,255,0.07)!important;color:#F1F5F9!important;border-color:rgba(255,255,255,0.2)!important}
-.hero-btn-secondary:hover{background:rgba(255,255,255,0.13)!important}
-.hero-art{position:relative;z-index:1;width:132px;height:132px;border-radius:20px;border:1px solid rgba(255,255,255,0.1);background:#0A0B0E;overflow:hidden;flex:none;display:grid;place-items:center}
+.hero-btn-primary{background:#3ee6b0!important;color:#04140e!important;border-color:#3ee6b0!important;font-weight:700!important;border-radius:11px!important}
+.hero-btn-primary:hover{background:#2fd38a!important}
+.hero-btn-secondary{background:rgba(255,255,255,0.06)!important;color:#e8edf4!important;border-color:rgba(255,255,255,0.16)!important;border-radius:11px!important}
+.hero-btn-secondary:hover{background:rgba(255,255,255,0.12)!important}
+.hero-art{position:relative;z-index:1;width:124px;height:124px;border-radius:18px;border:1px solid rgba(255,255,255,0.1);background:#07090d;overflow:hidden;flex:none;display:grid;place-items:center}
 .hero-art img{width:100%;height:100%;object-fit:cover;display:block}
 .hero-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .hero-bar p{color:var(--muted);font-size:13px;margin-top:2px}
@@ -257,10 +263,10 @@ select{width:auto;min-width:132px}
 
 /* Telemetry */
 .stats,.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.stat,article,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:12px;padding:14px;min-width:0;box-shadow:var(--shadow)}
-.stat small,.metric small{display:block;font-size:12px;color:var(--muted)}
-.stat strong,.metric strong{display:block;font-family:var(--font-display);font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:2px}
-.metric{padding:10px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-low)}
+.stat,article,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:14px;padding:14px 16px;min-width:0}
+.stat small,.metric small{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
+.stat strong,.metric strong{display:block;font-family:var(--font-mono);font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:2px}
+.metric{padding:10px 12px;border:1px solid var(--edge);border-radius:10px;background:var(--surface-2)}
 .metric strong{font-family:var(--font-mono);font-size:14px}
 
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -395,29 +401,40 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;padding-top:14px;border
 }
 .drawer-backdrop{display:none;position:fixed;inset:0;background:rgba(9,11,18,0.52);z-index:55}
 
+/* Desktop topbar refinement: sidebar already shows brand logo & title */
+@media(min-width:1024px){
+  .topbar-brand{display:none}
+  .topbar-search{min-width:240px;max-width:420px;flex:1 1 280px}
+  #lang{display:none}
+}
+
 /* Mobile Breakpoints */
 @media(max-width:767px){
-  .topbar{padding:8px 12px}
-  .topbar-left{flex:1 1 100%}
-  .topbar-search{max-width:none}
+  .topbar{position:relative;padding:8px 12px;gap:8px}
+  .topbar-left{flex:1 1 100%;flex-wrap:wrap;gap:8px}
+  .topbar-brand{flex:1 1 auto;min-width:0}
+  .topbar-brand .miniapp-line{display:none}
+  .topbar-search{flex:1 1 100%;max-width:none;order:3}
+  .topbar-actions{flex:1 1 100%;justify-content:flex-start;gap:6px;flex-wrap:wrap}
+  .topbar-actions #lang{display:none}
+  .social-link span.sl-text{display:none}
+  .social-link{min-width:36px;padding:0 8px}
   .main-stage{padding:12px 12px 92px}
   .cards,.matrix-grid,.skeleton-grid{grid-template-columns:1fr}
   .rank-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   .rank-filters.chain-picker{display:grid;max-width:none}
-  #bottom{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:var(--surface);border-top:1px solid var(--edge);padding:4px 4px max(6px,env(safe-area-inset-bottom));z-index:40}
-  #bottom button{border:0;background:transparent;font-size:11px;padding:6px 4px;flex:1 1 0;min-width:0;min-height:46px;white-space:nowrap;border-radius:6px}
-  #bottom button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-soft-ink);font-weight:700}
-  .more-sheet{display:grid;position:fixed;left:10px;right:10px;bottom:64px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:12px;gap:8px;z-index:45;box-shadow:0 12px 32px rgba(0,0,0,0.32)}
+  #bottom{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--edge);padding:6px 8px max(6px,env(safe-area-inset-bottom));z-index:40}
+  #bottom button{border:0;background:transparent;font-size:11.5px;font-weight:700;color:var(--faint);padding:6px 4px;flex:1 1 0;min-width:0;min-height:48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:11px}
+  #bottom button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+  .more-sheet{display:grid;position:fixed;left:10px;right:10px;bottom:68px;background:var(--surface);border:1px solid var(--edge);border-radius:14px;padding:12px;gap:8px;z-index:45;box-shadow:0 12px 32px rgba(0,0,0,0.45)}
 }
 @media(max-width:480px){
-  .topbar{gap:6px;padding:8px 10px}
+  .topbar{gap:8px;padding:8px 10px}
   .topbar-actions{flex-wrap:wrap;gap:6px}
   .hero-banner{grid-template-columns:1fr;padding:14px;gap:12px}
   .hero-art{display:none}
   .token-hero{grid-template-columns:1fr;justify-items:center;text-align:center;padding:16px}
   .token-hero .hero-ctas{justify-content:center}
-  .social-link span.sl-text{display:none}
-  .social-link{min-width:36px;padding:0 7px}
   .rank-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .rank-kpi{padding:8px;min-width:0}
   .rank-kpi strong{font-size:16px}
@@ -493,19 +510,24 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
 .sr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}
 .sr-cell{padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);display:flex;flex-direction:column;gap:2px}
 .sr-cell small{font-size:11px;color:var(--muted)}
-.sr-cell strong{font-size:13px;font-family:"IBM Plex Mono",monospace;color:var(--text)}
+.sr-cell strong{font-size:13px;font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text)}
 .sr-chains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sr-chain{padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
 .sr-chain[data-zero="true"]{border-color:var(--warning)}
-.sr-chain strong{font-family:"IBM Plex Mono",monospace}
+.sr-chain strong{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .sr-note{font-size:11.5px;color:var(--muted);line-height:1.45}
+.install-btn{background:var(--accent-soft)!important;color:var(--accent-soft-ink)!important;border-color:var(--accent)!important;font-weight:600!important}
+.install-btn:hover{background:var(--accent)!important;color:var(--accent-ink)!important}
+.pwa-banner{padding:9px 14px;border:1px solid var(--warning);border-radius:10px;background:var(--warning-bg);color:var(--warning-ink);font-size:12.5px;line-height:1.45;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.earn-roadmap-card{grid-column:1/-1;border:1px solid var(--edge-strong);background:linear-gradient(135deg,var(--surface) 0%,var(--surface-2) 100%);border-radius:12px;padding:16px;display:grid;gap:8px}
+.attribution-note{display:block;color:var(--muted);font-size:11.5px;line-height:1.5;border-top:1px solid var(--edge);padding-top:8px}
 .news-banner{margin:0 0 12px;padding:10px 14px;border:1px solid var(--accent);border-radius:12px;background:var(--surface);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .news-banner[hidden]{display:none}
 .news-banner-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .news-banner-copy strong{font-size:13px}
 .news-banner-copy small{font-size:11.5px;color:var(--muted)}
 .news-card,.admin-shell{grid-column:1/-1;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
-.news-badge{display:inline-flex;align-items:center;width:fit-content;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:var(--accent);color:var(--surface)}
+.news-badge{display:inline-flex;align-items:center;width:fit-content;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
 .news-img{width:100%;max-height:280px;object-fit:cover;border-radius:8px;border:1px solid var(--edge)}
 .admin-form{display:grid;gap:10px}
 .admin-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text)}
@@ -514,7 +536,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
 .admin-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 .admin-preview{padding:12px;border:1px dashed var(--accent);border-radius:10px;background:var(--bg);white-space:pre-wrap;font-size:13px;line-height:1.5}
 .admin-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-.admin-audit{max-height:220px;overflow:auto;border:1px solid var(--edge);border-radius:8px;padding:8px 10px;background:var(--bg);font-size:12px;font-family:"IBM Plex Mono",monospace}
+.admin-audit{max-height:220px;overflow:auto;border:1px solid var(--edge);border-radius:8px;padding:8px 10px;background:var(--bg);font-size:12px;font-family:var(--font-mono)}
 .adv-diag{grid-column:1/-1;border:1px solid var(--edge);border-radius:12px;background:var(--surface);padding:10px 14px}
 .adv-diag>summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--text);list-style:none}
 .adv-diag>summary::-webkit-details-marker{display:none}
@@ -589,6 +611,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
             <span class="sl-text">Support</span>
           </a>
         </nav>
+        <button id="pwa-install" class="install-btn" type="button" hidden aria-label="Install GemRadar AI app">Install App</button>
         <button id="wallet-btn" class="wallet-btn" type="button" aria-label="Connect read-only Solana wallet (Phantom or Solflare)">Connect Wallet</button>
         <button id="theme" type="button" aria-label="Cycle color theme">Auto</button>
         <button id="lang" type="button" aria-label="Cycle language">हिन्दी</button>
@@ -625,6 +648,7 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
       <div id="stats" class="stats"></div>
       <section id="smart-refresh" class="smart-refresh-bar" aria-label="Data update schedule"></section>
       <section id="news-banner" class="news-banner" hidden aria-label="Latest official announcement"></section>
+      <div id="offline-banner" class="pwa-banner" hidden role="status" aria-live="polite"></div>
       <p id="fresh" class="muted" aria-live="polite">Loading live observations…</p>
       <div class="toolbar" id="network-toolbar">
         <label for="network">Network</label>
@@ -670,10 +694,10 @@ html[dir="rtl"] .sticky-col{left:auto;right:0;border-right:0;border-left:1px sol
             <a href="https://gemradar-ai.vercel.app/" target="_blank" rel="noopener noreferrer">gemradar-ai.vercel.app</a>
             <a href="?view=brand">Media Kit</a>
             <a href="/privacy.html">Privacy</a>
-            <button hidden id="install-app">Install GemRadar</button>
           </nav>
         </div>
-        <small>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody, seed phrases, or trades. Website watchlist is local to this browser; Telegram watchlist is separate. $GRADAR has not launched unless verified on-chain; official token is strictly separated from independent V9 rankings.</small>
+        <small>Observed prices are sampled, not all-time highs/lows or executable returns. Evidence coverage is not safety score. Unverified social links are claims only. No wallet custody, seed phrases, or trades. Website watchlist is local to this browser; Telegram watchlist is separate. $GRADAR has not launched unless verified on-chain; official token is strictly separated from independent rankings.</small>
+        <small class="attribution-note">Data &amp; security sources: Bitget Web3, Jupiter, Helius, Alchemy, GoPlus Security, DEX Screener, and GeckoTerminal. Provider names are attributed factually for multi-chain data sourcing and verification — no partnership or endorsement is implied.</small>
       </footer>
     </main>
   </div>
@@ -689,7 +713,7 @@ const price=x=>{if(!num(x)||x<=0)return "Unknown";if(x>=1)return "$"+x.toLocaleS
 const pct=x=>num(x)?x.toFixed(2)+"%":"Unknown";
 const tg=(typeof window!=="undefined"&&window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
 const LANG_CODES=["en","hi","es","pt","ar","tr","id"];
-let data=null,tokenData=null,tokenArtMode="symbol",walletPubkey=null,walletProviderName=null,tab="AI Top 10",lang="en",themePref="auto",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
+let data=null,tokenData=null,tokenArtMode="symbol",walletPubkey=null,walletProviderName=null,tab="AI Top 10",lang="en",themePref="dark",miniAppVerify=null,watch=[],selectedKey=null,moreOpen=false,lastLoadedAt=0;
 try{watch=JSON.parse(localStorage.getItem("gemradar-watch")||"[]").filter(m=>valid(m)||/^(bsc|ethereum|solana):(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})$/.test(m));const sl=localStorage.getItem("gemradar-lang");lang=LANG_CODES.includes(sl)?sl:"en";const savedTheme=localStorage.getItem("gemradar-theme");if(savedTheme==="light"||savedTheme==="dark"||savedTheme==="auto")themePref=savedTheme;}catch{}
 if(tg&&tg.initData)document.body.dataset.miniapp="true";
 else delete document.body.dataset.miniapp;
@@ -702,7 +726,7 @@ function applyTheme(){
   if(btn)btn.textContent=themePref==="light"?"Light":themePref==="dark"?"Dark":"Auto";
 }
 function cycleTheme(){
-  themePref=themePref==="auto"?"light":themePref==="light"?"dark":"auto";
+  themePref=themePref==="dark"?"light":themePref==="light"?"auto":"dark";
   try{localStorage.setItem("gemradar-theme",themePref);}catch{}
   applyTheme();
 }
@@ -1630,10 +1654,12 @@ function top10Screen(list){
     const visible=ranked.filter(e=>e.autonomousQualified===true&&e.publicExpiresAt>Date.now()&&
       [e.name,e.mint,e.symbol].some(x=>String(x||"").toLowerCase().includes(q)));
     list.append(node("h2",t("Public Top 10","पब्लिक टॉप 10")));
+    list.append(note("Public Top 10 contains autonomous research-qualified opportunities (no manual project review required). Mandatory security, liquidity, market evidence, and risk checks remain enforced."));
     if(!visible.length)list.append(note(q?"No matching token.":t("No token currently passes every public check. Open the research queue for details.","अभी कोई टोकन सभी जाँचों में पास नहीं हुआ। विवरण के लिए रिसर्च सूची खोलें।")));
     for(const e of visible){
       const card=node("article",undefined,"rank-shell");
       card.dataset.expires=String(e.publicExpiresAt);
+      card.append(node("small",e.qualified===true?"ELITE GEMS · independently reviewed":"PUBLIC TOP 10 · autonomous research-qualified","rank-meta"));
       card.style.overflowWrap="anywhere";
       card.append(node("strong","#"+e.rank+" · "+e.name+" · "+e.network),
         node("p",price(e.priceUsd)+" · "+t("Liquidity","लिक्विडिटी")+" "+price(e.liquidityUsd)),
@@ -1650,14 +1676,31 @@ function top10Screen(list){
   }
   const snapshot=r.views&&r.views[rankChain];
   const kind=rankView==="qualified"?"gems":rankView;
-  let rows=rankView==="refresh"?(rankChain==="all"?r.refresh:(r.refreshByChain&&r.refreshByChain[rankChain])):rankView==="pending"?(rankChain==="all"?r.pending:(r.pendingByChain&&r.pendingByChain[rankChain])):((snapshot&&snapshot[kind])||[]).filter(e=>e.qualified&&e.decision&&e.decision.state==="eligible"&&e.decision.expires>Date.now());
+  let rows;
+  if(rankView==="refresh"){
+    rows=rankChain==="all"?r.refresh:(r.refreshByChain&&r.refreshByChain[rankChain]);
+  }else if(rankView==="pending"){
+    rows=rankChain==="all"?r.pending:(r.pendingByChain&&r.pendingByChain[rankChain]);
+  }else{
+    // Legacy event snapshots require current, independently qualified decisions.
+    rows=((snapshot&&snapshot[kind])||[]).filter(e=>e.qualified===true&&e.decision?.state==="eligible"&&e.decision.expires>Date.now());
+    if(rankView==="live"){
+      const seen=new Set();
+      rows=rows.filter(e=>{
+        const key=e.key||watchId(e);
+        if(seen.has(key))return false;
+        seen.add(key);
+        return true;
+      }).slice(0,10);
+    }
+  }
   if(!snapshot)list.append(note("Verified snapshot unavailable. Rankings hidden until the service recovers.","warn"));
   const query=$("search").value.trim().toLowerCase();rows=(rows||[]).filter(e=>!query||[e.name,e.mint].some(x=>String(x!=null?x:"").toLowerCase().includes(query)));
-  const heading=node("div",undefined,"rank-toplabel");heading.append(node("h2",rankView==="live"?"Top ranked candidates":rankView==="momentum"?"Momentum opportunities":rankView==="qualified"?"Elite Gems":rankView==="refresh"?"Refresh pending":"Research queue"),node("small",rows.length+" shown"));
+  const heading=node("div",undefined,"rank-toplabel");heading.append(node("h2",rankView==="live"?"Public Top 10":rankView==="momentum"?"Momentum opportunities":rankView==="qualified"?"Elite Gems":rankView==="refresh"?"Refresh pending":"Research queue"),node("small",rows.length+" shown"));
   list.append(heading);
-  list.append(note(rankView==="live"?"Only fresh candidates passing every mandatory check can rank.":rankView==="momentum"?"Positive 5-minute price change accelerating versus the previous comparable window.":rankView==="refresh"?"Refresh pending: retained research records, not current eligible rankings.":rankView==="pending"?"Research queue: incomplete observations, not picks.":"Gems are verified candidates created in the last hour."));
+  list.append(note(rankView==="live"?"Public Top 10 contains autonomous research-qualified opportunities (no manual project review required). Mandatory security, liquidity, market evidence, and risk checks remain enforced.":rankView==="momentum"?"Positive 5-minute price change accelerating versus the previous comparable window.":rankView==="refresh"?"Refresh pending: retained research records, not current eligible rankings.":rankView==="pending"?"Research queue: incomplete observations, not picks.":"Elite Gems additionally require independent project review on top of mandatory automated security and market checks."));
   if(!rows.length){
-    list.append(note(query?"No matching token in this view.":rankView==="qualified"?"No token passes all mandatory security and independent verification checks yet.":rankView==="momentum"?"No eligible token has fresh positive 5-minute price-change evidence. Missing market data is not a momentum signal.":"No fresh qualifying observation in this view. Tracked candidates may be awaiting market data or below eligibility thresholds."));
+    list.append(note(query?"No matching token in this view.":rankView==="qualified"?"No token passes all mandatory security checks plus independent project review yet.":rankView==="momentum"?"No eligible token has fresh positive 5-minute price-change evidence. Missing market data is not a momentum signal.":"No fresh qualifying observation in this view yet. Mandatory security, liquidity, and market checks remain enforced."));
     if(!query&&rankView==="live"){const quick=node("div",undefined,"v5-help");quick.append(button("See retained candidates",()=>{rankView="refresh";render()}),button("See research queue",()=>{rankView="pending";render()}));list.append(quick);}
     if(!query&&["live","qualified","momentum"].includes(rankView)&&cohort){
       const why=node("article",undefined,"rank-shell");why.style.gridColumn="1/-1";
@@ -1681,8 +1724,9 @@ function top10Screen(list){
   if(["live","qualified","momentum"].includes(rankView))renderIntelTable(rows,list);
   for(const e of rows){
     const card=rankCard(e,e.qualified===true);
+    if(["live","qualified","momentum"].includes(rankView))card.dataset.expires=String(e.decision.expires);
     if(rankView==="momentum")card.prepend(node("p","Observed 5m change: "+pct(e.momentumPct),"positive"));
-    if(rankView==="live")card.prepend(node("small",e.qualified===true?"ELITE · mandatory checks passed":"RESEARCH WATCHLIST · not verified","rank-meta"));
+    if(rankView==="live")card.prepend(node("small","ELITE GEMS · independently reviewed","rank-meta"));
     list.append(card);
   }
   if(!["refresh","pending","history"].includes(rankView))addAdvanced();
@@ -1712,7 +1756,7 @@ function renderNavControls(){
     }));
   }
   $("tabs").replaceChildren(...tabs.map(k=>button(t(k,names[k]),()=>setTab(k),activeTab===k)));
-  const bottomBtns=["AI Top 10","New","Watchlist","System Health"].map(k=>button(t(k==="AI Top 10"?"Top 10":k,names[k]),()=>setTab(k),activeTab===k));
+  const bottomBtns=["AI Top 10","New","Watchlist","System Health"].map(k=>button(k==="System Health"?t("Health","स्थिति"):t(k==="AI Top 10"?"Top 10":k,names[k]),()=>setTab(k),activeTab===k));
   bottomBtns[0].textContent=t("Dashboard","डैशबोर्ड");
   bottomBtns.push(button(t("More","अधिक"),()=>{moreOpen=!moreOpen;renderMoreSheet();},moreOpen));
   $("bottom").replaceChildren(...bottomBtns);
@@ -1965,6 +2009,18 @@ function renderTokenScreen(list){
   );
   roadCard.append(wBox);
   list.append(roadCard);
+
+  // Future Roadmap Only: GRADAR Earn (Coming Soon — no active mining/staking/payouts)
+  const earnCard=node("article",undefined,"earn-roadmap-card");
+  const earnBadge=node("span","FUTURE ROADMAP · COMING SOON","pill-badge");
+  earnBadge.dataset.tone="info";
+  earnCard.append(
+    earnBadge,
+    node("h3","GRADAR Earn — Coming Soon"),
+    node("p","GRADAR Earn is a planned future roadmap concept — not active today. No mining, staking, payouts, points ledger, or token conversion is live."),
+    node("small","Subject to separate owner approval, security review, legal review, and funding readiness. No dates, APY, or guaranteed returns are announced.","muted")
+  );
+  list.append(earnCard);
 
   // Independence & Risk Disclosures
   const disc=node("article",undefined,"full-span");
@@ -2497,25 +2553,56 @@ const requestedNetwork=deepLink?.[1]||new URLSearchParams(location.search).get("
 if(["solana","bsc","ethereum"].includes(requestedNetwork)){$("network").value=requestedNetwork;rankChain=requestedNetwork;}
 const initial=deepLink?.[2]||new URLSearchParams(location.search).get("mint");
 if(valid(initial)){$("search").value=initial;selectedKey=(requestedNetwork||"solana")+":"+initial;}
-if(location.protocol==="https:"&&!tg?.initData&&"serviceWorker" in navigator){
-  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}),{once:true});
+function updateConnectivityBanner(){
+  const b=$("offline-banner");if(!b)return;
+  if(!navigator.onLine){
+    b.hidden=false;
+    b.textContent="Offline. Displayed observations may be outdated. Live market, security, and ranking data cannot be verified as fresh while disconnected.";
+  }else{
+    b.hidden=true;b.textContent="";
+  }
+}
+window.addEventListener("offline",updateConnectivityBanner);
+window.addEventListener("online",()=>{updateConnectivityBanner();load();});
+let deferredInstallPrompt=null;
+const isStandalone=Boolean((window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||window.navigator.standalone===true);
+const isIosSafari=/iphone|ipad|ipod/i.test(navigator.userAgent)&&/safari/i.test(navigator.userAgent)&&!/crios|fxios|edgios/i.test(navigator.userAgent);
+const pwaBtn=$("pwa-install");
+if(pwaBtn&&!isStandalone&&!tg?.initData){
   window.addEventListener("beforeinstallprompt",ev=>{
     ev.preventDefault();
-    const install=$("install-app");
-    install.hidden=false;
-    install.onclick=async()=>{install.hidden=true;await ev.prompt();};
+    deferredInstallPrompt=ev;
+    pwaBtn.hidden=false;
   });
+  if(isIosSafari){
+    pwaBtn.hidden=false;
+  }
+  pwaBtn.onclick=async()=>{
+    if(deferredInstallPrompt){
+      deferredInstallPrompt.prompt();
+      try{await deferredInstallPrompt.userChoice;}catch{}
+      deferredInstallPrompt=null;
+      pwaBtn.hidden=true;
+    }else if(isIosSafari){
+      const b=$("offline-banner");
+      if(b){
+        if(!navigator.onLine)return;
+        b.hidden=false;
+        b.textContent="To install GemRadar AI on iPhone or iPad: tap the Share button in Safari, then choose Add to Home Screen.";
+      }
+    }
+  };
+  window.addEventListener("appinstalled",()=>{deferredInstallPrompt=null;pwaBtn.hidden=true;});
 }
-restoreView();applyTheme();updateWalletButton();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
+if((location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1")&&!tg?.initData&&"serviceWorker" in navigator){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}),{once:true});
+}
+restoreView();applyTheme();updateWalletButton();updateConnectivityBanner();render();verifyMiniAppSession();load();loadTokenData();loadNews(false);
 setInterval(()=>{
   if(document.visibilityState!=="visible")return;
   const cd=$("sr-countdown");if(cd)cd.textContent=fmtCountdown(Date.now());
-  if(!apiStale&&rankView==="live"&&Array.isArray(data?.top10?.publicTop10)){
-    if([...document.querySelectorAll("[data-expires]")].some(el=>Number(el.dataset.expires)<=Date.now()))render();
-  }else if(!apiStale&&data&&data.top10&&data.top10.views){
-    const active=(data.top10.views[rankChain]&&data.top10.views[rankChain].live)||[];
-    if(active.some(e=>e.decision.expires<=Date.now())){apiStale=true;render()}
-  }
+  // Recheck displayed rankings only. An already excluded row cannot invalidate its peers.
+  if(!apiStale&&[...document.querySelectorAll("[data-expires]")].some(el=>Number(el.dataset.expires)<=Date.now()))render();
 },1000);
 </script>
 </body>

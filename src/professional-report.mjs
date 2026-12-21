@@ -49,8 +49,8 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
  }else{
   blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc("No token is being promoted without the required evidence."));
   if(rank.intelligence?.reviewCount===0){
-   if((rank.intelligence?.automatedReviewCount??0)>0)blocks.push(field("Project reviews","Manual X-badge: 0 · Automated multi-provider audits active ("+num(rank.intelligence.automatedReviewCount)+") · Strict ranking requires manual review; no verified KOL evidence."));
-   else blocks.push(esc("Independent project reviews are unavailable. Strict ranking requires one. No verified KOL evidence."));
+   if((rank.intelligence?.automatedReviewCount??0)>0)blocks.push(field("Project reviews","Manual X-badge: 0 · Automated multi-provider audits active ("+num(rank.intelligence.automatedReviewCount)+") · Public Top 10 is autonomous research-qualified (no manual review required); Elite Gems additionally require independent review."));
+   else blocks.push(esc("Public Top 10 is autonomous research-qualified (no manual review required). Elite Gems additionally require independent project review. No verified KOL evidence."));
   }
   const lines=[field("Fresh market missing",num(s.marketMissing)+" / "+num(s.tracked)),...Object.entries(s.thresholds??{}).map(([k,v])=>field(k[0].toUpperCase()+k.slice(1)+" below "+v.minimum,num(v.below))),field("Risk excluded",num(s.quarantined))];
   blocks.push(bold("WHY THIS VIEW IS EMPTY")+"\n"+lines.join("\n")+"\n"+esc("Reasons overlap; counts are not additive."));
