@@ -1,4 +1,3 @@
-// UNEXECUTED LOCALLY (needs the full repo). Run in CI / by the verifier: node --test test/worker-entry.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -39,4 +38,31 @@ test("R3 enforcement: governor-denied outcome sampling and audit batches skip wi
   r.readGuard.allowRead = real;
   const out = await r.runOutcomeSampling(); // base behaviour with a fresh fixture: not paused, budget fields absent -> must not be the governor skip
   assert.notEqual(out?.skipped, "read-governor");
+});
+
+test("guarded status rebuilds reuse descriptive histories without freezing the next alarm", async()=>{
+  const {db,ctx:c}=ctx();
+  const radar=new entry.Radar(c,{});
+  const insert=db.prepare("INSERT INTO snapshots VALUES (?,?,?,NULL,NULL)");
+  for(let i=0;i<20;i++) for(let j=0;j<2;j++)insert.run("token"+i,new Date(Date.now()-j*60000).toISOString(),1+j);
+  const exec=c.storage.sql.exec.bind(c.storage.sql);
+  let reads=0;
+  c.storage.sql.exec=(q,...args)=>{
+    if(q.startsWith("SELECT price,at FROM snapshots WHERE mint="))reads++;
+    return exec(q,...args);
+  };
+  const load=()=>radar.fetch(new Request("https://internal/state"));
+  await load();
+  assert.equal(reads,20);
+  radar.readSnapshot=null;
+  await load();
+  assert.equal(reads,20);
+  const next=Date.now()+100000;
+  c.storage.getAlarm=async()=>next;
+  const response=await radar.fetch(new Request("https://internal/snapshot"));
+  assert.equal((await response.json()).nextAlarm,next);
+  radar.trackedCache.at-=61000;
+  radar.readSnapshot=null;
+  await load();
+  assert.equal(reads,40);
 });

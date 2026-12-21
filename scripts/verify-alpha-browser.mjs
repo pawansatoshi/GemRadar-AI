@@ -135,7 +135,10 @@ try{
       assert.equal(await p.evaluate(()=>document.documentElement.dir),"ltr");
 
       // Open dossier and test interactive SVG chart + explicit sampled price line
-      await p.getByRole("button",{name:"Inspect"}).first().click();
+      const inspect=p.locator(".intel-table").getByRole("button",{name:"Inspect",exact:true}).first();
+      await inspect.scrollIntoViewIfNeeded();
+      await inspect.click();
+      await p.locator("#inspector").waitFor({state:"visible"});
       await p.locator("#inspector").getByText("Token Price & Liquidity Timeline").waitFor();
       await p.locator("#inspector").getByText("Sampled price line (OHLC unavailable)").waitFor();
       await p.locator("#inspector").getByRole("button",{name:"1H",exact:true}).click();

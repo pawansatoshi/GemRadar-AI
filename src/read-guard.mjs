@@ -5,6 +5,7 @@ import { ensureReadIndexes, Q, withActiveIndex } from "./read-optimizations.mjs"
 import { ReadGovernor } from "./read-governor.mjs";
 const HOUR = 3600000, PROBE_MS = 300000;
 export const GUARDED = Object.freeze({
+  creatorHistory: "SELECT payload FROM events WHERE kind='create' AND (json_extract(payload,'$.creator')=? OR json_extract(payload,'$.onChainCurve.creator')=?) ORDER BY observed DESC LIMIT 100",
   archivedCount: "SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'",
   stallQueue: "SELECT 1 FROM research_queue WHERE tries=0 AND next<? AND created>=? LIMIT 1",
   stallDiscovered: "SELECT 1 FROM competitive_candidates WHERE state='DISCOVERED' AND retries=0 AND due<? LIMIT 1",
@@ -46,7 +47,20 @@ export function installReadGuard(infra, rawSql, opts = {}) {
   const hit = (n) => { state.hits[n] = (state.hits[n] ?? 0) + 1; };
   // DDL goes through raw storage (the budget guard rejects unclassified mutations); its writes are recorded as raw writes.
   const ddl = { exec(q, ...a) { const c = rawSql.exec(q, ...a); if (!isSelect(q)) { try { infra.recordRawWrite(c); } catch { /* ledger problems must not block startup */ } } return c; } };
-  try { state.indexes = ensureReadIndexes(ddl, stage); } catch (e) { state.error = String(e?.message ?? e).slice(0, 200); }
+  // Reserve the combined build estimate before each DDL. A cold start must not
+  // spend a fresh 30k allowance on each previously deferred index.
+  const reserve = (rows) => {
+    if (!rows) return true;
+    const day = new Date(clock()).toISOString().slice(0,10);
+    const key = "read_index_reservation";
+    const saved = JSON.parse([...rawSql.exec("SELECT v FROM state WHERE k=?",key)][0]?.v ?? "null");
+    const used = saved?.day === day ? saved.rows : 0;
+    if (!Number.isSafeInteger(used) || used < 0 || used + rows > 30000) return false;
+    ddl.exec("INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+      key,JSON.stringify({day,rows:used+rows}));
+    return true;
+  };
+  try { state.indexes = ensureReadIndexes(ddl, stage, {reserve}); } catch (e) { state.error = String(e?.message ?? e).slice(0, 200); }
   let have = new Set();
   try { have = new Set([...rawSql.exec("SELECT name FROM sqlite_master WHERE type='index'")].map((r) => r.name)); } catch { /* rules fall back to throttling */ }
   const activeIdx = have.has("cc_active_due");
@@ -64,6 +78,12 @@ export function installReadGuard(infra, rawSql, opts = {}) {
   infra.exec = function guardedExec(query, ...args) {
     const q = typeof query === "string" ? query : "";
     switch (q) {
+      case GUARDED.creatorHistory: {
+        if (!have.has("events_creator") || !have.has("events_curve_creator")) return base(q,...args);
+        hit("creatorIndex");
+        // Deduplicate by event row, not payload. A single creation can match both branches.
+        return base(Q.creatorHistory,...args);
+      }
       case GUARDED.archivedCount: {
         const t = clock();
         if (archived && t - archived.at < HOUR) { hit("archivedCount"); return [{ n: archived.n }]; }

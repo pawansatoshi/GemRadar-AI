@@ -2324,7 +2324,7 @@ export class Radar {
       const mode=new URL(request.url).searchParams.get("mode")==="replace"?"replace":"merge";
       const result=await restoreBackup(this.ctx.storage.sql,bundle,{mode});
       if(!result.ok)return Response.json(result,{status:400,headers:{"Cache-Control":"no-store"}});
-      this.stateCache.clear();this.readSnapshot=null;this.lastComputedRank=null;
+      this.stateCache.clear();this.publicRankCache=this.readSnapshot=this.lastComputedRank=this.trackedCache=null;
       return json(result);
     }
     if(path==="/ai/advisory"&&request.method==="POST"){
@@ -2382,17 +2382,17 @@ export class Radar {
       return json({ok:true,skipped:false,seq:verified.seq,applied});
     }
     if(path==="/snapshot"&&request.method==="GET"){
-      const cached=this.readSnapshot?.payload;
+      const cached=this.readSnapshot && Date.now()-this.readSnapshot.at<15000 ? this.readSnapshot.payload : null;
       const nowMs=Date.now();
       const prior=[cached?.top10,this.lastComputedRank,this.publicRankCache].filter(Boolean).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
       const age=nowMs-Date.parse(prior?.at);
       const top=age>=0&&age<15000&&nowMs<(prior.registry?.nextMarketExpiry??Infinity)?prior:this.top10();
       this.publicRankCache=top;
       const infraState=cached?.infrastructure??this.infra.status();
-      const nextAlarmVal=previewMode?null:(cached?.nextAlarm??await this.ctx.storage.getAlarm?.()??null);
+      const nextAlarmVal=previewMode?null:(await this.ctx.storage.getAlarm?.()??null);
       const covMaint=this.get("coverage_v71");
-      const schedulerMeta=cached?.scheduler??{actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
-      const refreshSchedule=cached?.refreshSchedule??buildRefreshSchedule({previewMode,now:nowMs,nextAlarm:nextAlarmVal,status:this.get("status")??(previewMode?previewStatus:{state:"not yet scanned"}),top10:top,networkStatus:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},infrastructure:infraState,activeFreshness:top?.registry?.activeFreshness??null,scheduler:schedulerMeta});
+      const schedulerMeta={actualStartAt:this.schedulerState?.actualStartAt??null,actualEndAt:this.schedulerState?.actualEndAt??null,schedulerLagMs:this.schedulerState?.schedulerLagMs??null,lastMarketIngestionAt:covMaint?.lastMarketIngestionAt??null,skippedSlotsCount:this.skippedSlots?.length??0};
+      const refreshSchedule=buildRefreshSchedule({previewMode,now:nowMs,nextAlarm:nextAlarmVal,status:this.get("status")??(previewMode?previewStatus:{state:"not yet scanned"}),top10:top,networkStatus:{solana:this.get("status"),bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")},infrastructure:infraState,activeFreshness:top?.registry?.activeFreshness??null,scheduler:schedulerMeta});
       // Strictly allowlisted public snapshot: NO subscriber IDs, wallets, admin fields, secrets, or Telegram init data.
       const allowItem=x=>({key:x.key,network:x.network,mint:x.mint,name:x.name,symbol:x.symbol??null,tier:x.tier??null,reasonCodes:Array.isArray(x.reasonCodes)?x.reasonCodes.slice(0,12):[],nextAction:x.nextAction??null,fieldAges:x.fieldAges??null,score:x.score,rank:x.rank??null,previousRank:x.previousRank??null,priceUsd:x.priceUsd??x.livePriceUsd??null,priceAt:x.priceAt??x.livePriceAt??null,liquidityUsd:x.liquidityUsd??x.liveLiquidityUsd??null,marketCap:x.marketCap??x.liveMarketCap??null,riskState:x.riskState??null,qualified:Boolean(x.qualified),publicExpiresAt:x.publicExpiresAt??null,autonomousQualified:Boolean(x.autonomousQualified),liveLead:Boolean(x.liveLead),socials:{website:x.socials?.website??null,x:x.socials?.x??null,telegram:x.socials?.telegram??null}});
       const publicBody={
@@ -2441,7 +2441,12 @@ export class Radar {
     }
     const events=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 50")].map(r=>this.enrichDisplay(JSON.parse(r.payload),prefetchedSnapshots));
     const alerts=[...this.sql.exec("SELECT mint,kind,at,state FROM alerts ORDER BY at DESC LIMIT 20")];
-    const tracked=[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
+    // Grouped mints are cached by the guard. Reuse their descriptive results
+    // too, or every dashboard miss still fans out to twenty history reads.
+    const trackedAt=Date.now();
+    const reuseTracked=this.readGuard?.installed&&this.trackedCache&&trackedAt-this.trackedCache.at<60000;
+    const tracked=reuseTracked?this.trackedCache.rows:[...this.sql.exec("SELECT mint,COUNT(*) AS n FROM snapshots GROUP BY mint HAVING COUNT(*)>=2 ORDER BY MAX(at) DESC LIMIT 20")].map(x=>({mint:x.mint,...outcome([...this.sql.exec("SELECT price,at FROM snapshots WHERE mint=? ORDER BY at",x.mint)])}));
+    if(!reuseTracked&&this.readGuard?.installed)this.trackedCache={at:trackedAt,rows:tracked};
     const evmEvents=Object.keys(CHAINS).flatMap(chain=>[...this.sql.exec("SELECT payload FROM evm_pools WHERE network=? ORDER BY observed DESC LIMIT 30",chain)].map(r=>evmDisplay(this.withPublicSocial(JSON.parse(r.payload)))));
     const networkStatus={solana:status,bsc:this.get("evm_status_bsc"),ethereum:this.get("evm_status_ethereum")};
     const stats={solana:discoveryStats(events.filter(e=>e.kind==="create"),"token"),bsc:discoveryStats(evmEvents.filter(e=>e.network==="bsc"),"pool"),ethereum:discoveryStats(evmEvents.filter(e=>e.network==="ethereum"),"pool")};

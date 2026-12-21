@@ -1,5 +1,11 @@
 # GemRadar engineering handoff · PR #12 · 21 December 2026
 
+## Checkpoint 12
+
+Run 50704744103 passed all Chromium and Firefox sizes plus six WebKit sizes, then timed out opening the inspector at 844×390. Keep the action column visible during horizontal scroll and reserve layout space. Test the table action explicitly and require the inspector to open.
+
+SQLite tests now cover a cumulative daily estimate for staged index builds across restarts, duplicate-safe creator lookups with both indexes, and dashboard read reuse. A 20-token fixture issued 20 history queries on first load, zero additional queries on an immediate rebuild and 20 after 61 seconds. These are local query counts. Cloudflare billed reads remain unverified. A fresh alarm is read when serving the public snapshot.
+
 ## Checkpoint 11
 
 Local Node 24 lint, 324 tests, dashboard build and service worker syntax passed. GitHub run 50663173847 passed 11 Chromium sizes before the 2560px dossier selector matched both the card chart and the inspector. Scoped all dossier chart controls to the inspector, preserving assertions. Check the newest run for Chromium, Firefox and WebKit before proceeding.
@@ -9,7 +15,7 @@ The Android web foundation includes the existing manifest, install control, deep
 ## Next verification
 
 1. Keep this branch as the sole writer. Run npm run lint, npm test, npm run build and scripts/verify-alpha-browser.mjs in all three engines. Inspect the actual failed step before editing.
-2. Before any release, verify the Worker bundle, index migration headroom and resource accounting against Cloudflare. Check the priority-only schedule under real loads and trace representative candidates across all chains. Full independent task clocks, remaining status and creator read costs, mobile performance and language parity remain open.
+2. Before any release, verify the Worker bundle, index migration headroom and resource accounting against Cloudflare. Check the priority-only schedule under real loads and trace representative candidates across all chains. Full independent task clocks, production status and creator read costs, mobile performance and language parity remain open.
 3. No merge, deployment or flag activation without owner approval. Shadow transport is not provider parity. Require 24 hours of parity before considering collector activation. Verify live freshness for 30 minutes and stability for 24–48 hours. No production recovery claim.
 
 ## Checkpoint 10 · bounded recovery and collector isolation
@@ -48,4 +54,3 @@ Companion: `docs/GEMINI-FINAL-IMPLEMENTATION-GUIDE.md`. Newest decisions in thes
 
 ## 2. Read-amplification work (R1–R4)
 Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `read-governor.mjs` + `read-optimizations.mjs`; `worker.mjs` untouched. R1 stage-1 indexes, hourly archived count, 5-min stall probes, known-alpha-keys cache, 9 partial-index rewrites; R2 TTL-cached telemetry aggregates and active-only identity lookup; R3 governor 60/75/85 % with outcome/audit gating; R4 DML rowsRead accounting. All unit tests (existing + new) passed in owner-verified CI for batch 2. Rollback: env `READ_GUARD=off` or `main` back to `src/worker.mjs`. Still open in R2: status-builder rebuild frequency, `tgInboxStats()` (raw storage), creator-history OR query — need a real `worker.mjs` edit with a checkout.
-

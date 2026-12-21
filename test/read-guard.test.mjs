@@ -112,3 +112,28 @@ test("active-candidate SELECTs are rewritten to the partial index and return exa
   }
   assert.equal(f.guard.hits.activeIndexed, ACTIVE_SELECTS.size);
 });
+
+test("read index reservation is cumulative across indexes and cold starts, then resets at UTC midnight",()=>{
+ const f=fixture(0);
+ f.db.prepare("INSERT INTO state VALUES(?,?)").run("read_index_reservation",JSON.stringify({day:iso(T0).slice(0,10),rows:29999}));
+ f.db.exec("INSERT INTO competitive_candidates VALUES('x','solana','DISCOVERED','1','2','3',NULL,0,'{}')");
+ const install=()=>installReadGuard(new InfraBudget(f.sql,{clock:f.clock}),f.sql,{clock:f.clock,stage:1});
+ const first=install();
+ assert.ok(first.indexes.built.some(x=>x.name==="cc_active_due"));
+ assert.ok(first.indexes.skipped.some(x=>x.name==="cc_archived_seen"));
+ assert.ok(install().indexes.skipped.some(x=>x.name==="cc_archived_seen"));
+ f.advance(86400000);
+ assert.ok(install().indexes.built.some(x=>x.name==="cc_archived_seen"));
+});
+
+test("creator history deduplicates both matching keys and works before and after stage 3",()=>{
+ for(const stage of [1,3]){
+  const f=fixture(stage);
+  const insert=f.db.prepare("INSERT INTO events VALUES(?,?,?,?)");
+  for(let i=0;i<125;i++)insert.run(String(i),"create",iso(T0+i),JSON.stringify({i,creator:i%2?"k":"other",onChainCurve:{creator:i%3?"k":"other"}}));
+  const args=[GUARDED.creatorHistory,"k","k"];
+  const direct=f.db.prepare(args[0]).all("k","k");
+  assert.deepEqual([...f.infra.exec(...args)],direct);
+  assert.equal(f.guard.hits.creatorIndex??0,stage===3?1:0);
+ }
+});

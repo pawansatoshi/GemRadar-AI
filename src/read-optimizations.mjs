@@ -14,17 +14,18 @@ export const READ_INDEXES = Object.freeze([
 ]);
 // Row estimate uses MAX(rowid)-MIN(rowid): O(log n), no table scan.
 export function estimateRows(sql, table) {
-  const r = [...sql.exec(`SELECT MAX(rowid) AS hi,MIN(rowid) AS lo FROM ${table}`)][0];
+  const r = [...sql.exec(`SELECT (SELECT MAX(rowid) FROM ${table}) AS hi,(SELECT MIN(rowid) FROM ${table}) AS lo`)][0];
   return r && r.hi != null ? r.hi - r.lo + 1 : 0;
 }
-export function ensureReadIndexes(sql, maxStage = 1, { maxBuildRows = 30000 } = {}) {
+export function ensureReadIndexes(sql, maxStage = 1, { maxBuildRows = 30000, reserve = () => true } = {}) {
   const built = [], skipped = [];
   for (const { table, stage, sql: stmt } of READ_INDEXES) {
     if (stage > maxStage) continue;
     const name = /IF NOT EXISTS (\w+)/.exec(stmt)[1];
     if ([...sql.exec("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", name)].length) continue;
     const est = estimateRows(sql, table);
-    if (est > maxBuildRows) { skipped.push({ name, estimatedRows: est }); continue; }
+    if (est > maxBuildRows || !reserve(est)) { skipped.push({ name, estimatedRows: est }); continue; }
+    maxBuildRows -= est;
     sql.exec(stmt); built.push({ name, estimatedRows: est });
   }
   return { built, skipped };
@@ -39,6 +40,7 @@ export const Q = Object.freeze({
   // registry counts: one pass over active entries replaces three queries.
   activeCounts: "SELECT COUNT(*) AS active,MIN(due) AS nextDue,COALESCE(SUM(due<=?),0) AS dueNow FROM competitive_candidates WHERE state!='ARCHIVED'",
   archivedStale: "SELECT 1 FROM competitive_candidates WHERE state='ARCHIVED' AND lastSeen<? LIMIT 1",
+  creatorHistory: "SELECT payload FROM events WHERE rowid IN (SELECT rowid FROM events INDEXED BY events_creator WHERE kind='create' AND json_extract(payload,'$.creator')=? UNION SELECT rowid FROM events INDEXED BY events_curve_creator WHERE kind='create' AND json_extract(payload,'$.onChainCurve.creator')=?) ORDER BY observed DESC,rowid LIMIT 100",
   eventsByMint: "SELECT payload FROM events WHERE json_extract(payload,'$.mint')=? ORDER BY observed DESC LIMIT 1",
   alphaKnown: "SELECT k FROM alpha_baselines WHERE k IN (SELECT value FROM json_each(?))",
 });

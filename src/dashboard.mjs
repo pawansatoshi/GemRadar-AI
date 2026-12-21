@@ -284,7 +284,10 @@ table.intel-table th.sticky-col{background:var(--surface-2);z-index:3}
 
 /* Token & Ranking Cards */
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.cards>*{content-visibility:auto}
+.cards>*{content-visibility:auto;contain-intrinsic-size:auto 240px}
+body[data-ranking="true"] .cards>*{content-visibility:visible}
+table.intel-table td:last-child{position:sticky;inset-inline-end:0;z-index:3;background:var(--surface)}
+table.intel-table .sticky-col{max-width:clamp(105px,32vw,230px);overflow-wrap:anywhere}
 .titleline,.actions,.range{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .mint{font-family:var(--font-mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:4px 0}
 .risk{font-size:12px;color:var(--warning);border:1px solid var(--edge-strong);background:var(--surface-2);border-radius:6px;padding:3px 8px;font-weight:600}
