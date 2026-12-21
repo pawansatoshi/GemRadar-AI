@@ -159,3 +159,13 @@ test("full alarm cost paces repeated research through the UTC day without touchi
  }
  assert.ok(passes>250&&f.clock()>=nextUtc(base));
 });
+
+test("an expensive recovery pass uses the existing mixed coverage pace exactly once",()=>{
+ const f=fixture();
+ f.setTime(Date.parse('2026-12-17T16:17:00Z'));
+ f.sql.exec("INSERT INTO state VALUES(?,?)","infra_write_lease_v6",JSON.stringify({day:"2026-12-17",reserved:33384,cost:182,venueCost:43}));
+ const m=new InfraBudget(f.sql,{clock:f.clock}),s=m.status();
+ assert.equal(s.mode,"recovery-only");
+ assert.equal(m.workDelay({...s,spentUnits:s.spentUnits-178}),m.pace().delayMs);
+ assert.ok(m.workDelay(s)>300000&&m.workDelay(s)<480000);
+});

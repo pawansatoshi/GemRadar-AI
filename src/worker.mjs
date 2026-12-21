@@ -1,4 +1,4 @@
-import {admitBitget,usage as bitgetUsage} from './bitget-budget.mjs';
+import {admitBitget,admitChart,usage as bitgetUsage} from './bitget-budget.mjs';
 import {scanMarkets,applyWarnings,researchCandidates} from './bitget-scanner.mjs';
 import {marketFeed} from './markets.mjs';
 import {priorityDelay,priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
@@ -232,7 +232,7 @@ export class Radar {
       if(wait)await new Promise(r=>setTimeout(r,wait));
       const execNow=Date.now();
       if(host==="bopenapi.bgwapi.io"){
-        const allowance=admitBitget(this,execNow);
+        const allowance=healthKey==="bitget-chart"?admitChart(this,execNow):admitBitget(this,execNow);
         if(!allowance.ok)return {...allowance,at:new Date(execNow).toISOString()};
       }
       this.hostAdaptiveBudget.set(host,admission.state);
@@ -2436,14 +2436,14 @@ export class Radar {
       if(budget.charged>=budget.limit){
         return json({ok:false,state:"budget-capped",reason:"Daily Bitget request budget reached; cached candles preserved.",period,candles:hit?.payload?.candles??[]});
       }
-      // Public chart reads must leave prepaid calls for the scheduled refresh.
+      // Chart admissions reserve a single persistent call, even after eviction.
       // Only cache misses for known assets are allowed to reach Bitget.
       const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
         ({solana:"sol",ethereum:"eth",bsc:"bnb"})[m.network]===normChain)||
         this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract);
       const infra=this.infra.status();
       if(!tracked||this.settings().paused||infra.overrun||infra.spentUnits+512>=infra.coverageLimit||
-         this.bitgetLease?.day!==budget.day||this.bitgetLease.left<3||this.chartNext>nowMs)
+         this.chartNext>nowMs)
         return json({ok:false,state:"deferred",candles:[]});
       this.chartNext=nowMs+60000;
       const res=await this.runAdapter("bitget-chart","bopenapi.bgwapi.io",({now,prior})=>
@@ -2451,6 +2451,7 @@ export class Radar {
       const payload=res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
         ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
         :{ok:false,state:res?.state??"unavailable",reason:res?.reason??"Bitget getKline returned fewer than 2 OHLCV bars for this token/timeframe.",period,at:new Date(nowMs).toISOString(),candles:[]};
+      if(!payload.ok)return json(payload);
       if(this.klineCache.size>=100){const oldest=this.klineCache.keys().next().value;if(oldest)this.klineCache.delete(oldest);}
       this.klineCache.set(cacheKey,{at:nowMs,payload});
       return new Response(JSON.stringify(payload),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});

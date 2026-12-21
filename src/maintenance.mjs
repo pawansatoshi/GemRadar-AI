@@ -78,6 +78,8 @@ function marketMark(e,m,extra=null){
    twitter:socialClaims.socials?.find(x=>x.type==="twitter")?.url,
    telegram:socialClaims.socials?.find(x=>x.type==="telegram")?.url}}:{}),
   ...(providerSocial?{providerSocial}:{}),
+  ...(/Bitget/i.test(m.source??"")?{providerShares:{at:market.checkedAt,top10:extra?.top10HolderPct??null,
+    dev:extra?.devHolderPct??null,insider:extra?.insiderPct??null,sniper:extra?.sniperPct??null}}:{}),
   ...(extra?.warningAt?{warningAt:extra.warningAt}:{}),
   ...(extra?.insiderPct!=null?{insiderPct:extra.insiderPct}:{}),
   ...(extra?.sniperPct!=null?{sniperPct:extra.sniperPct}:{}),
