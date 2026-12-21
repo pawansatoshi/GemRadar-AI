@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GemRadar AI</title>
+  <meta name="description" content="GemRadar AI — security-first token discovery and research across Bitget Web3 markets.">
+  <meta name="theme-color" content="#0A0B0E">
+  <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="GemRadar AI">
+  <meta property="og:title" content="GemRadar AI — Discover. Research. Verify.">
+  <meta property="og:description" content="AI-powered multi-chain token intelligence and security verification across Bitget Web3 markets.">
+  <meta property="og:image" content="/brand/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@GemRadar_AI">
+  <meta name="twitter:image" content="/brand/og-image.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var t=JSON.parse(localStorage.getItem("gr:theme"));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <a id="ticker" class="ticker" href="#/gradar"><img src="/brand/GemRadarAI-PumpFun-Token.webp" alt="" width="26" height="26"><strong>$GRADAR</strong><span id="quote">Checking launch status…</span> →</a>
+  <div role="status" id="connection"></div>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Primary">
+      <a class="brand" href="#/explore"><img class="logo" src="/brand/favicon.svg" alt=""> GemRadar <small>AI</small></a>
+      <nav class="side-nav">
+        <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span> Explore</a>
+        <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span> Research</a>
+        <a data-nav="movers" href="#/movers"><span aria-hidden="true">↗</span> Movers</a>
+        <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span> Saved <em class="badge" data-saved-count hidden></em></a>
+        <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span> Alerts</a>
+      </nav>
+      <div class="side-sec">
+        <a href="#/gradar" data-nav="gradar">$GRADAR</a>
+        <a href="#/methodology">Methodology</a>
+        <button class="linklike" data-theme-toggle><span data-theme-label>Light mode</span></button>
+      </div>
+      <div class="official" aria-label="Official channels">
+          <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X</a>
+          <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram bot</a>
+          <a href="https://github.com/pawansatoshi/GemRadar-AI" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      <p class="side-foot faint">Research, not financial advice. GemRadar never connects a wallet or trades for you.</p>
+    </aside>
+
+    <header class="topbar">
+      <a class="brand" href="#/explore"><img class="logo" src="/brand/favicon.svg" alt=""> GemRadar <small>AI</small></a>
+      <button class="icon-btn" data-menu-open aria-label="Open menu" aria-controls="menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </header>
+
+    <div class="stage">
+      <main id="main" class="main" tabindex="-1"></main>
+      <footer><a href="/brand/GemRadarAI-Brand-Kit.zip" download>Media Kit</a>
+        <a href="#/methodology">Methodology</a><a href="/privacy.html">Privacy</a>
+        <a href="https://t.me/GemRadarPawanBot">Telegram</a>
+      </footer>
+    </div>
+  </div>
+
+  <nav class="tabbar" aria-label="Primary">
+    <a data-nav="explore" href="#/explore"><span aria-hidden="true">◎</span>Explore</a>
+    <a data-nav="research" href="#/research"><span aria-hidden="true">◆</span>Research</a>
+    <a data-nav="movers" href="#/movers"><span aria-hidden="true">↗</span>Movers</a>
+    <a data-nav="saved" href="#/saved"><span aria-hidden="true">★</span>Saved<em class="badge" data-saved-count hidden></em></a>
+    <a data-nav="alerts" href="#/alerts"><span aria-hidden="true">◉</span>Alerts</a>
+  </nav>
+
+  <div id="menu" class="menu" hidden>
+    <div class="scrim"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="sheet-head"><b>Menu</b><button class="icon-btn" data-menu-close aria-label="Close menu">✕</button></div>
+      <a href="#/gradar" data-nav="gradar">$GRADAR</a>
+      <a href="#/methodology">Methodology</a>
+      <a href="https://x.com/GemRadar_AI" target="_blank" rel="noopener">X · @GemRadar_AI</a>
+      <a href="https://t.me/GemRadarPawanBot" target="_blank" rel="noopener">Telegram AI bot</a>
+
+      <button class="linklike" data-theme-toggle><span data-theme-label>Light mode</span></button>
+      <p class="faint small">Research, not financial advice.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>

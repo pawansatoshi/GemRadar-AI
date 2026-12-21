@@ -55,3 +55,55 @@ test('only current server decisions can rank, even when scanner has market data'
   assert.equal(marketFeed(top,{}, {},now+1000).views.top.length,0);
   assert.equal(marketFeed(top,{flagged:{'sol:A':now}}, {},now).views.top.length,0);
 });
+
+import {admitBitget,dailyLimit,usage} from '../src/bitget-budget.mjs';
+test('aggregate cap paces all callers, forfeits leases on restart and resets at UTC midnight',()=>{
+  let stored;
+  const make=()=>({get:()=>stored,put:(_,value)=>{stored=value;},env:{}});
+  let radar=make();
+  assert.equal(dailyLimit({BITGET_DAILY_CALLS:'99999'}),1008);
+  assert.equal(dailyLimit({BITGET_DAILY_CALLS:'oops'}),0);
+  assert.equal(usage(radar,now).limit,1008);
+  for(let i=0;i<6;i++)assert.equal(admitBitget(radar,now).ok,true);
+  assert.equal(admitBitget(radar,now).ok,false);
+  radar=make();
+  assert.equal(usage(radar,now).charged,8);
+  const end=now+86400000-1;
+  for(let i=8;i<1008;i++)assert.equal(admitBitget(radar,end).ok,true);
+  assert.equal(admitBitget(make(),end).ok,false);
+  assert.equal(admitBitget(make(),end+1).ok,true);
+  radar.env.BITGET_DAILY_CALLS='0';
+  assert.equal(admitBitget(radar,end+1).ok,false);
+});
+test('429 preserves observations and respects provider retry time',async()=>{
+  const old={rows:[{chain:'base',contract:'a',points:[[now-1,1]]}],discoveryDue:now+300000};
+  const s=await collect(old,env,now,async()=>({ok:false,http:429,retryAt:now+3600000}));
+  assert.equal(s.next,now+3600000);
+  assert.deepEqual(s.rows,old.rows);
+  assert.equal(await collect(s,env,now+300000,assert.fail),s);
+});
+import {Radar} from '../src/worker.mjs';
+test('shared host quota covers core, risk and discovery before network I/O',async()=>{
+  const state=new Map();
+  const radar={env:{BITGET_DAILY_CALLS:'0'},get:k=>state.get(k),put:(k,v)=>state.set(k,v)};
+  let calls=0;
+  for(const name of ['bitget-web3','bitget-explore']){
+    const result=await Radar.prototype.runAdapter.call(radar,name,'bopenapi.bgwapi.io',async()=>{calls++;return {ok:true}});
+    assert.equal(result.reason,'Local Bitget budget');
+  }
+  assert.equal(calls,0);
+});
+test('overlapping duplicate batches share a single request',async()=>{
+  let calls=0;
+  const radar={env:{},runAdapter:async()=>{calls++;return {ok:true,items:[]};}};
+  const send=()=>Radar.prototype.bitgetBatchShared.call(radar,[{chain:'solana',mint:'abc'}]);
+  await Promise.all([send(),send()]);
+  assert.equal(calls,1);
+  assert.equal((await send()).cacheHit,true);
+});
+test('cached legacy evidence cannot substitute for an expired public decision',()=>{
+  const row={network:'solana',mint:'A',autonomousQualified:true,publicExpiresAt:now-1,qualified:true,decision:{state:'eligible',expires:now+30000}};
+  const top={publicTop10:[row],allCandidates:[row],views:{all:{gems:[row]}}};
+  assert.equal(marketFeed(top,{}, {},now).views.top.length,0);
+  assert.equal(marketFeed(top,{}, {},now).views.gems.length,1);
+});

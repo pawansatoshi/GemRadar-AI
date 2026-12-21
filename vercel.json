@@ -4,12 +4,12 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/snapshot",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/snapshot"
+      "source": "/api/markets",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/markets"
     },
     {
-      "source": "/api/events",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/events"
+      "source": "/api/snapshot",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/snapshot"
     },
     {
       "source": "/api/miniapp/verify",
@@ -22,10 +22,6 @@
     {
       "source": "/api/token",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/token"
-    },
-    {
-      "source": "/api/news",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/news"
     },
     {
       "source": "/api/admin/session",
@@ -147,6 +143,36 @@
         {
           "key": "Content-Type",
           "value": "application/javascript; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/api/markets",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=15, s-maxage=30"
+        }
+      ]
+    },
+    {
+      "source": "/owner(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         }
       ]
     }

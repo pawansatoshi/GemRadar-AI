@@ -66,3 +66,21 @@ test("guarded status rebuilds reuse descriptive histories without freezing the n
   await load();
   assert.equal(reads,40);
 });
+
+test("markets is a read-only shared projection with no private state, credentials or technical diagnostics",async()=>{
+  const {ctx:c}=ctx();
+  const radar=new entry.Radar(c,{PREVIEW_MODE:true,ADMIN_API_TOKEN:"must-never-appear"});
+  const now=Date.now();
+  radar.put("bitget_explore_v1",{rows:[{chain:"base",contract:"abc",symbol:"ONE",points:[[now,1]]}],calls:9});
+  const env={RADAR:{get:()=>({fetch:url=>radar.fetch(new Request(url))}),idFromName:x=>x}};
+  const url="https://gemradar-ai.vercel.app/api/markets";
+  const response=await entry.default.fetch(new Request(url),env);
+  assert.equal(response.status,200);
+  const feed=await response.json();
+  assert.equal(feed.rows[0].symbol,"ONE");
+  assert.equal(feed.networks.length,36);
+  assert.doesNotMatch(JSON.stringify(feed),/must-never-appear|providerHealth|telegram_updates|chat_id|infrastructure|scanner|budget/i);
+  radar.top10=()=>assert.fail("A second browser must reuse the same feed");
+  assert.deepEqual(await (await entry.default.fetch(new Request(url),env)).json(),feed);
+  assert.equal((await entry.default.fetch(new Request(url,{method:"POST"}),env)).status,405);
+});

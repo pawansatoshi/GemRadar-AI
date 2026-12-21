@@ -1,8 +1,5 @@
 name: Bitget read-only coverage
 on:
-  push:
-    branches: [integration/netlify-bitget]
-    paths: [scripts/check-bitget.mjs, src/bitget-scanner.mjs, .github/workflows/bitget-coverage.yml]
   workflow_dispatch:
 permissions:
   contents: read

@@ -27,7 +27,9 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Render viewports, RTL, interactive charts, and verify interactions across browsers
         run: |
+          npm run build
           for b in chromium firefox webkit; do
             BROWSER="$b" node scripts/verify-alpha-browser.mjs
+            BROWSER="$b" node scripts/verify-product.mjs
           done
 

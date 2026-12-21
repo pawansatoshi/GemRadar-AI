@@ -4,6 +4,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker, { Radar } from "./src/worker.mjs";
 
+const WEB_ROOT=path.resolve("web");
+const WEB_ASSETS=new Map(["index.html","assets/app.js","assets/app.css","assets/base.css","owner/index.html","owner/owner.js"].map(f=>["/"+f,f]));
+WEB_ASSETS.set("/","index.html");
+WEB_ASSETS.set("/owner/","owner/index.html");
+WEB_ASSETS.set("/owner","owner/index.html");
 const BRAND_ROOT = path.resolve("brand-assets");
 const CLIENT_ROOT = path.resolve("src/client");
 const CLIENT_ASSET_MAP = new Map([
@@ -22,6 +27,7 @@ const ROOT_ASSET_MAP = new Map([
   ["/manifest.webmanifest", "manifest.webmanifest"],
 ]);
 const MIME_TYPES = {
+  ".css":"text/css;charset=utf-8",
   ".png": "image/png",
   ".webp": "image/webp",
   ".svg": "image/svg+xml;charset=utf-8",
@@ -36,7 +42,10 @@ const MIME_TYPES = {
 function serveBrandAsset(url, isHead, res) {
   let root = BRAND_ROOT;
   let rel = null;
-  if (CLIENT_ASSET_MAP.has(url.pathname)) {
+  if(WEB_ASSETS.has(url.pathname)||url.pathname.startsWith("/token/")){
+    root=WEB_ROOT;
+    rel=WEB_ASSETS.get(url.pathname)??"index.html";
+  } else if (CLIENT_ASSET_MAP.has(url.pathname)) {
     root = CLIENT_ROOT;
     rel = CLIENT_ASSET_MAP.get(url.pathname);
   } else if (ROOT_ASSET_MAP.has(url.pathname)) {

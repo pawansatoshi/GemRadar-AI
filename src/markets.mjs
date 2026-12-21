@@ -6,7 +6,7 @@ const number=x=>Number.isFinite(x)?x:null;
 
 export function marketFeed(top,scan={},marks={},now=Date.now()){
   const rows=new Map();
-  for(const e of scan.rows??[]){
+  for(const e of [...(scan.retained??[]),...(scan.rows??[])]){
     if(!e.points?.length)continue;
     const [at,price]=e.points.at(-1);
     const previous=e.points.findLast(p=>p[0]<=at-300000&&p[0]>=at-330000);
@@ -28,7 +28,7 @@ export function marketFeed(top,scan={},marks={},now=Date.now()){
     }
   }
   for(const e of top.allCandidates??[]){
-    if(!tags[e.network]||e.isPoolContract)continue;
+    if(!tags[e.network]||e.isPoolContract||!/^[-\w:.]{1,128}$/.test(e.mint))continue;
     const m=e.alpha?.market,mark=marks[e.key],key=id(e),prior=rows.get(key);
     const at=Date.parse(m?.at);
     const points=(mark?.sampleHistory??[]).filter(p=>p.venue===m?.venue&&p.price>0&&Date.parse(p.at)<at)
@@ -41,13 +41,13 @@ export function marketFeed(top,scan={},marks={},now=Date.now()){
       at:number(at),price:number(m?.price),source:m?.source??null,liq:number(m?.liquidity),
       mcap:m?.valuationKind==='market cap'?number(m.valuation):null,ch5m:number(m?.change5m),
       vol24:Date.parse(mark?.liveMarket?.checkedAt)===at?number(mark.liveMarket.volume24h):null,
-      points,links,until,status:blocked?'fail':until?'pass':e.reasonCodes?.length?'warn':'missing',
+      points,links,reviewed:Boolean(e.review?.reviewMethod&&Date.parse(e.review.checkedAt)>now-86400000),until,status:blocked?'fail':until?'pass':e.reasonCodes?.length?'warn':'missing',
       reason:e.alpha?.critical?.[0]??(scan.flagged?.[key]?'Bitget risk or warning recorded':e.nextAction),
       score:number(e.alpha?.rankScore),signals:['security','growth','entry','confidence'].map(k=>number(e.alpha?.scores?.[k]?.score))};
-    if(prior&&!(at>=prior.at)&&!until)Object.assign(row,prior,{status:row.status,reason:row.reason});
+    if(prior&&!(at>=prior.at)&&!until)Object.assign(row,prior,{status:row.status,reason:row.reason,reviewed:false});
     rows.set(key,row);
   }
   for(const name in views)views[name]=views[name].filter(x=>rows.get(x.id)?.status==='pass').slice(0,10);
-  return {at:top.at,networks,views,rows:[...rows.values()],scanner:{status:scan.status??'waiting',checked:scan.checked,calls:scan.calls,coverage:scan.coverage},
+  return {at:top.at,networks,views,rows:[...rows.values()],slower:scan.status==='degraded',
     events:(top.decisions??[]).slice(0,30).map(({at,code,key,reason})=>({at,code,key,reason}))};
 }

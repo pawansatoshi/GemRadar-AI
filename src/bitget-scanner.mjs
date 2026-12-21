@@ -97,6 +97,7 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
   const result=await request(prefix+(discover?'historical-coins':'coin/batchGetFullInfo'),
     discover?{createTime:stamp,limit:100}:{list:old.rows.map(identity)},env,{now,timeout:6000});
   if(!result.ok){
+    if(['deferred','cooldown','unconfigured'].includes(result.state))state.calls=calls;
     state.next=Math.max(next,result.retryAt||0,now+([401,403,429].includes(result.http)?30:5)*minute);
     return state;
   }
@@ -106,6 +107,8 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     const fresh=unique(result.data.tokenList.map(identity).filter(Boolean)).filter(r=>!previous.has(key(r)));
     const room=1000-Object.keys(old.flagged??{}).length;
     const pool=[...(room>=50?fresh:[]),...previous.values()];
+    // Retain the last batch while its successors await initial pricing.
+    state.retained=(old.rows??[]).filter(r=>r.points?.length);
     // Give each represented network a slot before filling by recency.
     const queues=networks.map(n=>pool.filter(r=>r.chain===n.chain));
     const rows=[];
@@ -138,9 +141,12 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     if(!m)return out;
     const {priceUsd,marketCap,liquidityUsd,volume24h}=m.liveMarket;
     coverage.priced++;
-    return {...out,name:m.name,symbol:m.symbol,marketCap,liquidityUsd,volume24h,
+    const address=item.market?.pairs?.[0]?.pool_address;
+    const pool=typeof address==='string'&&(/^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/.test(address))?address:null;
+    return {...out,pool,name:m.name,symbol:m.symbol,marketCap,liquidityUsd,volume24h,
       points:[...(row.points??[]),[now,priceUsd]].slice(-60)};
   });
+  if(coverage.priced)state.retained=[];
   state.coverage=coverage;
   state.flagged=flagged;
   if(coverage.priced===coverage.requested&&coverage.audited===coverage.requested)state.status='ok';
@@ -172,4 +178,22 @@ export function applyWarnings(rows,flagged){
     const at=flagged[tag[row.network]+':'+row.mint];
     if(at)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:'Bitget FullInfo',checkedAt:new Date(at).toISOString()};
   }
+}
+
+// Only the chains with independent authority and exit verification can enter
+// the existing research queue. Discovery alone never supplies those facts.
+export function researchCandidates(state,now){
+  const supported={sol:'solana',eth:'ethereum',bnb:'bsc'};
+  const rows=[];
+  for(const r of state?.rows??[]){
+    const network=supported[r.chain];
+    const [at,priceUsd]=r.points?.at(-1)??[];
+    if(!network||!r.pool||state.flagged?.[key(r)]||!(priceUsd>0&&at<=now&&now-at<180000))continue;
+    const checkedAt=new Date(at).toISOString();
+    rows.push({network,mint:r.contract,name:r.name,symbol:r.symbol,kind:'provider-pool',observedAt:checkedAt,
+      liveMarket:{priceUsd,checkedAt,pairAddress:r.pool,source:'Bitget Web3 FullInfo',marketCap:r.marketCap,liquidityUsd:r.liquidityUsd,volume24h:r.volume24h},
+      providerSocial:{links:Object.values(r.links??{}),source:'Bitget Web3 FullInfo',checkedAt}});
+    if(rows.length===6)break;
+  }
+  return rows;
 }

@@ -1,4 +1,5 @@
-import {scanMarkets,applyWarnings} from './bitget-scanner.mjs';
+import {admitBitget,usage as bitgetUsage} from './bitget-budget.mjs';
+import {scanMarkets,applyWarnings,researchCandidates} from './bitget-scanner.mjs';
 import {marketFeed} from './markets.mjs';
 import {priorityDelay,priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
 import {curveBatch} from "./venue-coverage.mjs";
@@ -229,6 +230,10 @@ export class Radar {
     try{
       if(wait)await new Promise(r=>setTimeout(r,wait));
       const execNow=Date.now();
+      if(host==="bopenapi.bgwapi.io"){
+        const allowance=admitBitget(this,execNow);
+        if(!allowance.ok)return {...allowance,at:new Date(execNow).toISOString()};
+      }
       this.hostAdaptiveBudget.set(host,admission.state);
       this.hostLastRequest.set(host,execNow);
       const lastFlush=this.hostBudgetFlushAt.get(host)??0;
@@ -265,7 +270,12 @@ export class Radar {
     this.bitgetBatchCache??=new Map();
     const cached=this.bitgetBatchCache.get(cacheKey);
     if(cached&&now-cached.at<ttlMs)return {...cached.result,cacheHit:true};
-    const result=await this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior,timeout}));
+    this.bitgetInFlight??=new Map();
+    if(this.bitgetInFlight.has(cacheKey))return this.bitgetInFlight.get(cacheKey);
+    const pending=this.runAdapter("bitget-web3","bopenapi.bgwapi.io",({now:bgNow,prior})=>bitgetMultiChainBatch(clean,this.env,{now:bgNow,prior,timeout}));
+    this.bitgetInFlight.set(cacheKey,pending);
+    let result;
+    try{result=await pending;}finally{this.bitgetInFlight.delete(cacheKey);}
     if(result?.ok){
       if(this.bitgetBatchCache.size>6)this.bitgetBatchCache.clear();
       this.bitgetBatchCache.set(cacheKey,{at:now,result});
@@ -298,6 +308,7 @@ export class Radar {
     return Object.fromEntries(["helius-rpc","alchemy-solana","alchemy-bsc","alchemy-ethereum","bitget-web3","goplus-solana","goplus-bsc","goplus-ethereum","dex-profiles","dex-sol-quote","dex-sol-research","dex-market-solana","dex-market-bsc","dex-market-ethereum","gecko-bsc","gecko-ethereum","jupiter-recent","jupiter-audit","jupiter-quote","jupiter-competitive","honeypot-bsc","honeypot-ethereum","competitive-solana","competitive-bsc","competitive-ethereum","alpha-history-solana","alpha-history-bsc","alpha-history-ethereum","alpha-history-jupiter"].map(k=>[k,this.get("provider_health_"+k)]));
   }
   async profileScan(){
+    if(this.env?.BITGET_WEB3_API_KEY&&this.env.BITGET_WEB3_API_SECRET)return;
     if(this.profileRunning||this.settings().paused||Date.now()-(this.get("profile_discovery_attempt")??0)<180000)return;
     this.profileRunning=true;this.put("profile_discovery_attempt",Date.now());
     const status={at:new Date().toISOString(),state:"ok",chains:{}};
@@ -385,7 +396,7 @@ export class Radar {
     return res;
   }
   async evmScan(){
-    const geckoReady=(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=Date.now();
+    const geckoReady=!this.env?.BITGET_WEB3_API_KEY&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=Date.now();
     if(this.evmRunning||this.settings().paused)return;
     if(geckoReady&&Date.now()-(this.get("evm_attempt")??0)<90000)return;
     if(!geckoReady&&Date.now()-(this.get("evm_enrich_attempt")??0)<90000)return;
@@ -528,7 +539,10 @@ export class Radar {
   discoveryRows(){
     const raw=[...this.sql.exec("SELECT payload FROM events ORDER BY observed DESC LIMIT 100")].map(x=>JSON.parse(x.payload));const unique=new Map();for(const e of raw){const old=unique.get(e.mint);if(!old||Date.parse(e.checkedAt??e.observedAt??0)>Date.parse(old.checkedAt??old.observedAt??0))unique.set(e.mint,e);}const sol=[...unique.values()].slice(0,60).map(e=>this.enrichDisplay(e));
     const evm=[...this.sql.exec("SELECT payload FROM evm_pools ORDER BY observed DESC LIMIT 60")].map(x=>evmDisplay(this.withPublicSocial(JSON.parse(x.payload))));
-    return [...sol,...evm,...(this.get("profile_discovery_rows")??[])];
+    const profiles=this.env?.BITGET_WEB3_API_KEY&&this.env.BITGET_WEB3_API_SECRET
+      ?researchCandidates(this.get("bitget_explore_v1"),Date.now())
+      :(this.get("profile_discovery_rows")??[]);
+    return [...sol,...evm,...profiles];
   }
   competitiveConfig(){return {...V4_CONFIG,strict:true};}
   competitivePrevious(){return this.get("competitive_snapshot")??this.get("alpha_snapshot")??{};}
@@ -716,7 +730,7 @@ export class Radar {
       if(!result.ok&&chain==="solana"&&jupReady&&Date.now()<task.deadline){const fallback=await this.providerJSON("jupiter-competitive","https://api.jup.ag/tokens/v2/search?query="+mints.join(","),Array.isArray);if(fallback.ok){result=fallback;source="Jupiter aggregate";}else if(fallback.retryAt&&(!result.retryAt||fallback.retryAt<result.retryAt))result={...result,retryAt:fallback.retryAt};}
     }
     // When Bitget misses or cools, run bounded extra DexScreener batches for the other chains' Hot stale tokens so BNB/ETH/SOL never starve.
-    if(dexReady&&!bgMultiHits.size&&Date.now()<task.deadline-3000){
+    if(!bitgetReady&&dexReady&&!bgMultiHits.size&&Date.now()<task.deadline-3000){
       for(const otherChain of chains.filter(c=>c!==chain)){
         if((this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>Date.now()||Date.now()>=task.deadline-2000)break;
         const otherMints=hotOrdered.filter(e=>e.network===otherChain&&!bgMultiHits.has(otherChain+":"+(otherChain==="solana"?e.mint:e.mint.toLowerCase()))).slice(0,20).map(e=>e.mint);
@@ -1105,7 +1119,7 @@ export class Radar {
         }
         return;
       }
-      const now=Date.now(),paused=this.settings().paused,solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
+      const now=Date.now(),paused=this.settings().paused,solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!priorityEnabled&&(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
       const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
       // Commands first; isolate each Telegram task so an announcement batch cannot starve interactive replies.
@@ -1379,7 +1393,7 @@ export class Radar {
         }
         let priority=researchPriority(e,Date.now(),opts);
         if(!priority.deepAllowed){
-          if(metadataProbes<2&&(!e.metadataProbeAt||Date.now()-Date.parse(e.metadataProbeAt)>=1800000)){
+          if(!this.env?.BITGET_WEB3_API_KEY&&metadataProbes<2&&(!e.metadataProbeAt||Date.now()-Date.parse(e.metadataProbeAt)>=1800000)){
             metadataProbes++;e.metadataProbeAt=new Date().toISOString();
             try{
               const asset=await this.read("getAsset",{id:e.mint});
@@ -1440,7 +1454,7 @@ export class Radar {
           e.top10TokenAccountsPct=accountConcentration(largest,supply);
           e.insiderPct=null;e.sniperPct=null;e.bundlerPct=null;e.utilityVerified=false;e.largestAccounts=Array.isArray(largest?.value)?largest.value.slice(0,10).map(a=>({address:a.address,amount:a.amount})):null;
           try{
-            const market=e.market?null:await this.providerJSON("dex-sol-research","https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,Array.isArray);
+            const market=e.market||e.liveMarket?.priceUsd>0?null:await this.providerJSON("dex-sol-research","https://api.dexscreener.com/token-pairs/v1/solana/"+e.mint,Array.isArray);
             if(market?.ok){e.market=marketEvidence(market.data,e.mint,Date.parse(market.at));if(e.market)this.sql.exec("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,?)",e.mint,e.market.checkedAt,e.market.priceUsd,e.market.marketCap,e.market.liquidityUsd);}
           }catch{}
           if(e.authorities)enriched++;
@@ -1475,12 +1489,12 @@ export class Radar {
               e.holders={complete:false,top10OwnerPct:e.top10NonCurveAccountsPct??e.top10TokenAccountsPct,creatorHoldingPct:e.creatorHoldingPct,source:"SPL largest non-curve accounts fallback (partial)"};
             }
             try{
-              const asset=(!e.metadataClaims?.checkedAt||Date.now()-Date.parse(e.metadataClaims.checkedAt)>=3600000)?await this.read("getAsset",{id:e.mint}):null;
-              if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,links.github,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(uri&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}
+              const asset=!this.env?.BITGET_WEB3_API_KEY&&(!e.metadataClaims?.checkedAt||Date.now()-Date.parse(e.metadataClaims.checkedAt)>=3600000)?await this.read("getAsset",{id:e.mint}):null;
+              if(asset?.id===e.mint){const links=asset.content?.links??{},md=asset.content?.metadata??{};const label=metadataName(asset,e.mint);if(label&&!e.name)e.name=label;e.metadataClaims={name:typeof md.name==="string"?md.name.slice(0,80):null,description:typeof md.description==="string"?md.description.slice(0,300):null,checkedAt:new Date().toISOString(),links:[links.external_url,links.website,links.twitter,links.x,links.telegram,links.discord,md.external_url,md.website,md.twitter,md.x,md.telegram,md.discord,links.github,md.github].filter(x=>typeof x==="string").slice(0,12)};const uri=asset.content?.json_uri??e.metadataUri;if(!this.env?.BITGET_WEB3_API_KEY&&uri&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(uri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}}
             }catch{}
           }
           // Mint-bound content can be read on the first confirmed creation, independent of slow DAS holder checks.
-          if(e.transactionConfirmed&&e.metadataUri&&!e.metadataJsonClaims&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(e.metadataUri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}
+          if(!this.env?.BITGET_WEB3_API_KEY&&e.transactionConfirmed&&e.metadataUri&&!e.metadataJsonClaims&&(!e.metadataJsonAt||Date.now()-Date.parse(e.metadataJsonAt)>3600000)){const links=await readMetadata(e.metadataUri);e.metadataJsonAt=new Date().toISOString();if(links.length)e.metadataJsonClaims={links,source:"Mint-bound public IPFS metadata",checkedAt:e.metadataJsonAt};}
           // Independent source review is not inferred from a wallet, name or metadata. No auto-fill.
           e.independentReview=null;e.activity=null;e.creatorHistory=null;e.thirdPartyRisk=(riskFresh(priorRiskEvidence)||priorRiskEvidence?.materialFlag===true)?priorRiskEvidence:null;
           if(e.transactionConfirmed&&e.kind==="create"&&Date.now()-Date.parse(e.chainBlockTime)<3600000&&deep){
@@ -2170,7 +2184,7 @@ export class Radar {
       if(!auth.ok)return json({ok:false,error:auth.error},auth.status??401);
       if(request.method!=="GET"&&!verifyCsrfHeader(request))return json({ok:false,error:"Invalid CSRF header or origin."},403);
       if(path==="/admin/announcements"&&request.method==="GET"){
-        return json({ok:true,...getAdminAnnouncementOverview(this.ctx.storage.sql)});
+        return json({ok:true,...getAdminAnnouncementOverview(this.ctx.storage.sql),bitgetBudget:bitgetUsage(this)});
       }
       if(path==="/admin/announcements/draft"&&request.method==="POST"){
         let body=null;try{body=await boundedJSON(request,32768);}catch{return json({ok:false,error:"Invalid request payload."},400);}
@@ -2396,6 +2410,8 @@ export class Radar {
       this.publicRankCache=top;
       if(path==="/markets"){
         const feed=marketFeed(top,this.get("bitget_explore_v1")??{},this.get("coverage_v71")?.marks,nowMs);
+        const budget=bitgetUsage(this,nowMs);
+        if(budget.charged>=budget.limit)feed.slower=true;
         feed.announcements=listPublishedAnnouncements(this.ctx.storage.sql,5).map(({title,body,publishedAt})=>({title,body,publishedAt}));
         const body=JSON.stringify(feed);
         const headers={"Content-Type":"application/json","Cache-Control":"public, max-age=15, s-maxage=30"};
