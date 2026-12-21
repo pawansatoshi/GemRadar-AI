@@ -49,11 +49,29 @@ function identity(row){
 }
 const minute=60000;
 const prefix='/bgw-pro/market/v3/';
+export function socials(item){
+  const result={};
+  for(const [label,raw,hosts] of [
+    ['Website',item.website],['X',item.twitter,['twitter.com','x.com']],['Telegram',item.telegram,['t.me','telegram.me']]
+  ]){
+    if(typeof raw!=='string'||raw.length>256)continue;
+    try{
+      const url=new URL(raw);
+      const host=url.hostname.replace(/^www\./,'');
+      if(url.protocol!=='https:'||url.username||url.password||url.port||!host.includes('.')||
+        /^[0-9.]+$/.test(host)||host.endsWith('.local')||(hosts&&(!hosts.includes(host)||url.pathname==='/')))continue;
+      result[label]=url.href;
+    }catch{}
+  }
+  return result;
+}
+
 export function snapshot(state={}, now=Date.now()){
   return {networks, status:state.status??'waiting', checked:state.checked??null,
-    rows:(state.rows??[]).map(({chain,contract,symbol,points,holders,audit})=>({
-      chain,contract,symbol,points,holders,
-      stale:!points.length||now-points.at(-1)[0]>4*minute,
+    next:state.next??null, calls:state.calls??0,
+    rows:(state.rows??[]).filter(r=>r.points.length).map(({chain,contract,symbol,points,holders,audit,links})=>({
+      chain,contract,symbol,points,holders,links:links??{},
+      stale:now-points.at(-1)[0]>4*minute,
       risk:audit?.risk?'flagged':audit?.at>now-15*minute?'incomplete':'unknown'
     }))};
 }
@@ -64,13 +82,27 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   if(now<(previous.next??0))return previous;
   const state=structuredClone(previous);
   state.checked=now;
-  state.next=now+2*minute;
+  // Fixed UTC slots avoid skipping every other cycle on cron jitter.
+  const slot=Math.floor(now/(2*minute));
+  const day=Math.floor(now/86400000);
+  if(state.day!==day){state.day=day;state.calls=0;}
+  const limit=Number(env.BITGET_DAILY_CALLS??1008);
+  const cap=Number.isSafeInteger(limit)&&limit>0?Math.min(1008,limit):0;
+  const stride=cap?Math.ceil(1008/cap):720;
+  state.next=(slot+stride)*2*minute;
+  if(!cap||state.calls>=cap){
+    state.next=(day+1)*86400000;state.status='paused';return state;
+  }
   state.status='ok';
   state.rows??=[];
   let blocked=false;
   async function read(path,body){
     if(blocked)return null;
-    const result=await request(prefix+path,body,env,{timeout:6000});
+    if(state.calls>=cap){blocked=true;state.status='paused';return null;}
+    state.calls++;
+    let result;
+    try{result=await request(prefix+path,body,env,{timeout:6000});}
+    catch{result={ok:false};}
     if(result.ok)return result.data;
     state.status='degraded';
     if([401,403,429].includes(result.http)||result.state==='unconfigured'){
@@ -79,8 +111,13 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
     }
     return null;
   }
-  const stamp=new Date(now-10*minute).toISOString().slice(0,19).replace('T',' ');
-  const discovery=await read('historical-coins',{createTime:stamp,limit:100});
+  const period=10*stride*minute;
+  let discovery={tokenList:[]};
+  if(!state.discoveryDue||now>=state.discoveryDue){
+    state.discoveryDue=slot*2*minute+period;
+    const stamp=new Date(now-period).toISOString().slice(0,19).replace('T',' ');
+    discovery=await read('historical-coins',{createTime:stamp,limit:100});
+  }
   if(!Array.isArray(discovery?.tokenList))state.status='degraded';
   const discovered=unique((Array.isArray(discovery?.tokenList)?discovery.tokenList:[]).map(identity).filter(Boolean));
   const old=new Map(state.rows.map(r=>[key(r),r]));
@@ -103,6 +140,7 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
     if(!Number.isFinite(price)||price<=0)continue;
     row.points=[...row.points,[now,price]].slice(-60);
     row.symbol=typeof item.symbol==='string'?item.symbol.slice(0,24):null;
+    row.links=socials(item);
     const holders=num(item.holders);
     row.holders=Number.isSafeInteger(holders)&&holders>=0?holders:null;
     count++;
@@ -110,6 +148,8 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   if(count<rows.length)state.status='degraded';
   if(!count)return state;
   state.rows=rows;
+  if(state.auditDue>now)return state;
+  state.auditDue=slot*2*minute+period;
   const targets=rows.filter(r=>r.points.at(-1)?.[0]===now)
     .sort((a,b)=>(a.attempt||0)-(b.attempt||0)).slice(0,10);
   const audit=await read('coin/security/audits',{source:'bg',list:targets.map(r=>({...identity(r),chain_id:registry.get(r.chain).id}))});
@@ -117,9 +157,9 @@ export async function collect(previous={}, env={}, now=Date.now(), request=bitge
   for(const row of targets){
     row.attempt=now;
     const data=Array.isArray(audit)&&audit.find(x=>identity(x)&&key(identity(x))===key(row));
-    if(!data||data.support!==1||data.checking!==false)continue;
+    if(!data||data.support!==1||data.checking!==false){state.status='degraded';continue;}
     // A market audit cannot prove sellability or creator ownership.
-    row.audit={at:now,risk:!!row.audit?.risk||data.highRisk===true||num(data.riskCount)>0||!!data.riskChecks?.length};
+    row.audit={at:now,risk:!!row.audit?.risk||data.highRisk===true||num(data.highRisk)>0||num(data.riskCount)>0||!!data.riskChecks?.length||num(data.warnCount)>0||!!data.warnChecks?.length};
   }
   return state;
 }

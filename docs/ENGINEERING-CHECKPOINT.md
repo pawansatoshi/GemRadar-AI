@@ -58,3 +58,7 @@ Implemented via `src/worker-entry.mjs` (wrangler `main`) + `read-guard.mjs` + `r
 ## BG1 — base d0c5e93
 Implement isolated Bitget-only scanner and mobile price history without switching production or migrating existing tables.
 BG1 branch feat/bitget-simple. Separate wrangler.bitget.jsonc, src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Lint, 335 Node tests and build passed. Chromium fixture smoke passed 360/412/1280 px. No authenticated trial or production cutover. Next validate quota and discovery ordering in isolation. Rollback by keeping trial flag off.
+
+## BG2 — base 26b379b
+Reduce upstream and browser reads, expose social links and observed movers, validate mobile and desktop.
+BG2 changes in src/bitget-scanner.mjs, src/bitget-trial.mjs, src/simple-page.mjs, wrangler.bitget.jsonc, test/bitget-trial.test.mjs and docs/BITGET-TRIAL.md. Local npm run lint, npm test (337/337), npm run build and Wrangler 4.50 dry run passed. Chromium checks with fixtures and archived observations at 320, 360, 412, 768 and 1280 px passed. UTC day simulation used 1,008 calls. No live account quota, security coverage or 24h uptime verified. Production unchanged. Keep flag disabled pending shared quota validation. Next check production key allowance before trial.
