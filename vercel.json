@@ -5,43 +5,43 @@
   "rewrites": [
     {
       "source": "/api/markets",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/markets"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/markets"
     },
     {
       "source": "/api/snapshot",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/snapshot"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/snapshot"
     },
     {
       "source": "/api/miniapp/verify",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/miniapp/verify"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/miniapp/verify"
     },
     {
       "source": "/api/telegram/webhook",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/telegram/webhook"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/telegram/webhook"
     },
     {
       "source": "/api/token",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/token"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/token"
     },
     {
       "source": "/api/admin/session",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/session"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/admin/session"
     },
     {
       "source": "/api/admin/logout",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/logout"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/admin/logout"
     },
     {
       "source": "/api/admin/announcements",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/announcements"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/admin/announcements"
     },
     {
       "source": "/api/admin/announcements/:action",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/announcements/:action"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/admin/announcements/:action"
     },
     {
       "source": "/api/v1/snapshot",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/snapshot"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/snapshot"
     },
     {
       "source": "/token/:chain/:mint",
@@ -53,7 +53,7 @@
     },
     {
       "source": "/api/candles",
-      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/candles"
+      "destination": "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/candles"
     }
   ],
   "headers": [

@@ -1,0 +1,95 @@
+name: Preview PR21 isolated Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gemradar-pr21-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+      BITGET_WEB3_API_KEY: ${{ secrets.BITGET_WEB3_API_KEY }}
+      BITGET_WEB3_API_SECRET: ${{ secrets.BITGET_WEB3_API_SECRET }}
+      GOPLUS_APP_KEY: ${{ secrets.GOPLUS_APP_KEY }}
+      GOPLUS_APP_SECRET: ${{ secrets.GOPLUS_APP_SECRET }}
+      PROD_ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Embed immutable release
+        run: node -e 'require("fs").writeFileSync("src/build-release.mjs", "export const BUILD_RELEASE="+JSON.stringify(process.env.GITHUB_SHA)+";\n")'
+      - name: Unit tests
+        run: node --test test/*.test.mjs
+      - name: Deploy isolated preview Worker and seed state
+        shell: bash
+        run: |
+          set -eu
+          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID HELIUS_API_KEY ALCHEMY_API_KEY BITGET_WEB3_API_KEY BITGET_WEB3_API_SECRET GOPLUS_APP_KEY GOPLUS_APP_SECRET; do
+            if [ -z "${!key:-}" ]; then echo "$key is missing"; exit 1; fi
+          done
+          umask 077
+          secrets="$(mktemp)"
+          tokenfile="$(mktemp)"
+          trap 'rm -f "$secrets" "$tokenfile"' EXIT
+          python - "$secrets" "$tokenfile" <<'PY'
+          import json, os, secrets, sys
+          req = ("HELIUS_API_KEY","ALCHEMY_API_KEY","BITGET_WEB3_API_KEY","BITGET_WEB3_API_SECRET","GOPLUS_APP_KEY","GOPLUS_APP_SECRET")
+          out = {k: os.environ[k] for k in req}
+          admin = secrets.token_hex(24)
+          out["ADMIN_API_TOKEN"] = admin
+          json.dump(out, open(sys.argv[1], "w"))
+          open(sys.argv[2], "w").write(admin)
+          PY
+          npx --yes wrangler@4 deploy --config wrangler.preview.jsonc --keep-vars --secrets-file "$secrets" --var "RADAR_RELEASE:$GITHUB_SHA"
+          python - "$tokenfile" <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+          base = "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev"
+          for _ in range(12):
+            try:
+              with urllib.request.urlopen(base + "/health", timeout=10) as r:
+                print("preview health", r.status)
+                break
+            except Exception:
+              time.sleep(5)
+          else:
+            raise SystemExit("preview worker did not answer")
+          prod_token = (os.environ.get("PROD_ADMIN_API_TOKEN") or "").strip()
+          if not prod_token:
+            print("production ADMIN_API_TOKEN is not set; preview starts with empty state")
+            raise SystemExit(0)
+          req = urllib.request.Request(
+            "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/export",
+            headers={"X-GemRadar-Admin-Token": prod_token},
+          )
+          try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+              body = r.read()
+          except urllib.error.HTTPError as e:
+            print("production export skipped HTTP", e.code)
+            raise SystemExit(0)
+          print("production export bytes", len(body))
+          token = open(sys.argv[1]).read().strip()
+          req = urllib.request.Request(
+            base + "/api/admin/import?mode=replace",
+            data=body,
+            method="POST",
+            headers={"X-GemRadar-Admin-Token": token, "Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=60) as r:
+            result = json.loads(r.read())
+          print("preview import", result.get("ok"), result.get("restored"))
+          PY
+      - name: Verify preview responses
+        run: |
+          set -eu
+          curl -fsS -o /tmp/preview-markets.json -w 'markets_http=%{http_code}\n' 'https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev/api/markets?limit=2'
+          node -e 'const j=JSON.parse(require("fs").readFileSync("/tmp/preview-markets.json","utf8")); console.log(JSON.stringify({rows:j.rows?.length,page:j.page,views:j.views&&{top:j.views.top?.length,gems:j.views.gems?.length,momentum:j.views.momentum?.length}}))'
