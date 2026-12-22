@@ -999,6 +999,16 @@ export class Radar {
     const pick60=xs=>xs.find(x=>x?.minutes===60)??xs[0]??null;
     return {horizons:HORIZONS.map(minutes=>{const row=counts.find(x=>x.minutes===minutes);return {minutes,total:row?.total??0,observed:row?.observed??0,missing:(row?.total??0)-(row?.observed??0)};}),tracking:[...this.sql.exec("SELECT COUNT(*) AS n FROM alpha_baselines WHERE step<?",HORIZONS.length)][0]?.n??0,mode:"Bounded discovery cohort; exact DEX follow-up within shared free quota; missing outcomes explicit",aggregate:aggregateSummary(this.get("aggregate_outcome_v51")),aggregateStatus:this.get("aggregate_status_v51"),holdout:this.get("alpha_holdout")??[],disagreementAudit:disagreementAuditList,strata:this.get("v71_strata")??[],calibration,driftAudit:drift,frozenDisagreements:this.get("adaptive_frozen_disagreements")??[],paper,benchmark,capabilityAudit:auditCapabilities(),promotionGate:promotionGate({calibration:pick60(calibration),drift:pick60(drift),disagreement:pick60(disagreementAuditList),paper,benchmark}),shadow:this.get("lab_evaluation")?.model??null,status:this.get("alpha_outcome_status")};
   }
+  async refreshRetainedRanking(){
+    if(this.rankingRunning||this.settings().paused)return;
+    this.rankingRunning=true;
+    try{
+      const next=this.top10(),last=this.get("top10_snapshot");
+      this.lastComputedRank=next;
+      const nextTop10={at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))};
+      if(JSON.stringify(nextTop10)!==JSON.stringify(last))this.put("top10_snapshot",nextTop10);
+    }finally{this.rankingRunning=false;}
+  }
   async updateTop10({skipRefresh=false}={}){
     if(this.rankingRunning||this.settings().paused)return;
     const last=this.get("top10_snapshot");if(last&&Date.now()-Date.parse(last.at)<this.infra.status().rankingMs)return;
@@ -1123,6 +1133,9 @@ export class Radar {
         try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands(true);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_poll_err",type:errorCode(e)}));}
         try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
       }
+      // The delivery clock is a real interval; advance it after delivery work so a
+      // due delivery clock cannot re-arm the alarm every watchdog minimum forever.
+      if(isDue(clocks,"delivery",alarmStart))clocks=advanceClock(clocks,"delivery",alarmStart,CLOCK_POLICY.deliveryMs);
       // 1) Market clock: one bounded Bitget batch every 3 minutes. It never waits for research spending.
       if(!paused&&priorityEnabled&&isDue(clocks,"market",Date.now())){
         const nowMs=Date.now();
@@ -1187,7 +1200,7 @@ export class Radar {
         // without new upstream research calls, inside the bounded command reserve.
         if(!paused&&isDue(clocks,"ranking",Date.now())&&this.infra.canCommand()){
           const nowRank=Date.now();
-          try{await this.infra.runCommandScope(160,async()=>{await this.updateTop10({skipRefresh:true});});}
+          try{await this.infra.runCommandScope(64,async()=>{await this.refreshRetainedRanking();});}
           catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"ranking_clock_err",type:errorCode(e)}));}
           clocks=advanceClock(clocks,"ranking",nowRank,CLOCK_POLICY.rankingMs);
         }
