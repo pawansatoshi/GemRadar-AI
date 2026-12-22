@@ -39,6 +39,15 @@ test("exact hydration rejects wrong identity, impossible prices and volume",()=>
  assert.ok(refreshFromPairs(e,[p],now));
  for(const bad of [{chainId:"bsc"},{pairAddress:"bad"},{priceUsd:"Infinity"},{priceUsd:true},{volume:{m5:-1}}])assert.equal(refreshFromPairs(e,[{...p,...bad}],now),null);
 });
+test("Gems remain reviewed-only while Momentum includes risk-cleared autonomous names",()=>{
+ const base={createdAt:new Date(now-60000).toISOString(),alpha:{market:{change5m:3}},rank:1};
+ const reviewed={...base,key:"solana:reviewed",qualified:true,autonomousQualified:true,acceleration:1,decision:{state:"eligible",expires:now+60000}};
+ const auto={...base,key:"solana:auto",qualified:false,autonomousQualified:true,acceleration:5,decision:{state:"watch",expires:0},publicExpiresAt:now+60000};
+ const result=views([reviewed],now,[reviewed,auto]);
+ assert.deepEqual(result.gems.map(x=>x.key),["solana:reviewed"]);
+ assert.deepEqual(result.momentum.map(x=>x.key),["solana:auto","solana:reviewed"]);
+});
+
 test("veto and expiry override rank, momentum and project claims",()=>{
  const t=at(now),base={qualified:true,top10OwnerPct:3,checkedAt:t,priceAt:t,sellCheckedAt:t};
  const market={at:t,venue:"dex:A",price:1,liquidity:9000,source:"DEX Screener",change5m:5};

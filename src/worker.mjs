@@ -30,7 +30,7 @@ import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
 import {commitFinalizedScan,scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
-import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetGetKline,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
+import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetGetKline,aggregateOhlcv,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
 import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
 import {cohortSummary,combinedTop10,rankingReport,rankDetailReport,plainReport,tokenListReport,researchReport,performanceReport} from "./professional-report.mjs";
 import {InfraBudget, BudgetExhausted} from "./infra-budget.mjs";
@@ -203,7 +203,7 @@ export class Radar {
       return record(result);
     }finally{this.providerLocks.delete(host);}
   }
-  async runAdapter(healthKey,host,executor){
+  async runAdapter(healthKey,host,executor,opts={}){
     const now=Date.now();
     if(this.env?.PREVIEW_MODE)return {ok:false,state:"preview-disabled",reason:"Disabled in preview mode",at:new Date(now).toISOString()};
     this.providerLocks??=new Set();
@@ -235,7 +235,7 @@ export class Radar {
       if(wait)await new Promise(r=>setTimeout(r,wait));
       const execNow=Date.now();
       if(host==="bopenapi.bgwapi.io"){
-        const allowance=healthKey==="bitget-chart"?admitChart(this,execNow):admitBitget(this,execNow);
+        const allowance=healthKey==="bitget-chart"?admitChart(this,execNow,opts?.chartKey??null):admitBitget(this,execNow);
         if(!allowance.ok)return {...allowance,at:new Date(execNow).toISOString()};
       }
       this.hostAdaptiveBudget.set(host,admission.state);
@@ -2451,11 +2451,11 @@ export class Radar {
       const chain=(u.searchParams.get("chain")??"").toLowerCase();
       const contract=(u.searchParams.get("contract")??"").trim();
       const rawPeriod=u.searchParams.get("period")??"15m";
-      const period=["1m","5m","15m","30m","1h","4h","1d"].includes(rawPeriod)?rawPeriod:"15m";
+      const period=["1m","5m","15m","30m","1h","4h","1d","7d"].includes(rawPeriod)?rawPeriod:"15m";
       if(!chain||!/^[-\w:.]{1,128}$/.test(contract)){
         return json({ok:false,state:"invalid-input",reason:"Invalid chain or contract",period,candles:[]},400);
       }
-      const normChain={solana:"sol",ethereum:"eth",bsc:"bnb"}[chain]??chain;
+      const normChain={solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"}[chain]??chain;
       const cacheKey=`${normChain}:${contract}:${period}`;
       const nowMs=Date.now();
       const ttl=period==="1m"||period==="5m"?300000:600000;
@@ -2484,18 +2484,22 @@ export class Radar {
       // Chart admissions reserve a single persistent call, even after eviction.
       // Only cache misses for known assets are allowed to reach Bitget.
       const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
-        ({solana:"sol",ethereum:"eth",bsc:"bnb"})[m.network]===normChain)||
+        ({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[m.network]===normChain)||
         this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract);
       const infra=this.infra.status();
+      this.chartNextByKey??={};
+      for(const k of Object.keys(this.chartNextByKey))if(this.chartNextByKey[k]<nowMs-600000)delete this.chartNextByKey[k];
       if(!tracked||this.settings().paused||infra.overrun||infra.spentUnits+512>=infra.coverageLimit||
-         this.chartNext>nowMs)
-        return fallback("deferred","No cached bars available for this interval");
-      this.chartNext=nowMs+60000;
+         (this.chartNextByKey[cacheKey]??0)>nowMs)
+        return fallback("deferred",tracked?"Chart refresh limited; no cached bars for this interval":"No cached bars available for this interval");
+      this.chartNextByKey[cacheKey]=nowMs+60000;
       const pending=(async()=>{
+      const providerPeriod=period==="7d"?"1d":period,providerSize=period==="7d"?14:60;
       const res=await this.runAdapter("bitget-chart","bopenapi.bgwapi.io",({now,prior})=>
-        bitgetGetKline(normChain,contract,period,60,this.env,{now,prior,timeout:6000}));
-      return res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
-        ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
+        bitgetGetKline(normChain,contract,providerPeriod,providerSize,this.env,{now,prior,timeout:6000}),{chartKey:cacheKey});
+      const bars=res?.ok&&Array.isArray(res.candles)?(period==="7d"?aggregateOhlcv(res.candles,7*86400000).slice(-8):res.candles):[];
+      return res?.ok&&bars.length>=2
+        ?{ok:true,state:"ok",source:period==="7d"?"Bitget Web3 getKline · 7-day bars aggregated from daily OHLCV":"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:bars}
         :{ok:false,state:res?.state??"unavailable",reason:res?.reason??"Bitget getKline returned fewer than 2 OHLCV bars for this token/timeframe.",period,at:new Date(nowMs).toISOString(),candles:[]};
       })();
       this.pendingBars.set(cacheKey,pending);
@@ -2519,8 +2523,11 @@ export class Radar {
       return new Response(JSON.stringify(payload),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
     }
     if((path==="/snapshot"||path==="/markets")&&request.method==="GET"){
-      if(path==="/markets"&&this.exploreCache?.expires>Date.now()){
-        return new Response(this.exploreCache.body,{headers:this.exploreCache.headers});
+      const exploreQuery=path==="/markets"?new URL(request.url).search:"";
+      if(path==="/markets"&&this.exploreCache?.key===exploreQuery&&this.exploreCache.expires>Date.now()){
+        const h=this.exploreCache.headers;
+        if(request.headers.get("If-None-Match")===h.ETag)return new Response(null,{status:304,headers:h});
+        return new Response(this.exploreCache.body,{headers:h});
       }
       const cached=this.readSnapshot && Date.now()-this.readSnapshot.at<15000 ? this.readSnapshot.payload : null;
       const nowMs=Date.now();
@@ -2534,9 +2541,28 @@ export class Radar {
         const budget=bitgetUsage(this,nowMs);
         if(budget.charged>=budget.limit)feed.slower=true;
         feed.announcements=listPublishedAnnouncements(this.ctx.storage.sql,5).map(({title,body,publishedAt})=>({title,body,publishedAt}));
+        const u=new URL(request.url);
+        const chainFilter=u.searchParams.get("chain"),statusFilter=u.searchParams.get("status");
+        let rows=feed.rows;
+        if(chainFilter&&chainFilter!=="all")rows=rows.filter(r=>r.chain===chainFilter);
+        if(statusFilter==="pass")rows=rows.filter(r=>r.status==="pass");
+        else if(["risk","rejected","fail"].includes(statusFilter))rows=rows.filter(r=>r.status==="fail");
+        else if(statusFilter==="warn")rows=rows.filter(r=>r.status==="warn");
+        else if(statusFilter==="missing")rows=rows.filter(r=>r.status==="missing");
+        const total=rows.length;
+        const rawCursor=u.searchParams.get("cursor")??u.searchParams.get("offset")??"";
+        const offset=/^\d+$/.test(rawCursor)?Math.min(total,Number(rawCursor)):0;
+        const rawLimit=Number(u.searchParams.get("limit")??"0");
+        const limit=Number.isFinite(rawLimit)&&rawLimit>0?Math.min(200,Math.floor(rawLimit)):null;
+        if(limit){rows=rows.slice(offset,offset+limit);feed.page={total,limit,offset,hasMore:offset+rows.length<total,nextCursor:offset+rows.length<total?String(offset+rows.length):null};}
+        else{feed.page={total,limit:null,offset,hasMore:false,nextCursor:null};}
+        feed.rows=rows;
         const body=JSON.stringify(feed);
-        const headers={"Content-Type":"application/json","Cache-Control":"public, max-age=15, s-maxage=30"};
-        this.exploreCache={body,headers,expires:nowMs+15000};
+        const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body));
+        const etag='W/"'+[...new Uint8Array(hash)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
+        const headers={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30","Vary":"Accept-Encoding"};
+        this.exploreCache={key:exploreQuery,body,headers,expires:nowMs+15000};
+        if(request.headers.get("If-None-Match")===etag)return new Response(null,{status:304,headers});
         return new Response(body,{headers});
       }
       const infraState=cached?.infrastructure??this.infra.status();
@@ -2641,6 +2667,6 @@ export default {
     if(p==="/api/admin/logout"&&req.method==="POST"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/logout",{method:"POST",headers:req.headers});}
     if(p.startsWith("/api/admin/announcements")&&(req.method==="GET"||req.method==="POST")){const raw=req.method==="POST"?await req.text():undefined;const innerPath=p.slice("/api".length);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal"+innerPath,{method:req.method,headers:req.headers,...(raw!==undefined?{body:raw}:{})});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/markets")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets");if(p==="/api/candles"){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(["/api/markets","/api/feed","/api/v1/feed","/api/v1/markets"].includes(p)){const q=new URL(req.url).search;const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets"+q,{headers:fwd});}if(["/api/candles","/api/v1/candles"].includes(p)){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(["/api/token","/api/v1/token"].includes(p)){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };

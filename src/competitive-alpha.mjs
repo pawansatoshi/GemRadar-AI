@@ -138,7 +138,8 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
    for(const e of ranked)snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};
   }
   result.intelligence=summarize(all);
-  result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now)]));
+  const momentumPool=all.filter(x=>x.autonomousQualified&&!x.isPoolContract);
+  result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now,c==="all"?momentumPool:momentumPool.filter(x=>x.network===c))]));
   result.live=result.overall;
   result.liveByChain=result.chains;
   result.liveCount=result.qualified;

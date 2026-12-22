@@ -1,6 +1,6 @@
 import {networks,linkReport} from './bitget-scanner.mjs';
 
-const tags={solana:'sol',ethereum:'eth',bsc:'bnb'};
+const tags={solana:'sol',ethereum:'eth',bsc:'bnb',base:'base'};
 const id=e=>(tags[e.network]??e.chain)+':'+(e.mint??e.contract);
 const number=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
 const positive=x=>typeof x==='number'&&Number.isFinite(x)&&x>0?x:null;
@@ -127,7 +127,7 @@ function buildGates({e,scanRow,flaggedAt,liq,mcap,holderDist,marketAt,now}){
   // 1. Sellability / honeypot
   const hp=typeof sec.honeypot==='boolean'?sec.honeypot:bgSec.isHoneypot;
   const sellTax=number(sec.sellTax??bgSec.sellTax);
-  if(flaggedAt)add('sell','Sellability','fail','Provider risk or honeypot warning recorded','No honeypot · sell tax ≤10%','Bitget FullInfo',new Date(flaggedAt).toISOString());
+  if(flaggedAt)add('sell','Sellability','fail','Provider risk warning recorded — sellability not confirmed','No honeypot · sell tax ≤10%','Bitget FullInfo',new Date(flaggedAt).toISOString());
   else if(hp===true||['blocked','no-route-returned','high-impact'].includes(sec.state))add('sell','Sellability','fail','Sell simulation blocked or honeypot detected','No honeypot · sell tax ≤10%',sec.source??'Sell check',sellAt);
   else if(sellTax!==null&&sellTax>=20)add('sell','Sellability','fail',`Sell tax ${sellTax.toFixed(1)}% (severe)`,'Sell tax ≤10%',sec.source??'Sell check',sellAt);
   else if(sellTax!==null&&sellTax>10)add('sell','Sellability','fail',`Sell tax ${sellTax.toFixed(1)}% exceeds limit`,'Sell tax ≤10%',sec.source??'Sell check',sellAt);
@@ -226,7 +226,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
       points:e.points,candles:normalizeCandles(e.candles),links:e.links??{},
       holderDist,gates,stale:!freshScan,source:'Bitget Web3',
       status:flaggedAt?'fail':'missing',
-      reason:flaggedAt?'Provider risk or warning recorded':e.auditAt>now-SECURITY_FRESH_MS?'Partial audit · exit evidence unavailable':'Security evidence incomplete',
+      reason:flaggedAt?'Provider risk warning recorded — not a confirmed honeypot':e.auditAt>now-SECURITY_FRESH_MS?'Partial audit · exit evidence unavailable':'Security evidence incomplete',
       nextCheckAt:scan.next??null,
       scoringVersion:'provisional-eq4-v1',
     });
@@ -235,8 +235,8 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
   const expiry=new Map();
   for(const [name,list] of Object.entries({top:top.publicTop10,gems:top.views?.all?.gems,momentum:top.views?.all?.momentum})){
     for(const e of list??[]){
-      const until=name==='top'?e.publicExpiresAt:e.decision?.expires;
-      const eligible=name==='top'?e.autonomousQualified===true:e.qualified===true&&e.decision?.state==='eligible';
+      const until=name==='top'?e.publicExpiresAt:name==='momentum'?(e.publicExpiresAt??e.decision?.expires):e.decision?.expires;
+      const eligible=name==='top'?e.autonomousQualified===true:name==='momentum'?(e.autonomousQualified===true||(e.qualified===true&&e.decision?.state==='eligible')):e.qualified===true&&e.decision?.state==='eligible';
       if(!eligible||!Number.isFinite(until)||until<=now||scan.flagged?.[id(e)])continue;
       views[name].push({id:id(e),until});
       expiry.set(id(e),Math.max(expiry.get(id(e))??0,until));
@@ -316,7 +316,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
       reviewed:Boolean(Object.keys(links).length&&Object.keys(links).every(k=>owned[k]===links[k])&&e.review?.reviewMethod&&Date.parse(e.review.checkedAt)>now-86400000),
       until,
       status:blocked?'fail':until?'pass':e.reasonCodes?.length?'warn':'missing',
-      reason:e.alpha?.critical?.[0]??(mark?.warningAt||scan.flagged?.[key]?'Bitget risk or warning recorded':e.nextAction),
+      reason:e.alpha?.critical?.[0]??(mark?.warningAt||scan.flagged?.[key]?'Bitget provider risk warning recorded':e.nextAction),
       score:number(e.alpha?.rankScore),
       signals:['security','growth','entry','confidence'].map(k=>number(e.alpha?.scores?.[k]?.score)),
       scoringVersion:'early-alpha-v3',

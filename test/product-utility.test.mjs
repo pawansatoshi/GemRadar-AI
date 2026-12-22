@@ -38,7 +38,52 @@ test("same-interval chart requests coalesce and survive a cold object without ch
  const [a,b]=await Promise.all([load(),load()]);
  assert.deepEqual(a.candles,b.candles);
  assert.equal(a.candles.length,2);
- delete radar.klineCache;
- assert.equal((await load()).cached,true);
- assert.equal(calls,1);
+   delete radar.klineCache;
+  assert.equal((await load()).cached,true);
+  assert.equal(calls,1);
+});
+test("7d charts request daily provider OHLCV and aggregate real weekly bars",async()=>{
+ const marks={k:{network:"base",mint:"0x"+"a".repeat(40)}};
+ const now=Date.now();
+ const daily=[[now-9*86400000,1,2,.5,1.5,10],[now-6*86400000,1.5,3,1,2.5,20],[now-60000,2.5,4,2,3.5,30]]
+   .map(([t,o,h,l,c,v])=>({t,o,h,l,c,v}));
+ let seen=null;
+ const state=new Map([["coverage_v71",{marks}]]);
+ const radar={env:{BITGET_WEB3_API_KEY:'test',BITGET_WEB3_API_SECRET:'test'},settings:()=>({}),get:k=>state.get(k),put:(k,v)=>state.set(k,v),
+  infra:{status:()=>({spentUnits:10,coverageLimit:38000}),startCoverage:()=>true,checkpoint(){}},
+  runAdapter:async(key,host,fn,opts)=>{seen={key,opts};return {ok:true,candles:daily};}};
+ const res=await Radar.prototype.fetch.call(radar,new Request("https://internal/candles?chain=base&contract=0x"+"a".repeat(40)+"&period=7d"));
+ const body=await res.json();
+ assert.equal(body.ok,true);
+ assert.equal(body.period,'7d');
+ assert.equal(seen.key,'bitget-chart');
+ assert.ok(seen.opts.chartKey.includes(':7d'));
+ assert.equal(body.candles.length,2);
+ assert.equal(body.candles[0].h,3);
+ assert.equal(body.candles[1].c,3.5);
+});
+test("markets feed returns ETag, 304 on match, and cursor pagination metadata",async()=>{
+ const now=Date.now();
+ const rows=['A','B','C'].map((x,i)=>({chain:'sol',contract:'Mint'+x,symbol:x,name:'Token '+x,points:[[now-1000-i,1+i]],links:{},security:{}}));
+ const radar={env:{},publicRankCache:null,lastComputedRank:null,readSnapshot:null,exploreCache:null,
+  get:k=>k==='bitget_explore_v1'?{rows}:null,put(){},
+  infra:{status:()=>({spentUnits:0,coverageLimit:38000,totalLimit:40000,mode:'normal',overrun:false})},
+  ctx:{storage:{sql:{exec:()=>[]}}},
+  top10:()=>({at:new Date(now).toISOString(),publicTop10:[],allCandidates:[],decisions:[]})};
+ const call=async(url,inm)=>Radar.prototype.fetch.call(radar,new Request(url,{headers:inm?{'If-None-Match':inm}:{}}));
+ const first=await call("https://internal/markets?limit=2");
+ assert.equal(first.status,200);
+ const etag=first.headers.get('ETag');
+ assert.match(etag,/^W\/"/);
+ const page=await first.json();
+ assert.equal(page.page.total,3);
+ assert.equal(page.rows.length,2);
+ assert.equal(page.page.hasMore,true);
+ assert.equal(page.page.nextCursor,'2');
+ const cached304=await call("https://internal/markets?limit=2",etag);
+ assert.equal(cached304.status,304);
+ const second=await call("https://internal/markets?limit=2&cursor=2");
+ const page2=await second.json();
+ assert.equal(page2.rows.length,1);
+ assert.equal(page2.page.hasMore,false);
 });

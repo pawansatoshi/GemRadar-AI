@@ -20,7 +20,7 @@ const timingSafeEqualHex = (a, b) => {
   return diff === 0;
 };
 
-const BITGET_CHAINS = Object.freeze({ solana: "sol", bsc: "bnb", ethereum: "eth" });
+const BITGET_CHAINS = Object.freeze({ solana: "sol", bsc: "bnb", ethereum: "eth", base: "base" });
 const GOPLUS_EVM_CHAINS = Object.freeze({ ethereum: "1", bsc: "56" });
 const ALCHEMY_HOSTS = Object.freeze({
   ethereum: "eth-mainnet.g.alchemy.com",
@@ -480,6 +480,26 @@ export async function bitgetBatchTxInfo(items = [], env = {}, opts = {}) {
 }
 
 const VALID_KLINE_PERIODS = new Set(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]);
+export function aggregateOhlcv(candles = [], bucketMs = 7 * 86400000) {
+  const step = Number.isFinite(bucketMs) && bucketMs > 0 ? bucketMs : 7 * 86400000;
+  const buckets = new Map();
+  for (const c of Array.isArray(candles) ? candles : []) {
+    if (!c || !Number.isFinite(c.t) || !Number.isFinite(c.o) || !Number.isFinite(c.h) || !Number.isFinite(c.l) || !Number.isFinite(c.c)) continue;
+    const bucket = Math.floor(c.t / step) * step;
+    const agg = buckets.get(bucket);
+    if (!agg) {
+      buckets.set(bucket, { ...c, t: bucket, o: c.o, h: c.h, l: c.l, c: c.c, v: Number.isFinite(c.v) ? c.v : 0 });
+    } else {
+      agg.h = Math.max(agg.h, c.h);
+      agg.l = Math.min(agg.l, c.l);
+      agg.c = c.c;
+      agg.v += Number.isFinite(c.v) ? c.v : 0;
+      if (Number.isFinite(agg.buy) && Number.isFinite(c.buy)) agg.buy += c.buy;
+      if (Number.isFinite(agg.sell) && Number.isFinite(c.sell)) agg.sell += c.sell;
+    }
+  }
+  return [...buckets.values()].sort((a, b) => a.t - b.t);
+}
 export async function bitgetGetKline(chain, contract, period = "15m", size = 60, env = {}, opts = {}) {
   const bgwChain = BITGET_CHAINS[chain] ?? chain;
   const safePeriod = VALID_KLINE_PERIODS.has(period) ? period : "15m";
