@@ -1,6 +1,10 @@
 // GemRadar infrastructure budget. A reservation is persisted BEFORE any metered mutation.
 // This guards one Radar object, not the entire Cloudflare account. The provider is authoritative.
 export const INFRA_POLICY = Object.freeze({ researchLimit:30000, totalLimit:40000, lease:128, rowCost:8, rowMultiplier:2, cleanupBatch:32, cleanupInterval:300000 });
+// Production keeps the 30,000 research ceiling but raises the maintenance/command
+// reserve so 3-minute market, ranking and security clocks survive a full UTC day
+// without the alarm overhead starving coverage. Conservative units, not a plan upgrade.
+export const PRODUCTION_INFRA_POLICY = Object.freeze({...INFRA_POLICY,totalLimit:60000});
 const KEY="infra_write_lease_v6", DAY=86400000;
 export const utcDay=now=>new Date(now).toISOString().slice(0,10);
 export const nextUtc=now=>Math.floor(now/DAY)*DAY+DAY;

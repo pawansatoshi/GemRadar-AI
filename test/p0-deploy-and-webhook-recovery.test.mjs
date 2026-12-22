@@ -166,7 +166,7 @@ test("P0 collector-delta defers safely when budget reserve is protected instead 
   const { sql } = makeRealSql();
   const secret = "internal-hmac-secret-32-chars-minimum!!";
   const radar = new Radar({ storage: { sql, getAlarm: async () => null, setAlarm: async () => {} } }, { MARKET_SPLIT: "on", INTERNAL_DELTA_SECRET: secret });
-  seedRecoveryOnlyBudget(sql, 37800); // coverageCeiling is 38000, so 37800 + 512 > 38000
+  seedRecoveryOnlyBudget(sql, 57800); // production coverageCeiling is 58000, so 57800 + 512 > 58000
 
   const now = Date.now();
   const signed = await signInternalDelta(secret, { seq: 1, at: new Date(now).toISOString(), marks: [] }, now);
