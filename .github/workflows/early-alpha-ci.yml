@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - name: Complete existing and new unit tests
-        run: node --test test/*.test.mjs
+        run: node --test test/*.test.mjs > /tmp/unit.log 2>&1 || (tail -n 40 /tmp/unit.log; exit 1); tail -n 4 /tmp/unit.log
       - name: Check module syntax
         run: |
           for file in src/*.mjs test/*.mjs; do node --check "$file"; done
@@ -27,9 +27,9 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Render viewports, RTL, interactive charts, and verify interactions across browsers
         run: |
-          npm run build
+          npm run build > /tmp/build.log 2>&1 || (tail -n 40 /tmp/build.log; exit 1)
           for b in chromium firefox webkit; do
-            BROWSER="$b" node scripts/verify-alpha-browser.mjs
-            BROWSER="$b" node scripts/verify-product.mjs
+            BROWSER="$b" node scripts/verify-alpha-browser.mjs > /tmp/alpha-$b.log 2>&1 || (echo "FAILED verify-alpha-browser $b"; tail -n 50 /tmp/alpha-$b.log; exit 1)
+            BROWSER="$b" node scripts/verify-product.mjs > /tmp/product-$b.log 2>&1 || (echo "FAILED verify-product $b"; tail -n 50 /tmp/product-$b.log; exit 1)
+            echo "PASS $b: alpha $(grep -c 'Rendered browser PASS' /tmp/alpha-$b.log) viewports, product $(grep -c 'Product PASS' /tmp/product-$b.log) widths"
           done
-
