@@ -105,7 +105,9 @@ export function hotBatchForMarket(rows = [], now = Date.now(), { protectedKeys =
     const ts = validTs(e?.liveMarket?.checkedAt ?? e?.market?.checkedAt);
     return ts !== null ? now - ts : Infinity;
   };
-  const staleHot = hot.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a));
+  // Keep the tier score order for Hot so high-liquidity assets are refreshed every cycle.
+  // Oldest-first rotation stays on Warm/Cold to prevent starvation of the long tail.
+  const staleHot = hot.filter(isStale);
   const staleWarm = warm.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a));
   const staleCold = includeCold > 0 ? cold.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a)) : [];
   const pool = [...staleHot, ...staleWarm];

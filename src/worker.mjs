@@ -1126,7 +1126,7 @@ export class Radar {
           clocks=advanceClock(clocks,"market",nowMs,60000);
         }else if(this.infra.startCoverage()){
           try{
-            this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
+            this.infra.coverageLeft=Math.min(this.infra.coverageLeft,24*this.infra.policy.rowCost);
             const marketResult=await priorityMarket(this,nowMs,clocks.due.maintenance??0);
             if(marketResult?.updated>0){this.lastComputedRank=null;this.readSnapshot=null;this.publicRankCache=null;}
           }catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"market_clock_err",type:errorCode(e)}));}

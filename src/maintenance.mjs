@@ -473,7 +473,13 @@ export async function priorityMarket(radar,now,heavyDue){
  const marks={...previous.marks};
  const active=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
  const rows=active.filter(r=>!(previous.assetBackoff?.[r.k]?.retryAt>now))
-  .map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now)).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
+  .map(r=>{
+   const token=JSON.parse(r.payload),mark=marks[r.k],applied=applyMark(token,mark,now);
+   // Selection only: keep the last known market so high-liquidity assets stay in the
+   // priority batch while their observation is stale. Ranking still enforces freshness.
+   return mark?.liveMarket&&!applied.liveMarket&&Number.isFinite(mark.liveMarket.priceUsd)&&mark.liveMarket.priceUsd>0
+    ?{...applied,liveMarket:mark.liveMarket}:applied;
+  }).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
  const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:50,minPerChain:10,includeCold:8,windowMs:90000});
  if(!batch.length)return {ok:true,updated:0,requested:0};
  const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000,true);
