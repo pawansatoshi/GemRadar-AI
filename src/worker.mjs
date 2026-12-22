@@ -1,7 +1,8 @@
 import {admitBitget,admitChart,usage as bitgetUsage} from './bitget-budget.mjs';
 import {scanMarkets,applyWarnings,researchCandidates} from './bitget-scanner.mjs';
 import {marketFeed} from './markets.mjs';
-import {priorityDelay,priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
+import {priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
+import {CLOCK_POLICY,createClocks,isDue,advanceClock,nextDelay,acquireLease,releaseLease,clockSummary} from "./clock-scheduler.mjs";
 import {curveBatch} from "./venue-coverage.mjs";
 import {preferences,allowed,material,digest} from "./notifications.mjs";
 import {plan,policy,evaluate,auditCapabilities,driftAudit,promotionGate,resourceBenchmark} from "./core.mjs";
@@ -29,7 +30,7 @@ import {MarketCache,requestMetrics,disagreementAudit,admitRequest,freezeDecision
 import {sampledBuyers,walletCohort,creatorCohort,discoveryStats,chainCoverage,researchPlan,socialCohort} from "./intelligence-v5.mjs";
 import {paperSummary} from "./paper-research.mjs";
 import {commitFinalizedScan,scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
-import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetGetKline,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
+import {heliusRpc,alchemyRpc,alchemyTokenMetadata,bitgetBatchBaseInfo,bitgetMultiChainBatch,bitgetGetKline,aggregateOhlcv,bitgetTokenSecurity,goplusTokenSecurity,verifyTelegramInitData,buildProviderMatrix} from "./provider-adapters.mjs";
 import {advanceAggregate,aggregateDue,aggregateMark,aggregateSummary,recoveryReport,AGGREGATE_SOURCE} from "./recovery-v51.mjs";
 import {cohortSummary,combinedTop10,rankingReport,rankDetailReport,plainReport,tokenListReport,researchReport,performanceReport} from "./professional-report.mjs";
 import {InfraBudget, BudgetExhausted} from "./infra-budget.mjs";
@@ -133,10 +134,12 @@ export class Radar {
       const scheduled=await this.ctx.storage.getAlarm(),now=Date.now();
       const previous=this.get("coverage_v71");
       const upgraded=this.get("status")?.release!==BUILD_RELEASE&&previous?.release!==BUILD_RELEASE;
+      const clocks=this.get("clocks_v1");
+      const clockDelay=clocks?nextDelay(clocks,now,{min:5000,max:300000}):null;
       // A pre-upgrade midnight alarm may outlive the code that scheduled it.
       if(this.alarmRunning||this.infra.status().overrun||this.infra.status().spentUnits>=this.infra.policy.totalLimit-16)return;
       if(scheduled===null||(upgraded&&scheduled>now+60000)){
-        await this.scheduleAlarm(upgraded||this.infra.canResearch()?5000:this.infra.delay());
+        await this.scheduleAlarm(upgraded||this.infra.canResearch()?5000:(clockDelay??this.infra.delay()));
         this.infra.checkpoint();
       }
     }finally{this.alarmScheduling=false;}
@@ -200,7 +203,7 @@ export class Radar {
       return record(result);
     }finally{this.providerLocks.delete(host);}
   }
-  async runAdapter(healthKey,host,executor){
+  async runAdapter(healthKey,host,executor,opts={}){
     const now=Date.now();
     if(this.env?.PREVIEW_MODE)return {ok:false,state:"preview-disabled",reason:"Disabled in preview mode",at:new Date(now).toISOString()};
     this.providerLocks??=new Set();
@@ -232,7 +235,7 @@ export class Radar {
       if(wait)await new Promise(r=>setTimeout(r,wait));
       const execNow=Date.now();
       if(host==="bopenapi.bgwapi.io"){
-        const allowance=healthKey==="bitget-chart"?admitChart(this,execNow):admitBitget(this,execNow);
+        const allowance=healthKey==="bitget-chart"?admitChart(this,execNow,opts?.chartKey??null):admitBitget(this,execNow);
         if(!allowance.ok)return {...allowance,at:new Date(execNow).toISOString()};
       }
       this.hostAdaptiveBudget.set(host,admission.state);
@@ -806,8 +809,26 @@ export class Radar {
     const rows=[...this.sql.exec("SELECT k,due,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),maintenance.marks?.[r.k],now));
     applyWarnings(rows,this.get("bitget_explore_v1")?.flagged);
     for(const row of rows){
-      const warning=maintenance.marks?.[(row.network??"solana")+":"+row.mint]?.warningAt;
-      if(warning)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:"Bitget FullInfo",checkedAt:new Date(warning).toISOString()};
+      const k=(row.network??"solana")+":"+row.mint,mark=maintenance.marks?.[k];
+      // Only confirmed adverse FullInfo findings are material. Legacy warningAt marks
+      // from the prior warning-as-risk logic are downgraded to advisory warnings.
+      if(mark?.securityEvidence?.materialFlag)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:"Bitget Web3 FullInfo",checkedAt:mark.securityEvidence.checkedAt};
+      else if(mark?.warningAt||mark?.providerWarningAt||mark?.securityEvidence?.warnings?.length){
+        row.providerWarnings=[...new Set([...(row.providerWarnings??[]),...(mark.securityEvidence?.warnings??[]),"Bitget provider warning recorded"])];
+      }
+      // Map real Bitget FullInfo distribution and safety fields into the existing
+      // evidence schema. Missing fields stay missing; no defaults are invented.
+      const shares=mark?.providerShares;
+      const top10=Number.isFinite(row.top10OwnerPct)?row.top10OwnerPct:(Number.isFinite(shares?.top10)?shares.top10:null);
+      const holderCount=Number.isFinite(row.liveMarket?.holders)?row.liveMarket.holders:(Number.isFinite(row.holders?.holderCount)?row.holders.holderCount:null);
+      if(top10!==null&&holderCount!==null&&row.holders?.complete!==true){
+        row.holders={...row.holders,complete:true,top10OwnerPct:top10,holderCount,source:row.holders?.source??"Bitget Web3 FullInfo"};
+      }else if(top10!==null&&row.holders&&!Number.isFinite(row.holders.top10OwnerPct)){
+        row.holders={...row.holders,top10OwnerPct:top10};
+      }
+      const creator=Number.isFinite(row.creatorHoldingPct)?row.creatorHoldingPct:(Number.isFinite(row.devHolderPct)?row.devHolderPct:(Number.isFinite(shares?.dev)?shares.dev:null));
+      if(creator!==null)row.creatorHoldingPct=creator;
+      if(!Array.isArray(row.assessment?.flags))row.assessment={...(row.assessment??{}),flags:[]};
     }
     const idMap=new Map([...this.sql.exec("SELECT k,status,name,symbol,decimals,is_pool FROM token_identities")].map(r=>[r.k,r]));
     for(const r of rows){
@@ -1043,8 +1064,9 @@ export class Radar {
     if(this.env?.PREVIEW_MODE||this.alarmRunning)return;
     this.alarmRunning=true;
     const alarmStart=Date.now();
-    let heavyDue=null;
+    let heavyDue=null,clocks=null,leaseHeld=false,paused=false,maintenanceDue=false,maintenanceHandled=false;
     const priorityEnabled=!!(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET);
+    const alarmId=this.alarmWorkerId??=globalThis.crypto?.randomUUID?.()??("alarm-"+Math.random().toString(36).slice(2));
     const priorScheduled=this.schedulerState?.scheduledDueMs??null;
     const lagMs=priorScheduled!=null?Math.max(0,alarmStart-priorScheduled):null;
     this.schedulerState={...(this.schedulerState??{}),actualStartAt:new Date(alarmStart).toISOString(),schedulerLagMs:lagMs};
@@ -1078,27 +1100,62 @@ export class Radar {
         }
       }
       infra=this.infra.status();
-      this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+45000};
+      const hadClocks=Boolean(this.get("clocks_v1"));
+      clocks=createClocks(alarmStart,this.get("clocks_v1"),{stagger:priorityEnabled});
+      if(!hadClocks&&!priorityEnabled){for(const name of Object.keys(clocks.due))clocks.due[name]=alarmStart;}
+      const claimed=acquireLease(clocks,alarmId,alarmStart,50000);
+      if(!claimed){
+        await this.scheduleAlarm(Math.max(5000,(clocks.lease?.until??alarmStart)-Date.now()+1000));
+        return;
+      }
+      clocks=claimed;leaseHeld=true;
+      paused=this.settings().paused;
+      maintenanceDue=isDue(clocks,"maintenance",alarmStart);
+      this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+(maintenanceDue?45000:20000)};
+      // Telegram is independent of the market and research clocks.
+      if(this.infra.canCommand()){
+        try{await this.drainTelegramInbox(6);}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_inbox_drain_err",type:errorCode(e)}));}
+        try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands(true);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_poll_err",type:errorCode(e)}));}
+        try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
+      }
+      // 1) Market clock: one bounded Bitget batch every 3 minutes. It never waits for research spending.
+      if(!paused&&priorityEnabled&&isDue(clocks,"market",Date.now())){
+        const nowMs=Date.now();
+        const cooling=(this.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>nowMs;
+        if(cooling){
+          clocks=advanceClock(clocks,"market",nowMs,60000);
+        }else if(this.infra.startCoverage()){
+          try{
+            this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
+            const marketResult=await priorityMarket(this,nowMs,clocks.due.maintenance??0);
+            if(marketResult?.updated>0){this.lastComputedRank=null;this.readSnapshot=null;this.publicRankCache=null;}
+          }catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"market_clock_err",type:errorCode(e)}));}
+          finally{this.infra.coverageLeft=null;}
+          clocks=advanceClock(clocks,"market",Date.now(),CLOCK_POLICY.marketMs);
+        }else{
+          clocks=advanceClock(clocks,"market",nowMs,60000);
+        }
+      }
+      // 2) Security clock: one bounded GoPlus/authority target every 10 minutes, even in paced mode.
+      if(!paused&&isDue(clocks,"security",Date.now())&&this.infra.canCommand()){
+        const nowSec=Date.now();
+        try{
+          await this.infra.runCommandScope(192,async()=>{await this.runAutomatedAuditBatch(nowSec,{maxTargets:1,minIntervalMs:CLOCK_POLICY.securityMs});});
+        }catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"security_clock_err",type:errorCode(e)}));}
+        clocks=advanceClock(clocks,"security",nowSec,CLOCK_POLICY.securityMs);
+      }
+      // 3) Research clock: bounded shortlist refresh every 15 minutes while total budget remains.
+      if(!paused&&isDue(clocks,"research",Date.now())){
+        const nowRes=Date.now(),resInfra=this.infra.status();
+        const canSpend=!resInfra.overrun&&this.infra.canCommand()&&resInfra.spentUnits<resInfra.coverageLimit-1024&&(resInfra.budgetBreakdown?.researchRemaining??0)>600;
+        if(canSpend){
+          try{await this.refreshCompetitive(nowRes,{bypassPaced:true});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"research_clock_err",type:errorCode(e)}));}
+        }
+        clocks=advanceClock(clocks,"research",nowRes,CLOCK_POLICY.researchMs);
+      }
+      // 4) Full maintenance pass: only when its own clock is due.
       if(!this.infra.canResearch()){
-        if(this.infra.canCommand()){
-          try{await this.drainTelegramInbox(6);}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_inbox_drain_err",type:errorCode(e)}));}
-        }
-        if(this.infra.canCommand()){
-          try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands(true);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_poll_err",type:errorCode(e)}));}
-        }
-        if(this.infra.canCommand()){
-          try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
-        }
-        if(!this.settings().paused&&this.infra.startCoverage()){
-          const previous=priorityEnabled?this.get("coverage_v71"):null;
-          if(previous?.heavyDue>alarmStart&&previous.heavyDue<=alarmStart+86400000){
-            heavyDue=previous.heavyDue;
-            try{
-              this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
-              await priorityMarket(this,alarmStart,heavyDue);
-            }finally{this.infra.coverageLeft=null;}
-            return;
-          }
+        if(!paused&&maintenanceDue&&this.infra.startCoverage()){
           let venueOnly=false,summary=null;
           try{
             summary=await maintain(this,BUILD_RELEASE);
@@ -1109,62 +1166,61 @@ export class Radar {
             this.infra.finishCoverage(infra.spentUnits,venueOnly);
           }
           const postInfra=this.infra.status();
-          if(postInfra.mode==="paced"&&(postInfra.budgetBreakdown?.researchRemaining??0)>400){
-            try{await this.runOutcomeSampling(Date.now());}catch{}
-          }else if(postInfra.mode==="recovery-only"){
-            // Zero-HTTP snapshot-only outcome sampling keeps horizon tracking moving without burning external requests.
-            try{await this.runOutcomeSampling(Date.now(),{snapshotOnly:true});}catch{}
-          }
+          const nextMaintenance=Math.max(CLOCK_POLICY.maintenanceMs,this.infra.workDelay(infra,Date.now()-alarmStart));
+          clocks=advanceClock(clocks,"maintenance",Date.now(),nextMaintenance);maintenanceHandled=true;
           if(postInfra.mode==="paced"&&postInfra.spentUnits<postInfra.researchLimit*(Date.now()%86400000)/86400000+1500&&(postInfra.budgetBreakdown?.researchRemaining??0)>600&&Date.now()<this.cycle.deadline-6000){
             try{
               const cursor=this.get("paced_step_cursor")??0;
               this.put("paced_step_cursor",(cursor+1)%5);
-              if(cursor===0)await this.refreshCompetitive(Date.now(),{bypassPaced:true});
-              else if(cursor===1)await this.runAutomatedAuditBatch(Date.now(),{maxTargets:2,minIntervalMs:60000});
-              else if(cursor===2)await this.evmScan();
+              if(cursor===2)await this.evmScan();
               else if(cursor===3&&!venueOnly)await this.profileScan();
               else if(cursor===4&&!venueOnly&&postInfra.spentUnits+400<this.infra.policy.researchLimit)await this.scan();
             }catch{}
           }
         }
+        // 5) Outcomes clock: bounded sampling after fresh evidence is retained.
+        if(!paused&&isDue(clocks,"outcomes",Date.now())){
+          const nowOut=Date.now(),outInfra=this.infra.status();
+          const snapshotOnly=outInfra.mode==="recovery-only"||(outInfra.budgetBreakdown?.researchRemaining??0)<=400;
+          try{await this.runOutcomeSampling(nowOut,{snapshotOnly,minIntervalMs:CLOCK_POLICY.outcomesMs});}catch{}
+          clocks=advanceClock(clocks,"outcomes",nowOut,CLOCK_POLICY.outcomesMs);
+        }
         return;
       }
-      const now=Date.now(),paused=this.settings().paused,solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!priorityEnabled&&(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
+      if(!maintenanceDue)return;
+      const now=Date.now(),solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!priorityEnabled&&(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
       const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
-      // Commands first; isolate each Telegram task so an announcement batch cannot starve interactive replies.
-      try{await this.drainTelegramInbox(6);}catch(e){if(e instanceof BudgetExhausted)return;}
-      try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands();});}catch(e){if(e instanceof BudgetExhausted)return;}
-      try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(e instanceof BudgetExhausted)return;}
+      // Telegram commands already ran at the start of this alarm, independent of research.
       // Alternate first access to the shared provider budget.
       const rankFirst=["solana","event"].includes(task)&&this.get("status")?.release===BUILD_RELEASE;
       if(rankFirst&&this.infra.canResearch())try{await this.updateTop10();}catch(e){if(e instanceof BudgetExhausted)return;}
       if(task&&this.infra.canResearch()&&Date.now()<this.cycle.deadline)try{await (task==="solana"?this.scan():task==="evm"?this.evmScan():task==="event"?this.eventScan():this.profileScan());}catch(e){if(e instanceof BudgetExhausted)return;}
       if(!rankFirst&&this.infra.canResearch())try{await this.updateTop10();}catch{}
       if(this.lastComputedRank&&this.infra.canResearch())await this.verifyDelivery(this.lastComputedRank);
+      if(!paused&&isDue(clocks,"outcomes",Date.now())){
+        const nowOut=Date.now(),outInfra=this.infra.status();
+        const snapshotOnly=outInfra.mode==="recovery-only"||(outInfra.budgetBreakdown?.researchRemaining??0)<=400;
+        try{await this.runOutcomeSampling(nowOut,{snapshotOnly,minIntervalMs:CLOCK_POLICY.outcomesMs});}catch{}
+        clocks=advanceClock(clocks,"outcomes",nowOut,CLOCK_POLICY.outcomesMs);
+      }
+      clocks=advanceClock(clocks,"maintenance",Date.now(),Math.max(CLOCK_POLICY.maintenanceMs,this.infra.workDelay(infra,Date.now()-alarmStart)));maintenanceHandled=true;
     }catch(e){console.log(JSON.stringify({event:"infra_recovery",type:e?.name??"Error"}));}
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      const end=Date.now(),fullDelay=this.infra.workDelay(infra,end-alarmStart);
-      let delayMs=fullDelay;
-      if(priorityEnabled&&!this.settings().paused){
-        const remaining=heavyDue?Math.max(1000,heavyDue-end):fullDelay;
-        delayMs=priorityDelay(this.infra,end,remaining,alarmStart);
-        if(!heavyDue&&delayMs<remaining){
-          // Keep deadlines across eviction, without extending the maintenance clock on quick ticks.
-          const cov=this.get("coverage_v71");
-          if(cov&&this.infra.startCoverage()){
-            try{this.put("coverage_v71",{...cov,heavyDue:end+remaining});}
-            catch{delayMs=remaining;}
-            finally{this.infra.coverageLeft=null;}
-          }else delayMs=remaining;
-        }
+      const end=Date.now();
+      if(leaseHeld&&clocks){
+        if(maintenanceDue&&!maintenanceHandled&&!paused)clocks=advanceClock(clocks,"maintenance",end,CLOCK_POLICY.maintenanceMs);
+        if(Number.isFinite(clocks.due?.market)&&clocks.due.market<end-5000)clocks=advanceClock(clocks,"market",end,CLOCK_POLICY.marketMs);
+        clocks=releaseLease(clocks,alarmId);
+        try{this.put("clocks_v1",clocks);}catch{}
+        const delayMs=nextDelay(clocks,end,{min:5000,max:300000});
+        this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date(end).toISOString(),scheduledDueMs:end+delayMs,clocks:clockSummary(clocks,end)};
+        try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
+        catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
       }
-      this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date().toISOString(),scheduledDueMs:Date.now()+delayMs};
-      try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
-      catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
-      finally{this.alarmRunning=false;}
+      this.alarmRunning=false;
     }
   }
   async tick(){
@@ -2413,11 +2469,11 @@ export class Radar {
       const chain=(u.searchParams.get("chain")??"").toLowerCase();
       const contract=(u.searchParams.get("contract")??"").trim();
       const rawPeriod=u.searchParams.get("period")??"15m";
-      const period=["1m","5m","15m","30m","1h","4h","1d"].includes(rawPeriod)?rawPeriod:"15m";
+      const period=["1m","5m","15m","30m","1h","4h","1d","7d"].includes(rawPeriod)?rawPeriod:"15m";
       if(!chain||!/^[-\w:.]{1,128}$/.test(contract)){
         return json({ok:false,state:"invalid-input",reason:"Invalid chain or contract",period,candles:[]},400);
       }
-      const normChain={solana:"sol",ethereum:"eth",bsc:"bnb"}[chain]??chain;
+      const normChain={solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"}[chain]??chain;
       const cacheKey=`${normChain}:${contract}:${period}`;
       const nowMs=Date.now();
       const ttl=period==="1m"||period==="5m"?300000:600000;
@@ -2446,18 +2502,22 @@ export class Radar {
       // Chart admissions reserve a single persistent call, even after eviction.
       // Only cache misses for known assets are allowed to reach Bitget.
       const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
-        ({solana:"sol",ethereum:"eth",bsc:"bnb"})[m.network]===normChain)||
+        ({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[m.network]===normChain)||
         this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract);
       const infra=this.infra.status();
+      this.chartNextByKey??={};
+      for(const k of Object.keys(this.chartNextByKey))if(this.chartNextByKey[k]<nowMs-600000)delete this.chartNextByKey[k];
       if(!tracked||this.settings().paused||infra.overrun||infra.spentUnits+512>=infra.coverageLimit||
-         this.chartNext>nowMs)
-        return fallback("deferred","No cached bars available for this interval");
-      this.chartNext=nowMs+60000;
+         (this.chartNextByKey[cacheKey]??0)>nowMs)
+        return fallback("deferred",tracked?"Chart refresh limited; no cached bars for this interval":"No cached bars available for this interval");
+      this.chartNextByKey[cacheKey]=nowMs+60000;
       const pending=(async()=>{
+      const providerPeriod=period==="7d"?"1d":period,providerSize=period==="7d"?14:60;
       const res=await this.runAdapter("bitget-chart","bopenapi.bgwapi.io",({now,prior})=>
-        bitgetGetKline(normChain,contract,period,60,this.env,{now,prior,timeout:6000}));
-      return res?.ok&&Array.isArray(res.candles)&&res.candles.length>=2
-        ?{ok:true,state:"ok",source:"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:res.candles}
+        bitgetGetKline(normChain,contract,providerPeriod,providerSize,this.env,{now,prior,timeout:6000}),{chartKey:cacheKey});
+      const bars=res?.ok&&Array.isArray(res.candles)?(period==="7d"?aggregateOhlcv(res.candles,7*86400000).slice(-8):res.candles):[];
+      return res?.ok&&bars.length>=2
+        ?{ok:true,state:"ok",source:period==="7d"?"Bitget Web3 getKline · 7-day bars aggregated from daily OHLCV":"Bitget Web3 getKline",period,at:new Date(nowMs).toISOString(),candles:bars}
         :{ok:false,state:res?.state??"unavailable",reason:res?.reason??"Bitget getKline returned fewer than 2 OHLCV bars for this token/timeframe.",period,at:new Date(nowMs).toISOString(),candles:[]};
       })();
       this.pendingBars.set(cacheKey,pending);
@@ -2481,8 +2541,11 @@ export class Radar {
       return new Response(JSON.stringify(payload),{status:200,headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=30, s-maxage=60"}});
     }
     if((path==="/snapshot"||path==="/markets")&&request.method==="GET"){
-      if(path==="/markets"&&this.exploreCache?.expires>Date.now()){
-        return new Response(this.exploreCache.body,{headers:this.exploreCache.headers});
+      const exploreQuery=path==="/markets"?new URL(request.url).search:"";
+      if(path==="/markets"&&this.exploreCache?.key===exploreQuery&&this.exploreCache.expires>Date.now()){
+        const h=this.exploreCache.headers;
+        if(request.headers.get("If-None-Match")===h.ETag)return new Response(null,{status:304,headers:h});
+        return new Response(this.exploreCache.body,{headers:h});
       }
       const cached=this.readSnapshot && Date.now()-this.readSnapshot.at<15000 ? this.readSnapshot.payload : null;
       const nowMs=Date.now();
@@ -2496,9 +2559,28 @@ export class Radar {
         const budget=bitgetUsage(this,nowMs);
         if(budget.charged>=budget.limit)feed.slower=true;
         feed.announcements=listPublishedAnnouncements(this.ctx.storage.sql,5).map(({title,body,publishedAt})=>({title,body,publishedAt}));
+        const u=new URL(request.url);
+        const chainFilter=u.searchParams.get("chain"),statusFilter=u.searchParams.get("status");
+        let rows=feed.rows;
+        if(chainFilter&&chainFilter!=="all")rows=rows.filter(r=>r.chain===chainFilter);
+        if(statusFilter==="pass")rows=rows.filter(r=>r.status==="pass");
+        else if(["risk","rejected","fail"].includes(statusFilter))rows=rows.filter(r=>r.status==="fail");
+        else if(statusFilter==="warn")rows=rows.filter(r=>r.status==="warn");
+        else if(statusFilter==="missing")rows=rows.filter(r=>r.status==="missing");
+        const total=rows.length;
+        const rawCursor=u.searchParams.get("cursor")??u.searchParams.get("offset")??"";
+        const offset=/^\d+$/.test(rawCursor)?Math.min(total,Number(rawCursor)):0;
+        const rawLimit=Number(u.searchParams.get("limit")??"0");
+        const limit=Number.isFinite(rawLimit)&&rawLimit>0?Math.min(200,Math.floor(rawLimit)):null;
+        if(limit){rows=rows.slice(offset,offset+limit);feed.page={total,limit,offset,hasMore:offset+rows.length<total,nextCursor:offset+rows.length<total?String(offset+rows.length):null};}
+        else{feed.page={total,limit:null,offset,hasMore:false,nextCursor:null};}
+        feed.rows=rows;
         const body=JSON.stringify(feed);
-        const headers={"Content-Type":"application/json","Cache-Control":"public, max-age=15, s-maxage=30"};
-        this.exploreCache={body,headers,expires:nowMs+15000};
+        const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body));
+        const etag='W/"'+[...new Uint8Array(hash)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
+        const headers={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30","Vary":"Accept-Encoding"};
+        this.exploreCache={key:exploreQuery,body,headers,expires:nowMs+15000};
+        if(request.headers.get("If-None-Match")===etag)return new Response(null,{status:304,headers});
         return new Response(body,{headers});
       }
       const infraState=cached?.infrastructure??this.infra.status();
@@ -2603,6 +2685,6 @@ export default {
     if(p==="/api/admin/logout"&&req.method==="POST"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/logout",{method:"POST",headers:req.headers});}
     if(p.startsWith("/api/admin/announcements")&&(req.method==="GET"||req.method==="POST")){const raw=req.method==="POST"?await req.text():undefined;const innerPath=p.slice("/api".length);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal"+innerPath,{method:req.method,headers:req.headers,...(raw!==undefined?{body:raw}:{})});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(p==="/api/markets")return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets");if(p==="/api/candles"){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(p==="/api/token"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(["/api/markets","/api/feed","/api/v1/feed","/api/v1/markets"].includes(p)){const q=new URL(req.url).search;const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets"+q,{headers:fwd});}if(["/api/candles","/api/v1/candles"].includes(p)){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(["/api/token","/api/v1/token"].includes(p)){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };

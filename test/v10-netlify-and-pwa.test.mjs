@@ -11,12 +11,14 @@ const buildSrc = readFileSync("scripts/build-dashboard.mjs", "utf8");
 const serverSrc = readFileSync("server.mjs", "utf8");
 const vercelCfg = JSON.parse(readFileSync("vercel.json", "utf8"));
 
-test("scheduler uses PR #12 priorityMarket/priorityDelay/heavyDue and finalized scan recovery", () => {
-  assert.match(workerSrc, /priorityMarket\(this,alarmStart,heavyDue\)/);
-  assert.match(workerSrc, /priorityDelay\(this\.infra,end,remaining,alarmStart\)/);
-  assert.match(workerSrc, /heavyDue:end\+remaining/);
+test("scheduler uses durable split clocks with a bounded watchdog and finalized scan recovery", () => {
+  assert.match(workerSrc, /createClocks\(alarmStart,this\.get\("clocks_v1"\),\{stagger:priorityEnabled\}\)/);
+  assert.match(workerSrc, /isDue\(clocks,"market",Date\.now\(\)\)/);
+  assert.match(workerSrc, /advanceClock\(clocks,"market",Date\.now\(\),CLOCK_POLICY\.marketMs\)/);
+  assert.match(workerSrc, /nextDelay\(clocks,end,\{min:5000,max:300000\}\)/);
+  assert.doesNotMatch(workerSrc, /priorityDelay\(this\.infra,end,remaining,alarmStart\)/);
   assert.match(workerSrc, /commitFinalizedScan\(this,chain,result\)/);
-  assert.match(workerSrc, /scheduledDueMs:Date\.now\(\)\+delayMs/);
+  assert.match(workerSrc, /scheduledDueMs:end\+delayMs/);
 });
 
 test("dashboard integrates Netlify published tokens, Manrope/JetBrains Mono, zero demo data, and valid script syntax", () => {

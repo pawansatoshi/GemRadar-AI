@@ -45,10 +45,13 @@ export function summarize(rows){
  }
  return {policy,source:"registry",reason:"DESCRIPTIVE_ONLY",groups};
 }
-export function views(rows,now){
+export function views(rows,now,momentumPool=rows){
  const live=rows.filter(x=>x.qualified&&x.decision?.state==="eligible"&&x.decision.expires>now);
+ // Gems stay reviewed-only. Momentum uses the risk-cleared autonomous pool
+ // when supplied, so observed acceleration is not hidden behind manual review.
  const gems=live.filter(x=>now-Date.parse(x.createdAt)>=0&&now-Date.parse(x.createdAt)<=3600000);
- const momentum=live.filter(x=>x.acceleration>0&&x.alpha.market.change5m>0)
+ const pool=(Array.isArray(momentumPool)?momentumPool:rows).filter(x=>x.autonomousQualified!==false&&!x.isPoolContract);
+ const momentum=pool.filter(x=>x.acceleration>0&&x.alpha?.market?.change5m>0)
   .sort((a,b)=>b.acceleration-a.acceleration||a.rank-b.rank)
   .map((x,i)=>({...x,rank:i+1,momentumPct:x.alpha.market.change5m}));
  return {policy,reason:"STRICT_SUBSETS",source:"competitive",live,gems,momentum};

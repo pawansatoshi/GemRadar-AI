@@ -34,7 +34,7 @@ export function combinedTop10(rank,view="all"){
  let pos=0;return sorted.map((e,i)=>{if(!i||score(e)!==score(sorted[i-1]))pos=i+1;return {...e,rank:pos,sourceRank:e.rank,tied:!!(i&&score(e)===score(sorted[i-1])||i+1<sorted.length&&score(e)===score(sorted[i+1]))};});
 }
 export function rankingReport(rank,{view="all",mode="live",rows=[],health={},infra=null}={}){
- const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · first hour",momentum:"Accelerating 5-minute price change",live:"Overall Top 10 • Evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
+ const s=rank.summary?.[view]??cohortSummary(rank,view),modeTitle={gems:"Gems · reviewed first hour",momentum:"Momentum • risk-cleared autonomous pool",live:"Public Top 10 • autonomous evidence ranking",verified:"Elite Gems • Strict Verification",pending:"Research Queue • Not ranked",refresh:"Refresh Queue • Stale evidence"}[mode]??"Research";
  const idStat=rank.registry?.identityResolution;
  const blocks=[title("V9 · "+modeTitle),field("Network",LABELS[view]??"All chains")+"\n"+field("Evaluated",date(rank.registry?.lastCycle?.at??rank.at))+"\n"+field("Tracked",num(s.tracked))+" · "+field("Fresh market",num(s.freshMarket))+"\n"+field("Live eligible",num(s.live))+" · "+field("Strict verified",num(s.verified))+(s.watchlistEligible?" · "+field("Watchlist",num(s.watchlistEligible)):"")+(idStat?"\n"+field("Identities",num(idStat.resolved)+"/"+num(idStat.total)+" ("+idStat.pct+"%"+(idStat.poolMismatch?", "+idStat.poolMismatch+" pool-mismatch":"")+")"):"")];
  const coverage=Object.entries(rank.intelligence?.coverage??{}).filter(([c])=>view==="all"||view===c);
@@ -47,7 +47,7 @@ export function rankingReport(rank,{view="all",mode="live",rows=[],health={},inf
    blocks.push(bold(rankLabel+clip(e.name??e.symbol??"Unnamed token",64))+"  "+esc(LABELS[e.network]??e.network)+"\n"+field("Status",STATES[e.lifecycle]??"Research only")+(Number.isFinite(score)?" · "+field("Evidence",score+"/100"):"")+"\n"+field("Fresh price",usd(e.priceUsd))+" · "+field("Liquidity",usd(e.liquidityUsd))+"\n"+(metrics?esc(metrics)+"\n":"")+field("Risk",clip(e.riskState??e.decisionReason,100))+(e.discoverySource?"\n"+field("Source",clip(e.discoverySource,80)):"")+(addr(e.mint)?"\n"+code(e.mint):""));
   }
  }else{
-  blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc("No token is being promoted without the required evidence."));
+  blocks.push(bold(mode==="live"||mode==="verified"?"NO QUALIFYING RESULTS":"NO MATCHING RECORDS")+"\n"+esc(mode==="live"?"Public Top 10 stays open until a token clears every mandatory security and market gate. Lower-priority tokens stay in the compact Explore list; rejected tokens stay in the risk archive.":"No token is being promoted without the required evidence."));
   if(rank.intelligence?.reviewCount===0){
    if((rank.intelligence?.automatedReviewCount??0)>0)blocks.push(field("Project reviews","Manual X-badge: 0 · Automated multi-provider audits active ("+num(rank.intelligence.automatedReviewCount)+") · Public Top 10 is autonomous research-qualified (no manual review required); Elite Gems additionally require independent review."));
    else blocks.push(esc("Public Top 10 is autonomous research-qualified (no manual review required). Elite Gems additionally require independent project review. No verified KOL evidence."));

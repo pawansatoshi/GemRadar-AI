@@ -138,10 +138,14 @@ export function competitiveRank(rows,reviews=[],now=Date.now(),previous={},cfg=V
    for(const e of ranked)snapshots[e.key].ranks[view]={rank:e.rank,previousRank:e.previousRank};
   }
   result.intelligence=summarize(all);
-  result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now)]));
-  result.live=result.overall;
-  result.liveByChain=result.chains;
-  result.liveCount=result.qualified;
+  const momentumPool=all.filter(x=>x.autonomousQualified&&!x.isPoolContract);
+  result.views=Object.fromEntries(["all",...chains].map(c=>[c,views(c==="all"?result.overall:result.chains[c],now,c==="all"?momentumPool:momentumPool.filter(x=>x.network===c))]));
+  // Public Top 10 and Telegram /top10 use the autonomous public cohort. Gems
+  // and overall remain independently reviewed elite rows.
+  for(const c of ["all",...chains])result.views[c].live=c==="all"?result.publicTop10:result.publicTop10ByChain[c];
+  result.live=result.publicTop10;
+  result.liveByChain=result.publicTop10ByChain;
+  result.liveCount=result.publicTop10.length;
  }
  Object.defineProperty(result,"alphaObservations",{value:snapshots,enumerable:false});Object.defineProperty(result,"allCandidates",{value:all,enumerable:false});return result;
 }

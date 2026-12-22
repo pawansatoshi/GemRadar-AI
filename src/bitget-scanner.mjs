@@ -157,16 +157,26 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     const out={...row,...linkReport(item)};
     const s=item.security;
     if(s&&identity(s)&&key(identity(s))===key(row)){
-      if(s.highRisk===true||num(s.highRisk)>0||num(s.riskCount)>0||s.riskChecks?.length||
-         s.isHoneypot===true||num(s.warnCount)>0||s.warnChecks?.length)flagged[key(row)]=now;
-      if(s.support===1&&s.checking===false&&Number.isFinite(num(s.riskCount))){
+      const riskCount=num(s.riskCount),warnCount=num(s.warnCount),sellTax=num(s.sellTax);
+      const material=s.highRisk===true||num(s.highRisk)>0||(Number.isFinite(riskCount)&&riskCount>0)||
+        (s.riskChecks?.length??0)>0||s.isHoneypot===true||(Number.isFinite(sellTax)&&sellTax>=20);
+      if(material)flagged[key(row)]=now;else delete flagged[key(row)];
+      const warnList=[];
+      if(Number.isFinite(warnCount)&&warnCount>0||(s.warnChecks?.length??0)>0)warnList.push('Bitget reported a provider warning');
+      if(Number.isFinite(sellTax)&&sellTax>5&&sellTax<20)warnList.push(`Bitget sell tax ${sellTax}%`);
+      if(warnList.length)state.warnings={...(state.warnings??{}),[key(row)]:{at:now,items:warnList}};
+      else if(state.warnings?.[key(row)])delete state.warnings[key(row)];
+      if(s.support===1&&s.checking===false&&Number.isFinite(riskCount)){
         out.auditAt=now;coverage.audited++;
       }
       out.security={
         isHoneypot:typeof s.isHoneypot==='boolean'?s.isHoneypot:null,
-        sellTax:Number.isFinite(num(s.sellTax))?num(s.sellTax):null,
-        riskCount:Number.isFinite(num(s.riskCount))?num(s.riskCount):null,
-        warnCount:Number.isFinite(num(s.warnCount))?num(s.warnCount):null,
+        highRisk:s.highRisk===true||num(s.highRisk)>0,
+        sellTax:Number.isFinite(sellTax)?sellTax:null,
+        riskCount:Number.isFinite(riskCount)?riskCount:null,
+        warnCount:Number.isFinite(warnCount)?warnCount:null,
+        warnings:warnList,
+        materialFlag:material,
         support:s.support??null,
         checking:s.checking??null,
       };

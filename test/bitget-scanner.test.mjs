@@ -266,6 +266,7 @@ import fs from 'node:fs';
 import {
   bitgetBatchTxInfo,
   bitgetGetKline,
+  aggregateOhlcv,
   bitgetPoolList,
   bitgetSecurityAudits,
   bitgetTopRankDetail,
@@ -348,7 +349,7 @@ test('web/audit.html contains all 14 blueprint sections and zero Netlify tracker
 test('FullInfo accepts exact Solana identities, preserves real fields and propagates adverse checks',async()=>{
   const {bitgetMultiChainBatch}=await import('../src/provider-adapters.mjs');
   const a={chain:'sol',contract:'AbC',icon:'https://example.org/token.png',website:'https://example.org',
-   market:{price:'2',market_cap:'10',fdv:'14',volume_usd_24h:'8'},security:{chain:'sol',contract:'AbC',warnCount:1}};
+   market:{price:'2',market_cap:'10',fdv:'14',volume_usd_24h:'8'},security:{chain:'sol',contract:'AbC',riskCount:1,sellTax:0}};
   const result=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
     {now,fullInfo:true,fetcher:async url=>{
       assert.ok(url.endsWith('batchGetFullInfo'));
@@ -384,6 +385,69 @@ test('Bitget fractions convert once while explicit percentage points stay unchan
  assert.equal(marketFeed(top,{},marks,now+900000).rows[0].holderDist.top10,null);
 });
 
+test('provider risk findings are labelled honestly and never called confirmed honeypots',()=>{
+ const scan={rows:[{chain:'sol',contract:'WarnMint111111111111111111111111111111111',symbol:'WARN',name:'Warn',change5m:1,points:[[now-1000,1]],links:{},security:{}}],flagged:{'sol:WarnMint111111111111111111111111111111111':now}};
+ const feed=marketFeed({},scan,{},now);
+ const row=feed.rows[0];
+ const gate=row.gates.find(g=>g.key==='sell');
+ assert.match(gate.detail,/Provider reported material risk/i);
+ assert.doesNotMatch(gate.detail,/honeypot/i);
+ assert.match(row.reason,/Provider reported material risk/i);
+ assert.equal(row.status,'fail');
+});
+
+test('Bitget advisory warnings are recorded separately from confirmed adverse findings',async()=>{
+ const {bitgetMultiChainBatch}=await import('../src/provider-adapters.mjs');
+ const base={chain:'sol',contract:'AbC',market:{price:'2'},security:{chain:'sol',contract:'AbC',highRisk:false,riskCount:0,warnCount:2,sellTax:0}};
+ const result=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+  {now,fullInfo:true,fetcher:async()=>Response.json({status:0,data:{list:[base]}})});
+ const item=result.items[0];
+ assert.equal(item.warningAt,undefined);
+ assert.equal(item.providerWarningAt,now);
+ assert.equal(item.securityEvidence.materialFlag,false);
+ assert.equal(item.securityEvidence.warnings.length,1);
+ const adverse=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+  {now,fullInfo:true,fetcher:async()=>Response.json({status:0,data:{list:[{...base,security:{...base.security,highRisk:true,riskCount:1}}]}})});
+ assert.equal(adverse.items[0].warningAt,now);
+ assert.equal(adverse.items[0].securityEvidence.materialFlag,true);
+});
+
+test('Momentum can include risk-cleared autonomous-qualified names while Gems stays reviewed-only',()=>{
+ const mint='AutoMomentum11111111111111111111111111111111';
+ const auto={
+  network:'solana',mint,key:'solana:'+mint,name:'Auto Momentum',symbol:'AMOM',tier:'autonomous-qualified',
+  autonomousQualified:true,qualified:false,publicExpiresAt:now+120000,onChainCurve:{complete:false},
+  authorities:{mintRevoked:true,freezeRevoked:true},
+  sellability:{state:'passed',honeypot:false,sellTax:0,source:'Jupiter sim',checkedAt:new Date(now).toISOString()},
+  devHistory:{launches:1,rugs:0,source:'On-chain',checkedAt:new Date(now).toISOString()},
+  holders:{count:500,top10OwnerPct:15},creatorHoldingPct:2,insiderPct:1,sniperPct:2,liquidity1h:10000,holders1h:400,
+  liveMarket:{priceUsd:0.01,liquidityUsd:20000,marketCap:200000,buys24h:90,sells24h:30,checkedAt:new Date(now).toISOString(),source:'Bitget Web3'},
+  alpha:{
+   market:{price:0.01,liquidity:20000,valuation:200000,valuationKind:'market cap',at:new Date(now).toISOString(),source:'Bitget Web3',venue:'v1',change5m:6},
+   rankScore:72,scores:{security:{score:80},growth:{score:70},entry:{score:65},confidence:{score:75}}
+  }
+ };
+ const top={at:new Date(now).toISOString(),publicTop10:[],allCandidates:[auto],views:{all:{gems:[],momentum:[auto]}}};
+ const feed=marketFeed(top,{},{},now);
+ assert.equal(feed.views.momentum.length,1);
+ assert.equal(feed.views.momentum[0].id,'sol:'+mint);
+ assert.equal(feed.views.gems.length,0);
+});
+
+test('chart admission uses its own daily cap and per-token cooldown without waiting for the burst curve',async()=>{
+ const {admitChart,usage}=await import('../src/bitget-budget.mjs');
+ const state=new Map(),radar={get:k=>state.get(k),put:(k,v)=>state.set(k,v),env:{},infra:{status:()=>({spentUnits:5000,coverageLimit:38000,totalLimit:40000,mode:'paced',overrun:false}),startCoverage:()=>false,checkpoint:()=>true}};
+ const day=Math.floor(now/86400000),store={day,reserved:900,charts:0};
+ state.set('bitget_requests_v1',store);
+ assert.equal(usage(radar,now).charged,900);
+ assert.equal(admitChart(radar,now,'sol:A:15m').ok,true,'charts are not blocked by the released burst curve');
+ assert.equal(usage(radar,now).charts,1);
+ assert.equal(admitChart(radar,now+1000,'sol:A:15m').ok,false,'same token cooldown');
+ assert.equal(admitChart(radar,now+1000,'sol:B:15m').ok,true,'another token can chart independently');
+ state.set('bitget_requests_v1',{...state.get('bitget_requests_v1'),charts:100});
+ assert.equal(admitChart(radar,now+2000,'sol:C:15m').ok,false,'daily chart cap still applies');
+});
+
 test('chart reservations survive eviction and leave the scheduled lease intact',async()=>{
  const {admitChart,admitBitget,usage}=await import('../src/bitget-budget.mjs');
  const state=new Map(),radar={get:k=>state.get(k),put:(k,v)=>state.set(k,v),env:{},infra:{
@@ -397,6 +461,26 @@ test('chart reservations survive eviction and leave the scheduled lease intact',
  assert.equal(admitChart(radar,now+900000).ok,true);
  radar.infra.status=()=>({spentUnits:37000,coverageLimit:38000});
  assert.equal(admitChart(radar,now+1800000).ok,false);
+});
+
+test('Base charts and daily-to-7-day aggregation use genuine provider OHLCV',async()=>{
+ const creds={BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'};
+ const mint='0x'+'b'.repeat(40);
+ const list=[[now-9*86400000,'1','2','0.5','1.5','10'],[now-6*86400000,'1.5','3','1','2.5','20'],[now-60000,'2.5','4','2','3.5','30']];
+ let seen='';
+ const fetcher=async(url,init)=>{const u=typeof url==='string'?url:url?.url??String(url);seen=u;const body=JSON.parse(init?.body??'{}');assert.equal(body.chain,'base');return new Response(JSON.stringify({status:0,data:{list}}),{status:200,headers:{'Content-Type':'application/json'}})};
+ const res=await bitgetGetKline('base',mint,'1d',14,creds,{now,fetcher});
+ assert.equal(res.ok,true);
+ assert.match(seen,/getKline/);
+ assert.equal(res.candles.length,3);
+ const agg=aggregateOhlcv(res.candles,7*86400000);
+ assert.equal(agg.length,2);
+ assert.equal(agg[0].o,1);
+ assert.equal(agg[0].h,3);
+ assert.equal(agg[0].l,0.5);
+ assert.equal(agg[0].c,2.5);
+ assert.equal(agg[0].v,30);
+ assert.equal(agg[1].c,3.5);
 });
 
 test('isolated recovery batches do not forfeit seven extra requests per eviction',()=>{

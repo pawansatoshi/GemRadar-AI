@@ -39,6 +39,27 @@ test("exact hydration rejects wrong identity, impossible prices and volume",()=>
  assert.ok(refreshFromPairs(e,[p],now));
  for(const bad of [{chainId:"bsc"},{pairAddress:"bad"},{priceUsd:"Infinity"},{priceUsd:true},{volume:{m5:-1}}])assert.equal(refreshFromPairs(e,[{...p,...bad}],now),null);
 });
+test("strict Public Top 10 and Telegram live use autonomous-qualified rows while Gems stay reviewed-only",()=>{
+ const mint="C".repeat(44),t=now;
+ const row={network:"solana",mint,name:"Auto Public",symbol:"AUTO",kind:"profile-pool",observedAt:at(t-1000),checkedAt:at(t),chainBlockTime:at(t-60000),poolCreatedAt:at(t-60000),transactionConfirmed:true,authorities:{mintRevoked:true,freezeRevoked:true,checkedAt:at(t)},holders:{complete:true,top10OwnerPct:10},creatorHoldingPct:2,insiderPct:1,sniperPct:1,assessment:{flags:[]},sellability:{state:"route-quoted",checkedAt:at(t),priceImpactPct:1,source:"Jupiter sim"},liveMarket:{priceUsd:.01,liquidityUsd:20000,checkedAt:at(t),pairAddress:"Z".repeat(44),source:"Bitget Web3"},socialEvidence:{website:"https://example.org"}};
+ const r=competitiveRank([row],[],t,{}, {...V4_CONFIG,strict:true});
+ assert.equal(r.autonomousCount,1);
+ assert.equal(r.publicTop10.length,1);
+ assert.equal(r.live.length,1,'strict live must expose the Public Top 10 autonomous cohort');
+ assert.equal(r.views.all.live[0].mint,mint);
+ assert.equal(r.overall.length,0,'independent review is still required for Elite Gems');
+ assert.equal(r.views.all.gems.length,0);
+});
+
+test("Gems remain reviewed-only while Momentum includes risk-cleared autonomous names",()=>{
+ const base={createdAt:new Date(now-60000).toISOString(),alpha:{market:{change5m:3}},rank:1};
+ const reviewed={...base,key:"solana:reviewed",qualified:true,autonomousQualified:true,acceleration:1,decision:{state:"eligible",expires:now+60000}};
+ const auto={...base,key:"solana:auto",qualified:false,autonomousQualified:true,acceleration:5,decision:{state:"watch",expires:0},publicExpiresAt:now+60000};
+ const result=views([reviewed],now,[reviewed,auto]);
+ assert.deepEqual(result.gems.map(x=>x.key),["solana:reviewed"]);
+ assert.deepEqual(result.momentum.map(x=>x.key),["solana:auto","solana:reviewed"]);
+});
+
 test("veto and expiry override rank, momentum and project claims",()=>{
  const t=at(now),base={qualified:true,top10OwnerPct:3,checkedAt:t,priceAt:t,sellCheckedAt:t};
  const market={at:t,venue:"dex:A",price:1,liquidity:9000,source:"DEX Screener",change5m:5};
