@@ -1,7 +1,9 @@
 # GemRadar AI — Final multi-chain recovery progress
 
-Branch: `freebuff/final-multichain-recovery` (base `origin/mission/final-multichain-recovery`, mission commit `ea6293c`, main code `f5417f4`).
-Owner authorization: autonomous edits, tests, commits and PR on this branch. Production merge/deploy is not authorized here.
+Branch: `freebuff/final-multichain-recovery` (PR #21; base `origin/mission/final-multichain-recovery`, mission commit `ea6293c`, main code `f5417f4`).
+Owner authorization: `docs/FINAL_PRODUCTION_EXECUTION.md` supersedes preview-only limits. Direct edits, CI, merge to main and deployment to existing production are authorized.
+
+> Note: sections written before 22 Dec 2026 11:20 UTC record historical preview-only state. See "Production mission execution" at the end for the current active work.
 
 ## Commits on this branch
 
@@ -10,6 +12,10 @@ Owner authorization: autonomous edits, tests, commits and PR on this branch. Pro
 | `b786b2a` | Durable split clocks, alarm integration, market heartbeat every 3 minutes, lease fencing and tests |
 | `21a91e2` | Independent chart admission cap/per-token cooldown, 7-day real OHLCV aggregation, Base support, warning wording, Gems/Momentum semantics, feed ETag/pagination |
 | `fe937a1` | Priority Explore split, compact paginated lower list, collapsed risk archive, chart table/fullscreen/7d, Telegram Top 10/Momentum cohort alignment |
+| `2503d74` | Merge final production mission directive |
+| `9329af1`, `d7eb981` | Keep CI browser logs compact and print failure tails |
+| `86a8cb8` | Fix archive browser assertion for content-visibility; probe logs sanitized FullInfo values |
+| `4931b7e` | Use real Bitget FullInfo distribution and safety evidence; separate confirmed adverse findings from advisory warnings |
 
 ## Baseline (22 Dec 2026, 08:24–08:50 UTC)
 
@@ -71,3 +77,19 @@ Revert commits `fe937a1`, `21a91e2`, then `b786b2a` (reverse order) on this bran
 ## Next action
 
 Push `fe937a1` and this checkpoint, open an implementation PR, verify CI (lint, unit tests, build, Chromium/Firefox/WebKit product and alpha browser checks), then request separate production deployment approval. After approved deployment, verify live market freshness for 30+ minutes and run a real signed chart check before claiming production recovery.
+
+## Production mission execution (22 Dec 2026, 11:20 UTC onward)
+
+- `docs/FINAL_PRODUCTION_EXECUTION.md` merged into PR #21 (`2503d74`). No preview seeding continues.
+- Signed Bitget probe run `51048871353` succeeded on `86a8cb8`: FullInfo returns real holder shares, dev/insider/sniper shares, LP lock percent, dev rug/launch counts, and security fields (`highRisk`, `riskCount`, `warnCount`, `sellTax`, `buyTax`, `freezeAuth`, `mintAuth`, `token2022`, `lpLock`, `topSupport`, `checkStatus`). `lowChecks` are informational and non-empty even for wrapped SOL/WETH/WBNB. Kline returns 10 real `ts/open/high/low/close/turnover/...` bars.
+- `4931b7e` changes ranking evidence without relaxing gates:
+  - Bitget FullInfo confirmed material findings (`highRisk`, `riskCount>0`, honeypot, `sellTax>=20`) stay blocking. Advisory `warnCount`/`warnChecks` and tax 5–20% are stored separately as warnings, not material flags. Legacy `warningAt` marks without new security evidence are downgraded to warnings.
+  - Real Bitget top-10/dev shares and holder count are mapped into holder evidence (`source: Bitget Web3 FullInfo`). Real `devHolderPct` is used as creator holding where creator data is absent.
+  - Missing `assessment.flags` is initialized as an empty list only after existing confirmed adverse gates are checked; `isRiskInvalidated` still overrides it.
+  - Solana autonomous control now needs revoked mint/freeze authorities from chain/provider evidence; it no longer requires a Pump creation event. EVM still requires complete GoPlus owner-control audit.
+  - Queue mark acceptance for priority market uses the approved 4-minute market TTL; coverage freshness stays strict under 180 s.
+  - `scripts/verify-product.mjs` asserts archive text with `textContent` because `content-visibility:auto` makes offscreen `innerText` empty.
+- Local checks at `4931b7e`: `npm run lint` exit 0; `npm test` 384 pass / 0 fail; `npm run build` exit 0.
+- Pending: GitHub Actions CI run on `4931b7e`, merge to `main`, production Worker/Vercel deploy, live API/chart/browser/freshness verification, 24–48h soak.
+
+Rollback for this phase: revert merge commit on `main` (or `git revert 4931b7e 86a8cb8`) and redeploy. Previous production release: `f5417f4ba28cd5126480638bae2bbe01118fdcc9`.
