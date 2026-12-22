@@ -1,6 +1,8 @@
 name: Preview PR21 isolated Worker
 on:
   workflow_dispatch:
+  push:
+    branches: [preview/pr21]
 permissions:
   contents: read
 concurrency:
