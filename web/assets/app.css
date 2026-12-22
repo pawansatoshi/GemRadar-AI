@@ -240,7 +240,7 @@ body.noscroll { overflow: hidden; }
 .pricebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 10px; }
 .big { font-size: 26px; letter-spacing: -0.02em; }
 .chs { display: flex; gap: 14px; font-size: 14px; }
-.tfs { display: flex; gap: 4px; margin-left: auto; }
+.tfs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; justify-content: flex-end; min-width: 0; max-width: 100%; }
 .chart { position: relative; }
 .chart svg { width: 100%; height: 300px; display: block; touch-action: pan-y; cursor: crosshair; }
 .chart .gl { stroke: var(--line); stroke-width: 1; }
@@ -372,7 +372,7 @@ footer{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;padding:1
 .candle-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; margin-top: 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); }
 .candle-note .btn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
 .tfs .chip { min-height: 36px; min-width: 44px; }
-@media (max-width: 640px) { .chart-tools .zbtn, .candle-note .btn, .tfs .chip { min-height: 44px; min-width: 44px; } }
+@media (max-width: 640px) { .chart-tools .zbtn, .candle-note .btn, .tfs .chip { min-height: 44px; min-width: 44px; } .tfs { margin-left: 0; justify-content: flex-start; } .pricebar, .chart-tools { min-width: 0; max-width: 100%; } }
 .gate-meta { font-size: 11.5px; color: var(--text-3); margin-top: 2px; line-height: 1.35; }
 .gates li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .gates li:last-child { border-bottom: 0; }
