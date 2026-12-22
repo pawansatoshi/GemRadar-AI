@@ -1,5 +1,9 @@
 # GemRadar engineering handoff · PR #12 · 21 December 2026
 
+## Checkpoint 13 · Final multichain recovery branch · 22 December 2026
+
+Branch `freebuff/final-multichain-recovery`. Commits `b786b2a` (durable split clocks, 3-minute market heartbeat, alarm lease), `21a91e2` (independent chart admission cap and per-token cooldown, 7-day OHLCV aggregation, Base observation support, warning wording, Gems/Momentum semantics, feed ETag/pagination) and `fe937a1` (priority Explore split, compact lower-priority list, collapsed risk archive, chart table/fullscreen/7d, Telegram cohort alignment). Local `npm run lint`, `npm test` (383/383) and `npm run build` pass. Cloud browser checks with 249 real production market rows passed at 360, 390, 768, 1024 and 1440 px with no overflow or page errors; chart table/fullscreen/7d and compact pagination passed with mocked OHLCV. Local Playwright binary cannot launch due to missing OS libraries; CI must run Chromium/Firefox/WebKit product checks. Production remains on `f5417f4` and candles still return deferred because no deployment was approved. Next: push, open PR, verify CI, then request separate deploy approval. Rollback: revert `fe937a1`, `21a91e2`, `b786b2a`. No merge, deploy or flag change.
+
 ## Checkpoint 12
 
 Run 50704744103 passed all Chromium and Firefox sizes plus six WebKit sizes, then timed out opening the inspector at 844×390. Keep the action column visible during horizontal scroll and reserve layout space. Test the table action explicitly and require the inspector to open.
