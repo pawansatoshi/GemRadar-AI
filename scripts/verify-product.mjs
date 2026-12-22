@@ -47,7 +47,7 @@ try{
     assert.equal(await page.locator('.risk-archive[open]').count(),0,'risk archive starts collapsed');
     await page.locator('.risk-archive summary').click();
     assert.equal(await page.locator('.archive-list .compact-row').count(),1);
-    assert.match(await page.locator('.archive-list').innerText(),/Provider risk warning recorded/i);
+    assert.match(await page.locator('.archive-list').textContent(),/Provider risk warning recorded/i);
     await page.selectOption('#network','base');
     assert.equal(await page.locator('.trow').count(),0);
     assert.equal(await page.locator('.lower-section .compact-row').count(),20);

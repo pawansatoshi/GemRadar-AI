@@ -33,3 +33,4 @@ jobs:
             BROWSER="$b" node scripts/verify-product.mjs > /tmp/product-$b.log 2>&1 || (echo "FAILED verify-product $b"; tail -n 50 /tmp/product-$b.log; exit 1)
             echo "PASS $b: alpha $(grep -c 'Rendered browser PASS' /tmp/alpha-$b.log) viewports, product $(grep -c 'Product PASS' /tmp/product-$b.log) widths"
           done
+

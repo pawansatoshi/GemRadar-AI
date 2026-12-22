@@ -20,6 +20,7 @@ const sample = {
   bnb: process.env.PROBE_BNB_ADDR || "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
   eth: process.env.PROBE_ETH_ADDR || "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
 };
+const extra = process.env.PROBE_EXTRA ? JSON.parse(process.env.PROBE_EXTRA) : [];
 
 // Two signed reads only. Log schema and completeness, never payloads.
 const limits={};
@@ -29,7 +30,7 @@ async function fetcher(url,options){
  console.log('HTTP',r.status,'quota headers',limits);
  return r;
 }
-const list=Object.entries(sample).map(([chain,contract])=>({chain,contract}));
+const list=[...Object.entries(sample).map(([chain,contract])=>({chain,contract})),...extra];
 const full=await bitgetRequest('/bgw-pro/market/v3/coin/batchGetFullInfo',{list},env,{fetcher});
 function schema(rows){
  const counts={};
@@ -50,6 +51,12 @@ function rows(r){
 }
 const batch=rows(full);
 console.log('FullInfo',full.state,Object.keys(full.data??{}).slice(0,12),batch.length,JSON.stringify(schema(batch)));
+for(const row of batch){
+ console.log('row',String(row.chain),String(row.contract).slice(0,44),'symbol',String(row.symbol).slice(0,16),
+  'holders',row.holders,'top10',row.top10_holder_percent,'dev',row.dev_holder_percent,'insider',row.insider_holder_percent,'sniper',row.sniper_holder_percent,
+  'lock',row.lock_lp_percent,'rugs',row.dev_rug_coin_count,'launches',row.dev_issue_coin_count,
+  'links',Boolean(row.website),Boolean(row.twitter),Boolean(row.telegram),'security',JSON.stringify(row.security??null).slice(0,700));
+}
 if(!full.ok)process.exit(1);
 await new Promise(resolve=>setTimeout(resolve,4200));
 const bars=await bitgetGetKline('solana',sample.sol,'15m',10,env,{fetcher});
