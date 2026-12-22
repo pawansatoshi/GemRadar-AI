@@ -95,7 +95,7 @@ try{
       if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))console.log(await page.evaluate(()=>[...document.querySelectorAll("body *")].filter(el=>el.getBoundingClientRect().right>innerWidth).slice(0,8).map(el=>[el.tagName,el.className,el.getBoundingClientRect().right])));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),route+' overflow '+width);
     }
-    assert.deepEqual(requests.sort(),['/api/candles','/api/markets','/api/token']);
+    assert.deepEqual(requests.sort(),['/api/candles','/api/candles','/api/markets','/api/token']);
     assert.equal(await page.locator('footer a[download]').count(),1);
     assert.equal(await page.locator('a[href*="owner"],script[src*="wallet"]').count(),0);
     launched=true;
