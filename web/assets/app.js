@@ -1,6 +1,8 @@
 (function () {
   "use strict";
   let TOKENS = [], byId = Object.create(null), feed, coin, failed = false, research = "top", windowMinutes = 60, candleTf = "15m";
+  const TFS = ["1m", "5m", "15m", "1h", "4h", "1d", "7d"];
+  let chartView = "chart", chartFull = false;
   const candleCache = new Map();
   let chartZoom = { key: "", span: 60, offset: 0 }, dragPan = null;
   const $ = (sel, el = document) => el.querySelector(sel);
@@ -379,9 +381,19 @@
   const contract = (a) => `<div class="addr-row"><code>${esc(a)}</code><button class="btn copy" data-copy="${esc(a)}"><span>${esc(tr("copy"))}</span></button></div>`;
 
   /* ---------------- views ---------------- */
-  const ui = { chain:"all", sort:"new", hideRejected:false, q:"", filter:"all" };
-  let take=24;
+  const ui = { chain:"all", sort:"priority", hideRejected:false, q:"", filter:"all" };
+  let take=24, compactTake=18, archiveTake=12;
   const stateOf=t=>t.eval.status;
+  const statusRank={pass:3,warn:2,missing:1,fail:0};
+  const passCount=t=>(t.gates||[]).filter(g=>g.state==="pass").length;
+  function compactRow(t,{why=false}={}){
+    const st=t.stale?"neutral":stateOf(t);
+    return `<a class="compact-row" role="listitem" href="#/token/${esc(t.id)}" title="${esc(t.reason||insight(t))}">
+      ${tokenLogo(t,26)}<div class="cr-main"><b>${esc(t.symbol)}</b><span class="faint">${esc(t.name)}</span>${why?`<small class="cr-why">${esc(t.reason||insight(t))}</small>`:""}</div>
+      <span class="mono cr-price">${fmtPrice(t.price)}</span><span class="mono cr-ch ${t.stale?"":cls(t.ch5m)}">${t.stale?"—":fmtPct(t.ch5m)}</span>
+      <span class="mono cr-liq">${fmtUsd(t.liq)}</span><span class="pill ${st}">${t.stale?"Stale":esc(statusLabel(stateOf(t)))}</span>
+    </a>`;
+  }
   function spark(t){
     const data=(t.points||[]).filter(([at,v])=>Number.isFinite(at)&&at<=Date.now()&&Number.isFinite(v)&&v>0);
     if(data.length<2)return "";
@@ -439,8 +451,8 @@
 
   function viewExplore() {
     const quick = [["all", tr("filter.all")], ["movers", tr("filter.movers")], ["new", tr("filter.new")], ["qualified", tr("filter.qualified")]];
-    const chips = [["sol", "Solana"], ["bnb", "BNB"], ["eth", "Ethereum"]];
-    const sorts = [["new", "Newest"], ["trend", "Trending · positive 5m"], ["ch5m", "5m change"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["vol24", "Volume 24h"]];
+    const chips = [["sol", "Solana"], ["bnb", "BNB"], ["eth", "Ethereum"], ["base", "Base"]];
+    const sorts = [["priority", "Strongest first"], ["new", "Newest"], ["trend", "Trending · positive 5m"], ["ch5m", "5m change"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["vol24", "Volume 24h"]];
     let list = TOKENS.slice();
     if (ui.chain !== "all") list = list.filter((t) => t.chain === ui.chain);
     if (ui.filter === "movers") list = list.filter((t) => !t.stale && t.ch5m > 0 && t.eval.status !== "fail");
@@ -454,7 +466,17 @@
     if (ui.sort === "trend") list = list.filter((t) => t.ch5m > 0 && t.eval.status !== "fail" && !t.stale);
     const metric = t => ui.sort==="trend"||ui.filter==="movers"&&ui.sort==="new"?t.ch5m:
       ui.sort==="new"?t.createdMs??(t.discoveredAt?new Date(t.discoveredAt).getTime():null):t[ui.sort];
-    list.sort((a, b) => (metric(b) ?? -Infinity) - (metric(a) ?? -Infinity));
+    if (ui.sort === "priority") {
+      list.sort((a,b)=>(statusRank[stateOf(b)]??0)-(statusRank[stateOf(a)]??0)||passCount(b)-passCount(a)||Number(a.stale)-Number(b.stale)||(b.vol24??0)-(a.vol24??0)||(b.liq??0)-(a.liq??0));
+    } else {
+      list.sort((a, b) => (metric(b) ?? -Infinity) - (metric(a) ?? -Infinity));
+    }
+    const viewIds = new Set([...(feed?.views?.top||[]),...(feed?.views?.gems||[]),...(feed?.views?.momentum||[])].map(v=>v.id));
+    const isPriority = t => t.eval.status==="pass" || viewIds.has(t.id) || saved.has(t.id) || (t.eval.status==="warn" && !t.stale && passCount(t)>=4);
+    const rejected = ui.hideRejected && ui.filter !== "qualified" ? [] : list.filter(t=>t.eval.status==="fail");
+    const activeList = ui.filter === "qualified" ? list.filter(t=>t.eval.status==="pass") : list.filter(t=>t.eval.status!=="fail");
+    const priority = activeList.filter(isPriority);
+    const lower = activeList.filter(t=>!isPriority(t));
     const counts = { pass: 0, warn: 0, fail: 0, missing: 0 };
     TOKENS.forEach((t) => { counts[t.eval.status] = (counts[t.eval.status] || 0) + 1; });
 
@@ -477,8 +499,16 @@
           <label class="toggle"><input type="checkbox" id="hideRejected" ${ui.hideRejected ? "checked" : ""}><span>${esc(tr("hide.rejected"))}</span></label>
         </div>
       </div>
-      <div class="tlist" role="list">${listHead}${list.slice(0,take).map(tokenRow).join("") || `<div class="empty">${feed?esc(tr("empty.tokens")):"Loading observed tokens…"} ${TOKENS.length?'<button class="btn" data-reset>Show all</button>':""}</div>`}</div>
-      ${list.length>take?`<button class="btn more" data-more>Show more · ${take} of ${list.length}</button>`:""}`;
+      ${priority.length?`<div class="section-head"><h2 class="h2">Priority opportunities · ${priority.length}</h2><p class="muted small">Fresh, evidence-cleared or watchlist names. Nothing here is a guarantee of safety or return.</p></div>
+      <div class="tlist" role="list">${listHead}${priority.slice(0,take).map(tokenRow).join("")}</div>
+      ${priority.length>take?`<button class="btn more" data-more>Show more · ${take} of ${priority.length}</button>`:""}`:""}
+      ${lower.length?`<section class="lower-section"><div class="section-head"><h2 class="h2">Lower priority · ${lower.length}</h2><p class="muted small">Compact vertical list. Evidence is pending, stale or below priority.</p></div>
+      <div class="compact-list" role="list" tabindex="0" aria-label="Lower priority tokens">${lower.slice(0,compactTake).map(t=>compactRow(t)).join("")}</div>
+      ${lower.length>compactTake?`<button class="btn more" data-more-compact>Show more · ${compactTake} of ${lower.length}</button>`:""}</section>`:""}
+      ${!priority.length&&!lower.length&&!rejected.length?`<div class="empty">${feed?esc(tr("empty.tokens")):"Loading observed tokens…"} ${TOKENS.length?'<button class="btn" data-reset>Show all</button>':""}</div>`:""}
+      ${rejected.length?`<details class="panel risk-archive"><summary>Risk archive · ${rejected.length} rejected</summary><p class="muted small">Separate archive. These tokens failed at least one mandatory security or market gate.</p>
+      <div class="compact-list archive-list" role="list">${rejected.slice(0,archiveTake).map(t=>compactRow(t,{why:true})).join("")}</div>
+      ${rejected.length>archiveTake?`<button class="btn more" data-more-archive>Show more · ${archiveTake} of ${rejected.length}</button>`:""}</details>`:""}`;
   }
 
   function viewMovers() {
@@ -544,7 +574,7 @@
       <p class="notice">${{
         top: "Public Top 10 uses autonomous research and mandatory security checks (no manual project review required).",
         gems: "Elite Gems additionally require independent project review and early launch age.",
-        momentum: "Reviewed tokens with positive, accelerating five-minute changes.",
+        momentum: "Risk-cleared autonomous-qualified tokens with positive, accelerating five-minute changes. Independent review is not required for Momentum.",
       }[research]}</p>
       <ol class="top10">${ranked.map((t, i) => `<li class="rcard">
         <a class="trow-link" href="#/token/${esc(t.id)}" aria-label="Open ${esc(t.name)}"></a>
@@ -559,8 +589,10 @@
       ${watch()}
       <details class="panel research-detail"><summary>${esc(tr("held.back"))} · ${held.length}</summary>
       <div class="heldlist">${held.sort((a,b)=>Number(a.stale)-Number(b.stale)||b.liq-a.liq).slice(0,5).map(heldCard).join("")}</div></details>
-      <details class="panel research-detail"><summary>${esc(tr("rejected.title"))} · ${rejected.length}</summary>
-      <div class="heldlist">${rejected.sort((a,b)=>b.vol24-a.vol24).slice(0,5).map(heldCard).join("")}</div></details>`;
+      <details class="panel research-detail risk-archive"><summary>${esc(tr("rejected.title"))} · Risk archive · ${rejected.length}</summary>
+      <p class="muted small">Separate archive of tokens rejected by a mandatory gate.</p>
+      <div class="compact-list archive-list" role="list">${rejected.sort((a,b)=>b.vol24-a.vol24).slice(0,archiveTake).map(t=>compactRow(t,{why:true})).join("")}</div>
+      ${rejected.length>archiveTake?`<button class="btn more" data-more-archive>Show more · ${archiveTake} of ${rejected.length}</button>`:""}</details>`;
   }
 
   function news() {
@@ -674,7 +706,7 @@
 
   function candlestickSvg(rawCandles, t = null, meta = null) {
     const all = normCandles(rawCandles);
-    const tfs = ["1m", "5m", "15m", "1h", "4h"];
+    const tfs = TFS;
     const key = candleKey(t, candleTf) || `inline:${candleTf}:${all.length}`;
     const { span, offset } = clampZoom(all.length, key);
     const end = all.length - offset;
@@ -686,6 +718,8 @@
       <button class="zbtn" type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
       <button class="zbtn" type="button" data-zoom="reset" aria-label="Reset zoom" title="Reset view">Reset</button>
       ${t ? `<button class="zbtn" type="button" data-candle-retry="1" aria-label="Refresh candles" title="Refresh candles">↻</button>` : ""}
+      <button class="zbtn" type="button" data-chart-view aria-pressed="${chartView === "table"}" title="Toggle candle table">${chartView === "table" ? "Chart" : "Table"}</button>
+      ${t ? `<button class="zbtn" type="button" data-chart-full aria-pressed="${chartFull}" title="Toggle fullscreen chart">${chartFull ? "Close" : "Full"}</button>` : ""}
     </div>`;
     const W = 600, H = 260, pTop = 18, pBot = 200, vTop = 212, vBot = 250;
     const min = Math.min(...candles.map((c) => c.l));
@@ -718,8 +752,8 @@
     const buy=split.reduce((n,c)=>n+c.buy,0),sell=split.reduce((n,c)=>n+c.sell,0);
     const pressure=buy+sell>0?`<p class="small muted">Buys accounted for <b>${(100*buy/(buy+sell)).toFixed(1)}%</b> of reported turnover across ${split.length} visible bars. Independent buyers unverified.</p>`:"";
     const srcLabel = meta?.source || "Bitget Web3 getKline";
-    return `<div class="pricebar" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><span class="faint small">${esc(srcLabel)} · ${candles.length}/${all.length} bars (${esc(candleTf)})${meta?.loading ? " · Refreshing…" : ""} · Latest bar ${esc(when(all.at(-1).t))}</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${controls}${tools}</div></div>
-      <div class="chart" data-candles="${esc(JSON.stringify(candles))}" data-total-candles="${all.length}" data-candle-key="${esc(key)}">
+    const tableHtml = `<div class="chart-table-wrap" role="region" aria-label="OHLCV candle table" tabindex="0"><table class="chart-table"><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>${candles.slice().reverse().map(c=>`<tr><td>${esc(fmtShortTime(c.t))}</td><td class="mono">${fmtPrice(c.o)}</td><td class="mono">${fmtPrice(c.h)}</td><td class="mono">${fmtPrice(c.l)}</td><td class="mono">${fmtPrice(c.c)}</td><td class="mono">${fmtUsd(c.v)}</td></tr>`).join("")}</tbody></table></div>`;
+    const chartHtml = `<div class="chart" data-candles="${esc(JSON.stringify(candles))}" data-total-candles="${all.length}" data-candle-key="${esc(key)}">
         <svg class="kline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token OHLC candlestick chart. Scroll to zoom and drag to pan.">
           ${grid}${bars}
           <line class="lastline" x1="8" x2="${W - 62}" y1="${lastY}" y2="${lastY}"/>
@@ -731,6 +765,8 @@
         <div class="ohlc mono small" id="ohlc-readout">${esc(fmtShortTime(last.t))} · O ${fmtPrice(last.o)} · H ${fmtPrice(last.h)} · L ${fmtPrice(last.l)} · C ${fmtPrice(last.c)} · Vol ${fmtUsd(last.v)}</div>
         ${pressure}<small class="faint">Drag horizontally to pan · Scroll or use +/− to zoom · Hover for OHLC readout</small>
       </div>`;
+    return `<div class="pricebar" style="margin-bottom:6px;gap:8px;flex-wrap:wrap"><span class="faint small">${esc(srcLabel)} · ${candles.length}/${all.length} bars (${esc(candleTf)})${meta?.loading ? " · Refreshing…" : ""} · Latest bar ${esc(when(all.at(-1).t))}</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${controls}${tools}</div></div>
+      ${chartView === "table" ? tableHtml : chartHtml}`;
   }
 
   function chart(points = [], candles = null, t = null, meta = null) {
@@ -739,18 +775,19 @@
     const activeCandles = normCandles(activeMeta?.candles?.length >= 2 ? activeMeta.candles : candleTf==="15m"?candles:null);
     if (activeCandles.length >= 2) return candlestickSvg(activeCandles, t, activeMeta);
 
-    const tfs = ["1m", "5m", "15m", "1h", "4h"];
+    const tfs = TFS;
     const tfBar = t ? `<div class="tfs" aria-label="Candle timeframes">${tfs.map((tf) => `<button class="chip sm" data-tf="${tf}" aria-pressed="${candleTf === tf}">${tf}</button>`).join("")}</div>` : "";
+    const fallbackTools = t ? `<div class="chart-tools"><button class="zbtn" type="button" data-chart-full aria-pressed="${chartFull}">${chartFull ? "Close" : "Full"}</button></div>` : "";
     const valid = points.filter(([at, p]) => Number.isFinite(p) && p > 0 && Number.isFinite(at) && at <= Date.now()).sort((a, b) => a[0] - b[0]);
     const inRange = windowMinutes === 0 ? valid : valid.filter(([at]) => at >= Date.now() - windowMinutes * 60000);
     const historical = windowMinutes !== 0 && inRange.length < 2 && valid.length >= 2;
     const data = historical ? valid : inRange;
-    const controls = `<div class="pricebar" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><div class="chips">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>${tfBar}</div>`;
+    const controls = `<div class="pricebar" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><div class="chips">${[[15, "15m"], [60, "60m"], [120, "120m"], [0, "All"]].map(([m, l]) => `<button class="chip sm" data-range="${m}" aria-pressed="${windowMinutes === m}">${l}</button>`).join("")}</div>${tfBar}${fallbackTools}</div>`;
     const noteText = activeMeta?.loading
-      ? "Checking for candles…"
-      : activeMeta ? "No current candles for this interval. " + (data.length>=2?"Showing observed prices.":"Try another interval later.") : "Checking for candles…";
-    const note = t ? `<div class="candle-note">${esc(noteText)}</div>` : "";
-    if (data.length < 2) return controls + '<p class="muted">Fewer than two comparable prices are available.</p>' + note;
+      ? "Checking for genuine OHLCV candles…"
+      : activeMeta ? "No genuine OHLCV bars for this interval. Honest fallback shows only observed price samples; no synthetic candles." : "Checking for genuine OHLCV candles…";
+    const note = t ? `<div class="candle-note">${esc(noteText)}${activeMeta?.reason?` <span class="faint">${esc(activeMeta.reason)}</span>`:""}</div>` : "";
+    if (data.length < 2) return controls + '<p class="muted panel">Fewer than two comparable observed prices are available. No chart is drawn without evidence.</p>' + note;
     const prices = data.map((p) => p[1]), low = Math.min(...prices), high = Math.max(...prices);
     const x = (tm) => 12 + 576 * (tm - data[0][0]) / (data.at(-1)[0] - data[0][0] || 1);
     const y = (p) => (high === low ? 100 : 182 - 160 * (p - low) / (high - low));
@@ -758,7 +795,7 @@
     const label = historical ? `<p class="muted small">Historical · no fresh points in ${windowMinutes}m · last observed ${esc(when(data.at(-1)[0]))}</p>` : "";
     return controls + label +
       `<p class="small mono muted" style="margin:4px 0 8px">Low ${fmtPrice(low)} · High ${fmtPrice(high)} · Real sampled USD prices (no synthetic candles)</p>
-      <div class="chart"><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at, p]) => `<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${esc(when(at))} · ${esc(fmtPrice(p))}</title></circle>`).join("")}</svg></div>
+      <div class="chart chart-fallback" data-fallback="true"><svg viewBox="0 0 600 205" role="img" aria-label="Sampled USD prices"><path stroke="var(--accent)" fill="none" stroke-width="3" d="${path}"/>${data.map(([at, p]) => `<circle cx="${x(at)}" cy="${y(p)}" r="4" fill="var(--accent)"><title>${esc(when(at))} · ${esc(fmtPrice(p))}</title></circle>`).join("")}</svg></div>
       <small class="faint">${esc(when(data[0][0]))} — ${esc(when(data.at(-1)[0]))}</small>${note}`;
   }
 
@@ -805,7 +842,7 @@
       ${contract(t.address)}
       <p class="brief"><b>${gates.filter(x=>x.state==="pass").length}/8 passed</b> · ${esc(insight(t))}${missingEv.length?" · "+missingEv.length+" checks pending":""}</p>
       <div class="dgrid">
-        <section class="panel chart-panel">
+        <section class="panel chart-panel${chartFull ? " fullscreen" : ""}">
           <div class="pricebar">
             <b class="big mono">${fmtPrice(t.price)}</b>
             <div class="chs mono">
@@ -1076,6 +1113,7 @@
     const activeNav = r.name === "token" || r.name === "movers" ? "explore" : r.name;
     document.querySelectorAll("[data-nav]").forEach((a) => a.setAttribute("aria-current", a.dataset.nav === activeNav ? "page" : "false"));
     const t = r.name === "token" && byId[r.arg];
+    document.body.classList.toggle("noscroll", Boolean(chartFull && t));
     if(t&&!failed)queueMicrotask(()=>{if(route().name==="token"&&route().arg===t.id)fetchCandles(t,candleTf);});
     document.title = t ? `${t.symbol} — GemRadar AI` : `${r.name[0].toUpperCase() + r.name.slice(1)} — GemRadar AI`;
   }
@@ -1087,7 +1125,11 @@
     const chip = e.target.closest("[data-chain]");
     if (chip) { ui.chain = ui.chain === chip.dataset.chain ? "all" : chip.dataset.chain; store.set("explore", ui); render(); return; }
     if(e.target.closest("[data-more]")){take+=24;render();return;}
-    if(e.target.closest("[data-reset]")){Object.assign(ui,{chain:"all",sort:"new",hideRejected:false,q:"",filter:"all"});take=24;render();return;}
+    if(e.target.closest("[data-more-compact]")){compactTake+=24;render();return;}
+    if(e.target.closest("[data-more-archive]")){archiveTake+=20;render();return;}
+    if(e.target.closest("[data-reset]")){Object.assign(ui,{chain:"all",sort:"priority",hideRejected:false,q:"",filter:"all"});take=24;compactTake=18;archiveTake=12;render();return;}
+    if(e.target.closest("[data-chart-view]")){chartView=chartView==="table"?"chart":"table";render();return;}
+    if(e.target.closest("[data-chart-full]")){chartFull=!chartFull;render();return;}
     const flt = e.target.closest("[data-filter]");
     if (flt) { ui.filter = flt.dataset.filter; store.set("explore", ui); render(); return; }
     const choice = e.target.closest("[data-research],[data-range],[data-tf]");
@@ -1240,7 +1282,7 @@
       toast("Preference saved locally");
     }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { openMenu(false); if (chartFull) { chartFull = false; render(); } } });
 
   function openMenu(open) {
     const m = $("#menu");
@@ -1257,7 +1299,7 @@
     const el = $("#toast"); el.textContent = msg; el.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 1800);
   }
-  window.addEventListener("hashchange", () => { openMenu(false); render(); window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", () => { openMenu(false); chartFull=false; document.body.classList.remove("noscroll"); render(); window.scrollTo(0, 0); });
 
   /* ---------------- data projection & polling ---------------- */
   function project() {

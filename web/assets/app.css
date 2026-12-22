@@ -482,3 +482,50 @@ html[dir="rtl"] .side-sec a, html[dir="rtl"] .linklike { text-align: right; }
 .tape a{padding:9px}
 .tape small:last-child{white-space:normal;line-height:1.35}
 }
+
+/* Priority split, compact lower-priority list, risk archive and enhanced chart */
+.skip-link{position:absolute;left:-9999px;top:0;z-index:200;background:var(--accent);color:var(--accent-ink);padding:10px 14px;border-radius:0 0 10px 0;font-weight:700}
+.skip-link:focus{left:0}
+.section-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;margin:18px 0 8px}
+.section-head .h2{margin:0;font-size:16px;letter-spacing:-0.01em}
+.section-head p{margin:0}
+.lower-section{padding-bottom:8px}
+.compact-list{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);max-height:min(62vh,620px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.compact-row{display:grid;grid-template-columns:30px minmax(0,1.8fr) 92px 68px 96px auto;align-items:center;gap:8px;padding:9px 12px;min-height:52px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit;content-visibility:auto;contain-intrinsic-size:52px}
+.compact-row:last-child{border-bottom:0}
+.compact-row:hover,.compact-row:focus-visible{background:var(--panel-2)}
+.compact-row .tlogo{width:26px;height:26px}
+.cr-main{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.cr-main b,.cr-main span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cr-main b{font-size:13.5px}
+.cr-main span{font-size:11.5px}
+.cr-why{display:block;color:var(--down);font-size:11.5px;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cr-price,.cr-ch,.cr-liq{font-size:12.5px;text-align:right;white-space:nowrap}
+.compact-row .pill{font-size:10.5px;justify-self:end}
+.risk-archive{margin-top:16px;padding:0;overflow:hidden}
+.risk-archive summary{cursor:pointer;padding:13px 15px;font-weight:700;min-height:46px;background:var(--panel);list-style-position:inside}
+.risk-archive summary:hover{background:var(--panel-2)}
+.risk-archive>p{padding:10px 15px 0;margin:0}
+.risk-archive .compact-list{border-inline:0;border-bottom:0;border-radius:0;max-height:min(48vh,460px)}
+.risk-archive>.btn{margin:12px auto}
+.chart-panel.fullscreen{position:fixed;inset:0;z-index:150;border-radius:0;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));background:var(--bg);max-height:100dvh}
+.chart-panel.fullscreen .chart svg{height:min(68vh,640px)}
+.chart-panel.fullscreen .chart-table-wrap{max-height:66vh}
+.chart-fallback{border:1px dashed var(--line-2);border-radius:12px;padding:8px;background:var(--panel-2)}
+.chart-table-wrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);overscroll-behavior:contain}
+.chart-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.chart-table th,.chart-table td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.chart-table th:first-child,.chart-table td:first-child{text-align:left}
+.chart-table th{position:sticky;top:0;background:var(--panel-2);color:var(--text-3);font-size:11px;text-transform:uppercase;letter-spacing:0.04em;z-index:1}
+.chart-table tr:last-child td{border-bottom:0}
+.chart-panel.fullscreen .pricebar{position:sticky;top:0;z-index:2;background:var(--bg)}
+@media(max-width:640px){
+.compact-row{grid-template-columns:28px minmax(0,1fr) auto auto;gap:6px;padding:9px 10px;min-height:56px}
+.compact-row .cr-liq,.compact-row .cr-price{display:none}
+.compact-row .cr-ch{display:block;grid-column:3;text-align:right}
+.cr-why{grid-column:2/-1;white-space:normal}
+.risk-archive .compact-row .pill{display:none}
+.section-head{margin-top:14px}
+}
+@media(max-width:359px){.compact-row{grid-template-columns:26px minmax(0,1fr) auto}.compact-row .pill{display:none}}
+
