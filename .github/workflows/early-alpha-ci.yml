@@ -22,9 +22,9 @@ jobs:
         run: |
           for file in src/*.mjs test/*.mjs; do node --check "$file"; done
       - name: Install pinned browser test dependency
-        run: npm install --no-save --no-package-lock playwright@1.51.1
+        run: npm install --no-save --no-package-lock --silent playwright@1.51.1
       - name: Install Chromium, Firefox, and WebKit for rendered checks
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install --with-deps chromium firefox webkit > /tmp/install.log 2>&1 || (tail -n 40 /tmp/install.log; exit 1); echo "browsers installed"
       - name: Render viewports, RTL, interactive charts, and verify interactions across browsers
         run: |
           npm run build > /tmp/build.log 2>&1 || (tail -n 40 /tmp/build.log; exit 1)
