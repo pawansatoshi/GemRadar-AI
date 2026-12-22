@@ -55,7 +55,7 @@ jobs:
           python - "$tokenfile" <<'PY'
           import json, os, sys, time, urllib.error, urllib.request
           base = "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev"
-          for _ in range(12):
+          for _ in range(36):
             try:
               with urllib.request.urlopen(base + "/health", timeout=10) as r:
                 print("preview health", r.status)
@@ -79,6 +79,9 @@ jobs:
             print("production export skipped HTTP", e.code)
             raise SystemExit(0)
           print("production export bytes", len(body))
+          if len(body) > 4000000:
+            print("production export exceeds preview import limit; preview will populate from its own schedule")
+            raise SystemExit(0)
           token = open(sys.argv[1]).read().strip()
           req = urllib.request.Request(
             base + "/api/admin/import?mode=replace",
@@ -86,9 +89,14 @@ jobs:
             method="POST",
             headers={"X-GemRadar-Admin-Token": token, "Content-Type": "application/json"},
           )
-          with urllib.request.urlopen(req, timeout=60) as r:
-            result = json.loads(r.read())
-          print("preview import", result.get("ok"), result.get("restored"))
+          try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+              result = json.loads(r.read())
+            print("preview import", result.get("ok"), result.get("restored"))
+          except urllib.error.HTTPError as e:
+            print("preview import HTTP", e.code, e.read(300).decode("utf-8", "replace"))
+          except Exception as e:
+            print("preview import error", type(e).__name__)
           PY
       - name: Verify preview responses
         run: |
