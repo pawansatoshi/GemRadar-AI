@@ -30,7 +30,7 @@ jobs:
       - name: Embed immutable release
         run: node -e 'require("fs").writeFileSync("src/build-release.mjs", "export const BUILD_RELEASE="+JSON.stringify(process.env.GITHUB_SHA)+";\n")'
       - name: Unit tests
-        run: node --test test/*.test.mjs
+        run: node --test test/*.test.mjs > /tmp/tests.log 2>&1 || (tail -n 20 /tmp/tests.log; exit 1); echo "unit tests passed"
       - name: Deploy isolated preview Worker and seed state
         shell: bash
         run: |
@@ -51,7 +51,7 @@ jobs:
           json.dump(out, open(sys.argv[1], "w"))
           open(sys.argv[2], "w").write(admin)
           PY
-          npx --yes wrangler@4 deploy --config wrangler.preview.jsonc --keep-vars --secrets-file "$secrets" --var "RADAR_RELEASE:$GITHUB_SHA"
+          npx --yes wrangler@4 deploy --config wrangler.preview.jsonc --keep-vars --secrets-file "$secrets" --var "RADAR_RELEASE:$GITHUB_SHA" > /tmp/wrangler.log 2>&1 || (tail -n 30 /tmp/wrangler.log; exit 1); echo "wrangler deploy ok"
           python - "$tokenfile" <<'PY'
           import json, os, sys, time, urllib.error, urllib.request
           base = "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev"
