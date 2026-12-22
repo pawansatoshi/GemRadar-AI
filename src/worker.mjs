@@ -1,7 +1,8 @@
 import {admitBitget,admitChart,usage as bitgetUsage} from './bitget-budget.mjs';
 import {scanMarkets,applyWarnings,researchCandidates} from './bitget-scanner.mjs';
 import {marketFeed} from './markets.mjs';
-import {priorityDelay,priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
+import {priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
+import {CLOCK_POLICY,createClocks,isDue,advanceClock,nextDelay,acquireLease,releaseLease,clockSummary} from "./clock-scheduler.mjs";
 import {curveBatch} from "./venue-coverage.mjs";
 import {preferences,allowed,material,digest} from "./notifications.mjs";
 import {plan,policy,evaluate,auditCapabilities,driftAudit,promotionGate,resourceBenchmark} from "./core.mjs";
@@ -133,10 +134,12 @@ export class Radar {
       const scheduled=await this.ctx.storage.getAlarm(),now=Date.now();
       const previous=this.get("coverage_v71");
       const upgraded=this.get("status")?.release!==BUILD_RELEASE&&previous?.release!==BUILD_RELEASE;
+      const clocks=this.get("clocks_v1");
+      const clockDelay=clocks?nextDelay(clocks,now,{min:5000,max:300000}):null;
       // A pre-upgrade midnight alarm may outlive the code that scheduled it.
       if(this.alarmRunning||this.infra.status().overrun||this.infra.status().spentUnits>=this.infra.policy.totalLimit-16)return;
       if(scheduled===null||(upgraded&&scheduled>now+60000)){
-        await this.scheduleAlarm(upgraded||this.infra.canResearch()?5000:this.infra.delay());
+        await this.scheduleAlarm(upgraded||this.infra.canResearch()?5000:(clockDelay??this.infra.delay()));
         this.infra.checkpoint();
       }
     }finally{this.alarmScheduling=false;}
@@ -1043,8 +1046,9 @@ export class Radar {
     if(this.env?.PREVIEW_MODE||this.alarmRunning)return;
     this.alarmRunning=true;
     const alarmStart=Date.now();
-    let heavyDue=null;
+    let heavyDue=null,clocks=null,leaseHeld=false,paused=false,maintenanceDue=false,maintenanceHandled=false;
     const priorityEnabled=!!(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET);
+    const alarmId=this.alarmWorkerId??=globalThis.crypto?.randomUUID?.()??("alarm-"+Math.random().toString(36).slice(2));
     const priorScheduled=this.schedulerState?.scheduledDueMs??null;
     const lagMs=priorScheduled!=null?Math.max(0,alarmStart-priorScheduled):null;
     this.schedulerState={...(this.schedulerState??{}),actualStartAt:new Date(alarmStart).toISOString(),schedulerLagMs:lagMs};
@@ -1078,27 +1082,62 @@ export class Radar {
         }
       }
       infra=this.infra.status();
-      this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+45000};
+      const hadClocks=Boolean(this.get("clocks_v1"));
+      clocks=createClocks(alarmStart,this.get("clocks_v1"),{stagger:priorityEnabled});
+      if(!hadClocks&&!priorityEnabled){for(const name of Object.keys(clocks.due))clocks.due[name]=alarmStart;}
+      const claimed=acquireLease(clocks,alarmId,alarmStart,50000);
+      if(!claimed){
+        await this.scheduleAlarm(Math.max(5000,(clocks.lease?.until??alarmStart)-Date.now()+1000));
+        return;
+      }
+      clocks=claimed;leaseHeld=true;
+      paused=this.settings().paused;
+      maintenanceDue=isDue(clocks,"maintenance",alarmStart);
+      this.cycle={remaining:infra.mode==="normal"?14:8,deadline:Date.now()+(maintenanceDue?45000:20000)};
+      // Telegram is independent of the market and research clocks.
+      if(this.infra.canCommand()){
+        try{await this.drainTelegramInbox(6);}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_inbox_drain_err",type:errorCode(e)}));}
+        try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands(true);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_poll_err",type:errorCode(e)}));}
+        try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
+      }
+      // 1) Market clock: one bounded Bitget batch every 3 minutes. It never waits for research spending.
+      if(!paused&&priorityEnabled&&isDue(clocks,"market",Date.now())){
+        const nowMs=Date.now();
+        const cooling=(this.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>nowMs;
+        if(cooling){
+          clocks=advanceClock(clocks,"market",nowMs,60000);
+        }else if(this.infra.startCoverage()){
+          try{
+            this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
+            const marketResult=await priorityMarket(this,nowMs,clocks.due.maintenance??0);
+            if(marketResult?.updated>0){this.lastComputedRank=null;this.readSnapshot=null;this.publicRankCache=null;}
+          }catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"market_clock_err",type:errorCode(e)}));}
+          finally{this.infra.coverageLeft=null;}
+          clocks=advanceClock(clocks,"market",Date.now(),CLOCK_POLICY.marketMs);
+        }else{
+          clocks=advanceClock(clocks,"market",nowMs,60000);
+        }
+      }
+      // 2) Security clock: one bounded GoPlus/authority target every 10 minutes, even in paced mode.
+      if(!paused&&isDue(clocks,"security",Date.now())&&this.infra.canCommand()){
+        const nowSec=Date.now();
+        try{
+          await this.infra.runCommandScope(192,async()=>{await this.runAutomatedAuditBatch(nowSec,{maxTargets:1,minIntervalMs:CLOCK_POLICY.securityMs});});
+        }catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"security_clock_err",type:errorCode(e)}));}
+        clocks=advanceClock(clocks,"security",nowSec,CLOCK_POLICY.securityMs);
+      }
+      // 3) Research clock: bounded shortlist refresh every 15 minutes while total budget remains.
+      if(!paused&&isDue(clocks,"research",Date.now())){
+        const nowRes=Date.now(),resInfra=this.infra.status();
+        const canSpend=!resInfra.overrun&&this.infra.canCommand()&&resInfra.spentUnits<resInfra.coverageLimit-1024&&(resInfra.budgetBreakdown?.researchRemaining??0)>600;
+        if(canSpend){
+          try{await this.refreshCompetitive(nowRes,{bypassPaced:true});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"research_clock_err",type:errorCode(e)}));}
+        }
+        clocks=advanceClock(clocks,"research",nowRes,CLOCK_POLICY.researchMs);
+      }
+      // 4) Full maintenance pass: only when its own clock is due.
       if(!this.infra.canResearch()){
-        if(this.infra.canCommand()){
-          try{await this.drainTelegramInbox(6);}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_inbox_drain_err",type:errorCode(e)}));}
-        }
-        if(this.infra.canCommand()){
-          try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands(true);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_poll_err",type:errorCode(e)}));}
-        }
-        if(this.infra.canCommand()){
-          try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(!(e instanceof BudgetExhausted))console.log(JSON.stringify({event:"tg_outbox_err",type:errorCode(e)}));}
-        }
-        if(!this.settings().paused&&this.infra.startCoverage()){
-          const previous=priorityEnabled?this.get("coverage_v71"):null;
-          if(previous?.heavyDue>alarmStart&&previous.heavyDue<=alarmStart+86400000){
-            heavyDue=previous.heavyDue;
-            try{
-              this.infra.coverageLeft=Math.min(this.infra.coverageLeft,6*this.infra.policy.rowCost);
-              await priorityMarket(this,alarmStart,heavyDue);
-            }finally{this.infra.coverageLeft=null;}
-            return;
-          }
+        if(!paused&&maintenanceDue&&this.infra.startCoverage()){
           let venueOnly=false,summary=null;
           try{
             summary=await maintain(this,BUILD_RELEASE);
@@ -1109,62 +1148,61 @@ export class Radar {
             this.infra.finishCoverage(infra.spentUnits,venueOnly);
           }
           const postInfra=this.infra.status();
-          if(postInfra.mode==="paced"&&(postInfra.budgetBreakdown?.researchRemaining??0)>400){
-            try{await this.runOutcomeSampling(Date.now());}catch{}
-          }else if(postInfra.mode==="recovery-only"){
-            // Zero-HTTP snapshot-only outcome sampling keeps horizon tracking moving without burning external requests.
-            try{await this.runOutcomeSampling(Date.now(),{snapshotOnly:true});}catch{}
-          }
+          const nextMaintenance=Math.max(CLOCK_POLICY.maintenanceMs,this.infra.workDelay(infra,Date.now()-alarmStart));
+          clocks=advanceClock(clocks,"maintenance",Date.now(),nextMaintenance);maintenanceHandled=true;
           if(postInfra.mode==="paced"&&postInfra.spentUnits<postInfra.researchLimit*(Date.now()%86400000)/86400000+1500&&(postInfra.budgetBreakdown?.researchRemaining??0)>600&&Date.now()<this.cycle.deadline-6000){
             try{
               const cursor=this.get("paced_step_cursor")??0;
               this.put("paced_step_cursor",(cursor+1)%5);
-              if(cursor===0)await this.refreshCompetitive(Date.now(),{bypassPaced:true});
-              else if(cursor===1)await this.runAutomatedAuditBatch(Date.now(),{maxTargets:2,minIntervalMs:60000});
-              else if(cursor===2)await this.evmScan();
+              if(cursor===2)await this.evmScan();
               else if(cursor===3&&!venueOnly)await this.profileScan();
               else if(cursor===4&&!venueOnly&&postInfra.spentUnits+400<this.infra.policy.researchLimit)await this.scan();
             }catch{}
           }
         }
+        // 5) Outcomes clock: bounded sampling after fresh evidence is retained.
+        if(!paused&&isDue(clocks,"outcomes",Date.now())){
+          const nowOut=Date.now(),outInfra=this.infra.status();
+          const snapshotOnly=outInfra.mode==="recovery-only"||(outInfra.budgetBreakdown?.researchRemaining??0)<=400;
+          try{await this.runOutcomeSampling(nowOut,{snapshotOnly,minIntervalMs:CLOCK_POLICY.outcomesMs});}catch{}
+          clocks=advanceClock(clocks,"outcomes",nowOut,CLOCK_POLICY.outcomesMs);
+        }
         return;
       }
-      const now=Date.now(),paused=this.settings().paused,solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!priorityEnabled&&(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
+      if(!maintenanceDue)return;
+      const now=Date.now(),solAge=now-Date.parse(this.get("status")?.started??""),solDue=!paused&&!this.running&&(!Number.isFinite(solAge)||solAge>=(infra.mode==="normal"?60000:120000)),evmDue=!paused&&!this.evmRunning&&now-(this.get("evm_attempt")??0)>=90000&&(this.get("provider_cooldown_api.geckoterminal.com")?.retryAt??0)<=now,profileDue=!priorityEnabled&&(infra.profile||(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now&&(this.get("provider_cooldown_api.jup.ag")?.retryAt??0)<=now)&&!paused&&!this.profileRunning&&now-(this.get("profile_discovery_attempt")??0)>=180000;
       const task=researchPlan({now,solDue,evmDue,profileDue,eventDue:!paused&&!this.eventRunning&&this.eventDue(now),previous:this.get("adaptive_discovery_cursor")});
       if(task)this.put("adaptive_discovery_cursor",task);
-      // Commands first; isolate each Telegram task so an announcement batch cannot starve interactive replies.
-      try{await this.drainTelegramInbox(6);}catch(e){if(e instanceof BudgetExhausted)return;}
-      try{await this.infra.runCommandScope(128,async()=>{await this.pollCommands();});}catch(e){if(e instanceof BudgetExhausted)return;}
-      try{await this.infra.runCommandScope(128,async()=>{await this.sendAnnouncementOutbox(40);});}catch(e){if(e instanceof BudgetExhausted)return;}
+      // Telegram commands already ran at the start of this alarm, independent of research.
       // Alternate first access to the shared provider budget.
       const rankFirst=["solana","event"].includes(task)&&this.get("status")?.release===BUILD_RELEASE;
       if(rankFirst&&this.infra.canResearch())try{await this.updateTop10();}catch(e){if(e instanceof BudgetExhausted)return;}
       if(task&&this.infra.canResearch()&&Date.now()<this.cycle.deadline)try{await (task==="solana"?this.scan():task==="evm"?this.evmScan():task==="event"?this.eventScan():this.profileScan());}catch(e){if(e instanceof BudgetExhausted)return;}
       if(!rankFirst&&this.infra.canResearch())try{await this.updateTop10();}catch{}
       if(this.lastComputedRank&&this.infra.canResearch())await this.verifyDelivery(this.lastComputedRank);
+      if(!paused&&isDue(clocks,"outcomes",Date.now())){
+        const nowOut=Date.now(),outInfra=this.infra.status();
+        const snapshotOnly=outInfra.mode==="recovery-only"||(outInfra.budgetBreakdown?.researchRemaining??0)<=400;
+        try{await this.runOutcomeSampling(nowOut,{snapshotOnly,minIntervalMs:CLOCK_POLICY.outcomesMs});}catch{}
+        clocks=advanceClock(clocks,"outcomes",nowOut,CLOCK_POLICY.outcomesMs);
+      }
+      clocks=advanceClock(clocks,"maintenance",Date.now(),Math.max(CLOCK_POLICY.maintenanceMs,this.infra.workDelay(infra,Date.now()-alarmStart)));maintenanceHandled=true;
     }catch(e){console.log(JSON.stringify({event:"infra_recovery",type:e?.name??"Error"}));}
     finally{
       this.cycle=null;
       this.running=this.evmRunning=this.profileRunning=this.eventRunning=this.rankingRunning=this.polling=false;
-      const end=Date.now(),fullDelay=this.infra.workDelay(infra,end-alarmStart);
-      let delayMs=fullDelay;
-      if(priorityEnabled&&!this.settings().paused){
-        const remaining=heavyDue?Math.max(1000,heavyDue-end):fullDelay;
-        delayMs=priorityDelay(this.infra,end,remaining,alarmStart);
-        if(!heavyDue&&delayMs<remaining){
-          // Keep deadlines across eviction, without extending the maintenance clock on quick ticks.
-          const cov=this.get("coverage_v71");
-          if(cov&&this.infra.startCoverage()){
-            try{this.put("coverage_v71",{...cov,heavyDue:end+remaining});}
-            catch{delayMs=remaining;}
-            finally{this.infra.coverageLeft=null;}
-          }else delayMs=remaining;
-        }
+      const end=Date.now();
+      if(leaseHeld&&clocks){
+        if(maintenanceDue&&!maintenanceHandled&&!paused)clocks=advanceClock(clocks,"maintenance",end,CLOCK_POLICY.maintenanceMs);
+        if(Number.isFinite(clocks.due?.market)&&clocks.due.market<end-5000)clocks=advanceClock(clocks,"market",end,CLOCK_POLICY.marketMs);
+        clocks=releaseLease(clocks,alarmId);
+        try{this.put("clocks_v1",clocks);}catch{}
+        const delayMs=nextDelay(clocks,end,{min:5000,max:300000});
+        this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date(end).toISOString(),scheduledDueMs:end+delayMs,clocks:clockSummary(clocks,end)};
+        try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
+        catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
       }
-      this.schedulerState={...(this.schedulerState??{}),actualEndAt:new Date().toISOString(),scheduledDueMs:Date.now()+delayMs};
-      try{await this.scheduleAlarm(delayMs);this.infra.checkpoint(infra);}
-      catch(e){console.log(JSON.stringify({event:"infra_alarm_deferred",type:e?.name??"Error"}));}
-      finally{this.alarmRunning=false;}
+      this.alarmRunning=false;
     }
   }
   async tick(){

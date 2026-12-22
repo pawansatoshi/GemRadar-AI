@@ -463,18 +463,18 @@ export function priorityDelay(infra, now, heavyDelay, start=now){
 
 export async function priorityMarket(radar,now,heavyDue){
  const previous=radar.get("coverage_v71")??{};
- if(now-(previous.priorityAt??previous.started??0)<90000)return;
- if((radar.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now)return;
+ if(now-(previous.priorityAt??0)<60000)return {skipped:"interval",updated:0};
+ if((radar.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now)return {skipped:"cooldown",updated:0};
  const marks={...previous.marks};
  const active=[...radar.sql.exec("SELECT k,payload,due FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")];
  const rows=active.filter(r=>!(previous.assetBackoff?.[r.k]?.retryAt>now))
   .map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now)).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
  const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:50,minPerChain:10,includeCold:8,windowMs:90000});
- if(!batch.length)return;
+ if(!batch.length)return {ok:true,updated:0,requested:0};
  const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000,true);
  // Discard late responses if a newer coverage pass has already committed.
  const current=radar.get("coverage_v71")??{};
- if(current.started!==previous.started||current.lastCollectorSeq!==previous.lastCollectorSeq||current.priorityAt!==previous.priorityAt)return;
+ if(current.started!==previous.started||current.lastCollectorSeq!==previous.lastCollectorSeq||current.priorityAt!==previous.priorityAt)return {skipped:"stale",updated:0};
  const wanted=new Map(batch.map(e=>[key(e),e]));
  let updated=0,newest=Date.parse(previous.lastMarketIngestionAt??"")||0;
  for(const item of result.ok?result.items??[]:[]){
@@ -492,4 +492,5 @@ export async function priorityMarket(radar,now,heavyDue){
  radar.put("coverage_v71",{...previous,marks,priorityAt:now,heavyDue,priorityUpdated:updated,
   lastMarketIngestionAt:updated?iso(newest):previous.lastMarketIngestionAt??null});
  if(updated){radar.readSnapshot=null;radar.publicRankCache=null;radar.lastComputedRank=null;}
+ return {ok:result.ok!==false,updated,requested:batch.length,items:result.ok?result.items?.length??0:0};
 }
