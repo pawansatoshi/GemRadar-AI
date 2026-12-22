@@ -27,7 +27,7 @@ export function isRiskInvalidated(e){
  if(["blocked","no-route-returned","high-impact","honeypot"].includes(e.sellability?.state))return true;
  if(finite(e.sellability?.sellTax)&&e.sellability.sellTax>5)return true;
  if(finite(e.liquidityDropPct)&&e.liquidityDropPct>=40)return true;
- if(finite(e.creatorHoldingPct)&&e.creatorHoldingPct>5)return true;
+ if(finite(e.creatorHoldingPct??e.devHolderPct)&&(e.creatorHoldingPct??e.devHolderPct)>5)return true;
  if(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>20)return true;
  if(Array.isArray(e.assessment?.flags)&&e.assessment.flags.length>0)return true;
  if(Array.isArray(e.competitiveRiskMemory?.critical)&&e.competitiveRiskMemory.critical.length>0)return true;
@@ -82,7 +82,8 @@ export function assessPick(e,review,now=Date.now()){
  const activity=gate(chain==="solana"?fresh(e.jupiterAudit?.checkedAt,now,180000)&&finite(e.jupiterAudit?.organicScore)&&e.jupiterAudit.organicScore>=50&&e.jupiterAudit.suspicious===false:fresh(e.evmContractAudit?.checkedAt,now,180000)&&e.evmContractAudit?.organicActivityVerified===true,"Organic activity not corroborated");
  const movement=e.curveMovement?.observedChangePct??m.change5m;
  // A live research lead is not a qualified pick: price and liquidity must be fresh, at least one social claim must exist, and known adverse evidence excludes it.
- const adverse=e.authorities?.mintRevoked===false||e.authorities?.freezeRevoked===false||e.thirdPartyRisk?.materialFlag||e.jupiterAudit?.suspicious===true||["blocked","no-route-returned","high-impact"].includes(e.sellability?.state)||(finite(e.creatorHoldingPct)&&e.creatorHoldingPct>5)||(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>20)||(Array.isArray(e.assessment?.flags)&&e.assessment.flags.length>0);
+ const creatorPct=finite(e.creatorHoldingPct)?e.creatorHoldingPct:finite(e.devHolderPct)?e.devHolderPct:null;
+ const adverse=e.authorities?.mintRevoked===false||e.authorities?.freezeRevoked===false||e.thirdPartyRisk?.materialFlag||e.jupiterAudit?.suspicious===true||["blocked","no-route-returned","high-impact"].includes(e.sellability?.state)||(finite(creatorPct)&&creatorPct>5)||(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>20)||(Array.isArray(e.assessment?.flags)&&e.assessment.flags.length>0);
  const socialCount=[p.website,p.x,p.telegram].filter(Boolean).length;
  const lm=e.liveMarket;
  const lmFresh=finite(lm?.priceUsd)&&lm.priceUsd>0&&fresh(lm.checkedAt,now,240000);
@@ -118,14 +119,14 @@ export function assessPick(e,review,now=Date.now()){
  // security, liquidity, market, social, distribution, controls, and sellability checks MUST pass.
  // Adverse evidence or risk-triggered invalidation immediately fails closed.
  const autoControl=chain==="solana"
-  ?e.transactionConfirmed===true&&e.authorities?.mintRevoked===true&&e.authorities?.freezeRevoked===true&&ff.controls
+  ?e.authorities?.mintRevoked===true&&e.authorities?.freezeRevoked===true&&ff.controls
   :e.evmContractAudit?.complete===true&&e.evmContractAudit.ownerControlsClear===true&&ff.controls;
  const autoExit=chain==="solana"
   ?["route-quoted","simulation-passed"].includes(e.sellability?.state)&&ff.sellability&&(!finite(e.sellability?.priceImpactPct)||e.sellability.priceImpactPct<=10)
   :e.sellability?.state==="simulation-passed"&&ff.sellability&&between(e.sellability?.sellTax,0,5)&&e.evmContractAudit?.complete===true;
  const autoMarket=livePrice&&fresh(observedPrice?.at,now,EVIDENCE_TTLS.marketMs)&&liveLiquidity;
  const autoSocial=socialCount>=1&&p.conflicts.length===0;
- const autoDistribution=e.holders?.complete===true&&between(e.holders.top10OwnerPct,0,20)&&between(e.creatorHoldingPct,0,5);
+ const autoDistribution=e.holders?.complete===true&&between(e.holders.top10OwnerPct,0,20)&&between(creatorPct,0,5);
  const autoRisk=Array.isArray(e.assessment?.flags)&&e.assessment.flags.length===0&&!e.thirdPartyRisk?.materialFlag&&!ff.riskInvalidated;
  const autonomousReasons=[];
  if(ff.riskInvalidated)autonomousReasons.push("Risk-triggered invalidation or adverse evidence");
@@ -159,7 +160,7 @@ export function assessPick(e,review,now=Date.now()){
  if(!activity)reasonCodes.push("ORGANIC_ACTIVITY_UNVERIFIED");
  const tier=adverse||ff.riskInvalidated||isPoolContract?"rejected":qualified?"elite-reviewed":autonomousQualified?"autonomous-qualified":liveLead?"live-watchlist":"pending-verification";
  const nextAction=tier==="rejected"?"Excluded by risk firewall; adverse evidence latched":tier==="elite-reviewed"?"Eligible for Elite Gems (independently reviewed)":tier==="autonomous-qualified"?"Qualified in Public Top 10; awaiting independent review for Elite Gems":tier==="live-watchlist"?"Complete controls (<=6h), sell check (<=15m) & holder limits":!identityResolved?"Resolve token metadata/identity":!livePrice?"Refresh market observation":!socialCount?"Check provider/project social claims":!autoControl||!autoExit?"Run chain-specific security & sell check":"Complete remaining evidence checks";
- return {key:key(e),network:chain,mint:e.mint,name:cleanName,identityResolved,isPoolContract,tier,reasonCodes,nextAction,fieldAges,fieldFreshness:ff,score:rounded,breakdown,positives,riskState,liquidityKind:liqKind,socialSources:p.sources,socialConflicts:p.conflicts,organicScore:activity&&chain==="solana"?e.jupiterAudit.organicScore:null,sellState:ff.sellability?e.sellability.state:"unknown",sellCheckedAt:e.sellability?.checkedAt??null,creatorHoldingPct:autoDistribution?e.creatorHoldingPct:null,top10OwnerPct:autoDistribution?e.holders.top10OwnerPct:null,liveLead,liveReasons,socialCount,discoverySource:e.source??"Stored chain observation",poolCreatedAt:e.poolCreatedAt??null,livePriceUsd:observedPrice?.usd??null,livePriceAt:observedPrice?.at??null,liveLiquidityUsd:actualLiquidity,liveMarketCap:actualCap,qualified,autonomousQualified,publicExpiresAt,autonomousReasons,review:r,reasons,checksPassed:11-reasons.length,priceUsd:price?.usd??null,priceAt:price?.at??null,marketCap:m.marketCap??null,impliedValue:v.impliedSupplyValueUsd??m.fdv??null,liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,low:e.priceRange?.samples>=2?e.priceRange.low:null,high:e.priceRange?.samples>=2?e.priceRange.high:null,socials:{website:p.website,x:p.x,telegram:p.telegram},links:e.links??{},checkedAt:e.checkedAt??null};
+ return {key:key(e),network:chain,mint:e.mint,name:cleanName,identityResolved,isPoolContract,tier,reasonCodes,nextAction,fieldAges,fieldFreshness:ff,score:rounded,breakdown,positives,riskState,liquidityKind:liqKind,socialSources:p.sources,socialConflicts:p.conflicts,organicScore:activity&&chain==="solana"?e.jupiterAudit.organicScore:null,sellState:ff.sellability?e.sellability.state:"unknown",sellCheckedAt:e.sellability?.checkedAt??null,creatorHoldingPct:autoDistribution?creatorPct:null,top10OwnerPct:autoDistribution?e.holders.top10OwnerPct:null,liveLead,liveReasons,socialCount,discoverySource:e.source??"Stored chain observation",poolCreatedAt:e.poolCreatedAt??null,livePriceUsd:observedPrice?.usd??null,livePriceAt:observedPrice?.at??null,liveLiquidityUsd:actualLiquidity,liveMarketCap:actualCap,qualified,autonomousQualified,publicExpiresAt,autonomousReasons,review:r,reasons,checksPassed:11-reasons.length,priceUsd:price?.usd??null,priceAt:price?.at??null,marketCap:m.marketCap??null,impliedValue:v.impliedSupplyValueUsd??m.fdv??null,liquidityUsd:m.liquidityUsd??v.realQuoteReservesUsd??null,low:e.priceRange?.samples>=2?e.priceRange.low:null,high:e.priceRange?.samples>=2?e.priceRange.high:null,socials:{website:p.website,x:p.x,telegram:p.telegram},links:e.links??{},checkedAt:e.checkedAt??null};
 }
 export function rankPicks(rows,reviews=[],now=Date.now(),previous={}){
  const unique=new Map();for(const e of rows){if(!valid(e))continue;const k=key(e),old=unique.get(k);if(!old||Date.parse(e.checkedAt??e.observedAt??0)>Date.parse(old.checkedAt??old.observedAt??0))unique.set(k,e);}

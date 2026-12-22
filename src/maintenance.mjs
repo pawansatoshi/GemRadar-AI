@@ -17,6 +17,7 @@ const time=e=>Date.parse(e?.liveMarket?.checkedAt??e?.curveValue?.checkedAt??"")
 // Keep strict 180s curve/coverage freshness gate (covered by test/coverage.test.mjs);
 // priorityDelay uses the owner-approved 240s market TTL (minus 30s margin) so affordable ticks do not fall off the cliff to heavyDelay.
 const fresh=(t,now)=>t<=now&&now-t<180000;
+const freshMarket=(t,now)=>t<=now&&now-t<EVIDENCE_TTLS.marketMs;
 const backoffDelay=misses=>misses<2?0:Math.min(6*3600000,900000*2**(misses-2));
 function mergeAuditFields(target,mark){
  const out={...target};
@@ -26,6 +27,8 @@ function mergeAuditFields(target,mark){
  if(mark.top10OwnerPct!=null)out.top10OwnerPct=mark.top10OwnerPct;
  if(mark.devHolderPct!=null)out.devHolderPct=mark.devHolderPct;
  if(mark.holders!=null)out.holders=mark.holders;
+ if(mark.securityEvidence)out.securityEvidence=mark.securityEvidence;
+ if(mark.providerWarningAt)out.providerWarningAt=mark.providerWarningAt;
  if(mark.authorities)out.authorities=mark.authorities;
  if(!sanitizeIdentityLabel(out.name,out.mint)&&sanitizeIdentityLabel(mark.name,out.mint))out.name=mark.name;
  if(!sanitizeIdentityLabel(out.symbol,out.mint)&&sanitizeIdentityLabel(mark.symbol,out.mint))out.symbol=mark.symbol;
@@ -83,6 +86,8 @@ function marketMark(e,m,extra=null){
     dev:extra?.devHolderPct??null,insider:extra?.insiderPct??null,sniper:extra?.sniperPct??null}}:{}),
   ...(extra?.facts?{facts:extra.facts}:{}),
   ...(extra?.warningAt?{warningAt:extra.warningAt}:{}),
+  ...(extra?.providerWarningAt?{providerWarningAt:extra.providerWarningAt}:{}),
+  ...(extra?.securityEvidence?{securityEvidence:extra.securityEvidence}:{}),
   ...(extra?.insiderPct!=null?{insiderPct:extra.insiderPct}:{}),
   ...(extra?.sniperPct!=null?{sniperPct:extra.sniperPct}:{}),
   ...(extra?.name?{name:extra.name}:{}),
@@ -479,7 +484,7 @@ export async function priorityMarket(radar,now,heavyDue){
  let updated=0,newest=Date.parse(previous.lastMarketIngestionAt??"")||0;
  for(const item of result.ok?result.items??[]:[]){
   const k=key({...item,network:item.network??item.chain}),e=wanted.get(k),at=time(item);
-  if(!e||!fresh(at,Date.now())||!(item.liveMarket?.priceUsd>0)||at<=time(marks[k])||at<=time(e))continue;
+  if(!e||!freshMarket(at,Date.now())||!(item.liveMarket?.priceUsd>0)||at<=time(marks[k])||at<=time(e))continue;
   const mark=marketMark(e,item.liveMarket,item);
   const prior=marks[k]??{};
   const sample=marketSample(mark,at);

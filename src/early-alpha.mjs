@@ -27,7 +27,8 @@ export function criticalFindings(e,s,previous,now=Date.now(),cfg=DEFAULT_ALPHA){
  add(e.jupiterAudit?.suspicious===true,"Suspicious provider activity");
  add(["blocked","no-route-returned","high-impact"].includes(e.sellability?.state),"Blocked or high-impact sell route");
  add(finite(e.sellability?.sellTax)&&e.sellability.sellTax>=20,"Severe sell tax");
- add(finite(e.creatorHoldingPct)&&e.creatorHoldingPct>cfg.maxCreator,"Creator concentration above threshold");
+ const creatorPct=finite(e.creatorHoldingPct)?e.creatorHoldingPct:finite(e.devHolderPct)?e.devHolderPct:null;
+ add(finite(creatorPct)&&creatorPct>cfg.maxCreator,"Creator concentration above threshold");
  add(finite(e.holders?.top10OwnerPct)&&e.holders.top10OwnerPct>cfg.maxTop10,"Top ten owner concentration above threshold");
  for(const [k,max] of [["insiderPct",5],["sniperPct",5],["bundlerPct",10]])add(finite(e[k])&&e[k]>max,k+" above threshold");
  if(Array.isArray(e.assessment?.flags))for(const flag of e.assessment.flags)if(typeof flag==="string")out.push(flag.slice(0,160));
@@ -64,7 +65,7 @@ export function alphaScores(e,base,previous=null,now=Date.now(),config={}){
  c("Contract permissions",20,recent&&control?1:null,"Chain-specific positive controls; unknown otherwise"),
  c("Exit evidence",20,exit?1:null,"Fresh positive quote/simulation; not a guaranteed execution"),
  c("Holder concentration",15,recent&&e.holders?.complete===true?safeWithin(e.holders.top10OwnerPct,cfg.maxTop10):null,"Reconciled owner addresses"),
- c("Creator holdings",10,recent?safeWithin(e.creatorHoldingPct,cfg.maxCreator):null,"Observed creator holdings"),
+ c("Creator holdings",10,recent?safeWithin(e.creatorHoldingPct??e.devHolderPct,cfg.maxCreator):null,"Observed creator holdings"),
  c("Developer history",10,reviewed?1:null,"Independent wallet history review, not sampled signatures"),
  c("Liquidity",10,liq===null?null:clamp(liq/minimum),"Fresh observable reserves/depth, not guaranteed exit"),
  c("Material risk checks",15,flags.length?0:recent&&Array.isArray(e.assessment?.flags)&&e.thirdPartyRisk?.materialFlag===false?1:null,"Known adverse findings override scores")

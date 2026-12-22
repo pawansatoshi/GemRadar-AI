@@ -275,6 +275,35 @@ function bitgetShare(raw,points){
   return raw!=null&&n<=1?n*100:n;
 }
 
+// Bitget FullInfo separates confirmed risk checks from advisory warnings.
+// lowChecks are informational and present even for blue-chip assets.
+function bitgetSecurityEvidence(sec, chainTag, mint, stamp) {
+  if (!sec || typeof sec !== "object" || sec.chain !== chainTag || typeof sec.contract !== "string") return null;
+  const same = chainTag === "sol" ? sec.contract === mint : sec.contract.toLowerCase() === String(mint).toLowerCase();
+  if (!same) return null;
+  const riskCount = finNum(sec.riskCount), warnCount = finNum(sec.warnCount);
+  const highRisk = sec.highRisk === true || (finNum(sec.highRisk) ?? 0) > 0;
+  const sellTax = finNum(sec.sellTax), buyTax = finNum(sec.buyTax);
+  const riskChecks = Array.isArray(sec.riskChecks) ? sec.riskChecks : [];
+  const warnChecks = Array.isArray(sec.warnChecks) ? sec.warnChecks : [];
+  const materialFlag = highRisk || (riskCount ?? 0) > 0 || sec.isHoneypot === true || riskChecks.length > 0 || (sellTax !== null && sellTax >= 20);
+  const warnings = [];
+  if ((warnCount ?? 0) > 0 || warnChecks.length > 0) warnings.push("Bitget reported a provider warning");
+  if (sellTax !== null && sellTax > 5 && sellTax < 20) warnings.push(`Bitget sell tax ${sellTax}%`);
+  return {
+    source: "Bitget Web3 FullInfo", checkedAt: new Date(stamp).toISOString(),
+    highRisk: Boolean(highRisk), riskCount: riskCount ?? 0, riskChecks: riskChecks.length,
+    warnCount: warnCount ?? 0, warnChecks: warnChecks.length,
+    sellTax, buyTax,
+    freezeAuth: typeof sec.freezeAuth === "boolean" ? sec.freezeAuth : null,
+    mintAuth: typeof sec.mintAuth === "boolean" ? sec.mintAuth : null,
+    token2022: typeof sec.token2022 === "boolean" ? sec.token2022 : null,
+    lpLock: typeof sec.lpLock === "boolean" ? sec.lpLock : null,
+    support: sec.support ?? null, checking: sec.checking ?? null, checkStatus: sec.checkStatus ?? null,
+    materialFlag: Boolean(materialFlag), warnings,
+  };
+}
+
 export function normalizeBitgetMarketItem(raw, chain, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   const contract = typeof raw.contract === "string" ? raw.contract : typeof raw.address === "string" ? raw.address : null;
@@ -389,13 +418,11 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
       const count=x=>{const n=finNum(x);return Number.isSafeInteger(n)&&n>=0?n:null;};
       normalized.facts={at:stamp,rugs:count(item.dev_rug_coin_count),
         launches:count(item.dev_issue_coin_count),locked:bitgetShare(item.lock_lp_percent)};
-
-      const security=item.security;
-      const match=security?.chain===chainTag&&typeof security.contract==="string"&&
-        (chainTag==="sol"?security.contract:security.contract.toLowerCase())===normalized.mint;
-      if(match&&(security.highRisk===true||finNum(security.highRisk)>0||finNum(security.riskCount)>0||
-        finNum(security.warnCount)>0||security.isHoneypot===true||security.riskChecks?.length||security.warnChecks?.length)){
-        normalized.warningAt=stamp;
+      const security=bitgetSecurityEvidence(item.security,chainTag,normalized.mint,stamp);
+      if(security){
+        normalized.securityEvidence=security;
+        if(security.materialFlag)normalized.warningAt=stamp;
+        else if(security.warnings.length)normalized.providerWarningAt=stamp;
       }
     }
     items.push(normalized);

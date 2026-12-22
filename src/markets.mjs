@@ -127,12 +127,13 @@ function buildGates({e,scanRow,flaggedAt,liq,mcap,holderDist,marketAt,now}){
   // 1. Sellability / honeypot
   const hp=typeof sec.honeypot==='boolean'?sec.honeypot:bgSec.isHoneypot;
   const sellTax=number(sec.sellTax??bgSec.sellTax);
-  if(flaggedAt)add('sell','Sellability','fail','Provider risk warning recorded — sellability not confirmed','No honeypot · sell tax ≤10%','Bitget FullInfo',new Date(flaggedAt).toISOString());
+  if(flaggedAt)add('sell','Sellability','fail','Provider reported material risk — sellability not confirmed','No honeypot · sell tax ≤10%','Bitget FullInfo',new Date(flaggedAt).toISOString());
   else if(hp===true||['blocked','no-route-returned','high-impact'].includes(sec.state))add('sell','Sellability','fail','Sell simulation blocked or honeypot detected','No honeypot · sell tax ≤10%',sec.source??'Sell check',sellAt);
   else if(sellTax!==null&&sellTax>=20)add('sell','Sellability','fail',`Sell tax ${sellTax.toFixed(1)}% (severe)`,'Sell tax ≤10%',sec.source??'Sell check',sellAt);
   else if(sellTax!==null&&sellTax>10)add('sell','Sellability','fail',`Sell tax ${sellTax.toFixed(1)}% exceeds limit`,'Sell tax ≤10%',sec.source??'Sell check',sellAt);
   else if(sellTax!==null&&sellTax>5)add('sell','Sellability','warn',`Sell tax ${sellTax.toFixed(1)}%`,'Sell tax ≤5% pass / ≤10% max',sec.source??'Sell check',sellAt);
   else if(sec.state==='passed'||sec.state==='ok'||(hp===false&&sellTax!==null))add('sell','Sellability','pass',`Sell simulation passed${sellTax!==null?` · tax ${sellTax.toFixed(1)}%`:''}`,'No honeypot · sell tax ≤5%',sec.source??'Sell check',sellAt);
+  else if(Array.isArray(bgSec.warnings)&&bgSec.warnings.length||number(bgSec.warnCount)>0)add('sell','Sellability','warn',`${(bgSec.warnings??['Provider warning recorded'])[0]} — sellability not confirmed`,'No honeypot · sell tax ≤10%','Bitget FullInfo',scanRow?.auditAt?new Date(scanRow.auditAt).toISOString():null);
   else add('sell','Sellability','missing','Sell simulation not completed yet','No honeypot · sell tax ≤10%',null,sellAt);
 
   // 2. Developer history
@@ -226,7 +227,8 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
       points:e.points,candles:normalizeCandles(e.candles),links:e.links??{},
       holderDist,gates,stale:!freshScan,source:'Bitget Web3',
       status:flaggedAt?'fail':'missing',
-      reason:flaggedAt?'Provider risk warning recorded — not a confirmed honeypot':e.auditAt>now-SECURITY_FRESH_MS?'Partial audit · exit evidence unavailable':'Security evidence incomplete',
+      warnings:e.security?.warnings??[],
+      reason:flaggedAt?'Provider reported material risk — not a confirmed honeypot':e.auditAt>now-SECURITY_FRESH_MS?'Partial audit · exit evidence unavailable':e.security?.warnings?.length?'Provider warning recorded — evidence incomplete':'Security evidence incomplete',
       nextCheckAt:scan.next??null,
       scoringVersion:'provisional-eq4-v1',
     });
@@ -258,7 +260,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
     const history=(mark?.observations??[]).filter(x=>x.at<=at&&x.venue===mark.liveMarket?.pairAddress&&x.source===mark.liveMarket?.source&&x.at>now-4500000);
     const baseline=history.findLast(x=>at-x.at>=3600000&&at-x.at<=4200000);
     const points=mergePoints([hist,history.map(x=>[x.at,x.price]),Number.isFinite(at)&&positive(price)?[[at,price]]:[]],now);
-    const blocked=mark?.warningAt||scan.flagged?.[key]||e.tier==='rejected'||e.alpha?.critical?.length||e.automatedReview?.status==='FAIL_RISK';
+    const blocked=mark?.securityEvidence?.materialFlag||scan.flagged?.[key]||e.tier==='rejected'||e.alpha?.critical?.length||e.automatedReview?.status==='FAIL_RISK';
     const observedStale=!hasFreshMarket&&Boolean(retained||Number.isFinite(mAt));
     const until=blocked||observedStale?null:expiry.get(key);
     const owned=linkReport({website:e.socials?.website,twitter:e.socials?.x,telegram:e.socials?.telegram}).links;
@@ -288,7 +290,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
       evidence.devHistory={rugs:check.rugs,launches:check.launches,source:'Bitget FullInfo',checkedAt};
     if(check?.locked!=null&&!e.lpLock&&e.lpLockedPct==null)
       evidence.lpLock={lockedPct:check.locked,source:'Bitget FullInfo',checkedAt};
-    const gates=buildGates({e:evidence,scanRow,flaggedAt:mark?.warningAt??scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
+    const gates=buildGates({e:evidence,scanRow,flaggedAt:mark?.securityEvidence?.materialFlag?(mark.securityEvidence.checkedAt?Date.parse(mark.securityEvidence.checkedAt):number(at)):scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
     const row={
       active:slots?.keys?.includes(e.key)??false,
       chain:tags[e.network],address:e.mint,logo:lm.icon??scanRow?.logo??null,name:mark?.name||e.name,symbol:mark?.symbol||e.symbol,
@@ -316,7 +318,8 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
       reviewed:Boolean(Object.keys(links).length&&Object.keys(links).every(k=>owned[k]===links[k])&&e.review?.reviewMethod&&Date.parse(e.review.checkedAt)>now-86400000),
       until,
       status:blocked?'fail':until?'pass':e.reasonCodes?.length?'warn':'missing',
-      reason:e.alpha?.critical?.[0]??(mark?.warningAt||scan.flagged?.[key]?'Bitget provider risk warning recorded':e.nextAction),
+      warnings:[...(mark?.providerWarningAt||mark?.warningAt?(mark?.securityEvidence?.warnings?.length?mark.securityEvidence.warnings:['Bitget provider warning recorded']):[])],
+      reason:e.alpha?.critical?.[0]??(mark?.securityEvidence?.materialFlag||scan.flagged?.[key]?'Bitget provider material risk finding recorded':e.nextAction),
       score:number(e.alpha?.rankScore),
       signals:['security','growth','entry','confidence'].map(k=>number(e.alpha?.scores?.[k]?.score)),
       scoringVersion:'early-alpha-v3',

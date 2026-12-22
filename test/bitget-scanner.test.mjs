@@ -349,7 +349,7 @@ test('web/audit.html contains all 14 blueprint sections and zero Netlify tracker
 test('FullInfo accepts exact Solana identities, preserves real fields and propagates adverse checks',async()=>{
   const {bitgetMultiChainBatch}=await import('../src/provider-adapters.mjs');
   const a={chain:'sol',contract:'AbC',icon:'https://example.org/token.png',website:'https://example.org',
-   market:{price:'2',market_cap:'10',fdv:'14',volume_usd_24h:'8'},security:{chain:'sol',contract:'AbC',warnCount:1}};
+   market:{price:'2',market_cap:'10',fdv:'14',volume_usd_24h:'8'},security:{chain:'sol',contract:'AbC',riskCount:1,sellTax:0}};
   const result=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
     {now,fullInfo:true,fetcher:async url=>{
       assert.ok(url.endsWith('batchGetFullInfo'));
@@ -385,15 +385,31 @@ test('Bitget fractions convert once while explicit percentage points stay unchan
  assert.equal(marketFeed(top,{},marks,now+900000).rows[0].holderDist.top10,null);
 });
 
-test('provider risk warnings are labelled honestly and never called confirmed honeypots',()=>{
+test('provider risk findings are labelled honestly and never called confirmed honeypots',()=>{
  const scan={rows:[{chain:'sol',contract:'WarnMint111111111111111111111111111111111',symbol:'WARN',name:'Warn',change5m:1,points:[[now-1000,1]],links:{},security:{}}],flagged:{'sol:WarnMint111111111111111111111111111111111':now}};
  const feed=marketFeed({},scan,{},now);
  const row=feed.rows[0];
  const gate=row.gates.find(g=>g.key==='sell');
- assert.match(gate.detail,/Provider risk warning recorded/i);
+ assert.match(gate.detail,/Provider reported material risk/i);
  assert.doesNotMatch(gate.detail,/honeypot/i);
- assert.match(row.reason,/Provider risk warning recorded/i);
+ assert.match(row.reason,/Provider reported material risk/i);
  assert.equal(row.status,'fail');
+});
+
+test('Bitget advisory warnings are recorded separately from confirmed adverse findings',async()=>{
+ const {bitgetMultiChainBatch}=await import('../src/provider-adapters.mjs');
+ const base={chain:'sol',contract:'AbC',market:{price:'2'},security:{chain:'sol',contract:'AbC',highRisk:false,riskCount:0,warnCount:2,sellTax:0}};
+ const result=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+  {now,fullInfo:true,fetcher:async()=>Response.json({status:0,data:{list:[base]}})});
+ const item=result.items[0];
+ assert.equal(item.warningAt,undefined);
+ assert.equal(item.providerWarningAt,now);
+ assert.equal(item.securityEvidence.materialFlag,false);
+ assert.equal(item.securityEvidence.warnings.length,1);
+ const adverse=await bitgetMultiChainBatch([{chain:'solana',mint:'AbC'}],{BITGET_WEB3_API_KEY:'k',BITGET_WEB3_API_SECRET:'s'},
+  {now,fullInfo:true,fetcher:async()=>Response.json({status:0,data:{list:[{...base,security:{...base.security,highRisk:true,riskCount:1}}]}})});
+ assert.equal(adverse.items[0].warningAt,now);
+ assert.equal(adverse.items[0].securityEvidence.materialFlag,true);
 });
 
 test('Momentum can include risk-cleared autonomous-qualified names while Gems stays reviewed-only',()=>{

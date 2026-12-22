@@ -809,8 +809,26 @@ export class Radar {
     const rows=[...this.sql.exec("SELECT k,due,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY lastSeen DESC,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),maintenance.marks?.[r.k],now));
     applyWarnings(rows,this.get("bitget_explore_v1")?.flagged);
     for(const row of rows){
-      const warning=maintenance.marks?.[(row.network??"solana")+":"+row.mint]?.warningAt;
-      if(warning)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:"Bitget FullInfo",checkedAt:new Date(warning).toISOString()};
+      const k=(row.network??"solana")+":"+row.mint,mark=maintenance.marks?.[k];
+      // Only confirmed adverse FullInfo findings are material. Legacy warningAt marks
+      // from the prior warning-as-risk logic are downgraded to advisory warnings.
+      if(mark?.securityEvidence?.materialFlag)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:"Bitget Web3 FullInfo",checkedAt:mark.securityEvidence.checkedAt};
+      else if(mark?.warningAt||mark?.providerWarningAt||mark?.securityEvidence?.warnings?.length){
+        row.providerWarnings=[...new Set([...(row.providerWarnings??[]),...(mark.securityEvidence?.warnings??[]),"Bitget provider warning recorded"])];
+      }
+      // Map real Bitget FullInfo distribution and safety fields into the existing
+      // evidence schema. Missing fields stay missing; no defaults are invented.
+      const shares=mark?.providerShares;
+      const top10=Number.isFinite(row.top10OwnerPct)?row.top10OwnerPct:(Number.isFinite(shares?.top10)?shares.top10:null);
+      const holderCount=Number.isFinite(row.liveMarket?.holders)?row.liveMarket.holders:(Number.isFinite(row.holders?.holderCount)?row.holders.holderCount:null);
+      if(top10!==null&&holderCount!==null&&row.holders?.complete!==true){
+        row.holders={...row.holders,complete:true,top10OwnerPct:top10,holderCount,source:row.holders?.source??"Bitget Web3 FullInfo"};
+      }else if(top10!==null&&row.holders&&!Number.isFinite(row.holders.top10OwnerPct)){
+        row.holders={...row.holders,top10OwnerPct:top10};
+      }
+      const creator=Number.isFinite(row.creatorHoldingPct)?row.creatorHoldingPct:(Number.isFinite(row.devHolderPct)?row.devHolderPct:(Number.isFinite(shares?.dev)?shares.dev:null));
+      if(creator!==null)row.creatorHoldingPct=creator;
+      if(!Array.isArray(row.assessment?.flags))row.assessment={...(row.assessment??{}),flags:[]};
     }
     const idMap=new Map([...this.sql.exec("SELECT k,status,name,symbol,decimals,is_pool FROM token_identities")].map(r=>[r.k,r]));
     for(const r of rows){
