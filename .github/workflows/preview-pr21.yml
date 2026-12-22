@@ -55,12 +55,14 @@ jobs:
           python - "$tokenfile" <<'PY'
           import json, os, sys, time, urllib.error, urllib.request
           base = "https://gemradar-ai-pr21-preview.pawansatoshi.workers.dev"
+          ua = {"User-Agent": "GemRadar-Preview-Deploy/1.0 (+https://github.com/pawansatoshi/GemRadar-AI)"}
           for _ in range(36):
             try:
-              with urllib.request.urlopen(base + "/health", timeout=10) as r:
+              with urllib.request.urlopen(urllib.request.Request(base + "/health", headers=ua), timeout=10) as r:
                 print("preview health", r.status)
                 break
-            except Exception:
+            except Exception as e:
+              print("preview health retry", type(e).__name__, getattr(e, "code", ""))
               time.sleep(5)
           else:
             raise SystemExit("preview worker did not answer")
@@ -70,13 +72,16 @@ jobs:
             raise SystemExit(0)
           req = urllib.request.Request(
             "https://gemradar-ai.pawansatoshi.workers.dev/api/admin/export",
-            headers={"X-GemRadar-Admin-Token": prod_token},
+            headers={**ua, "X-GemRadar-Admin-Token": prod_token},
           )
           try:
             with urllib.request.urlopen(req, timeout=60) as r:
               body = r.read()
           except urllib.error.HTTPError as e:
             print("production export skipped HTTP", e.code)
+            raise SystemExit(0)
+          except Exception as e:
+            print("production export error", type(e).__name__)
             raise SystemExit(0)
           print("production export bytes", len(body))
           if len(body) > 4000000:
@@ -87,7 +92,7 @@ jobs:
             base + "/api/admin/import?mode=replace",
             data=body,
             method="POST",
-            headers={"X-GemRadar-Admin-Token": token, "Content-Type": "application/json"},
+            headers={**ua, "X-GemRadar-Admin-Token": token, "Content-Type": "application/json"},
           )
           try:
             with urllib.request.urlopen(req, timeout=60) as r:
