@@ -2257,8 +2257,9 @@ export class Radar {
       const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);
       const pruned=Object.fromEntries(keys.map(k=>[k,lookupCache[k]]));
       this.lookupCacheMem=pruned;
+      const startUnits=this.infra.status().spentUnits;
       const scope=!this.alarmRunning&&typeof this.infra.startCoverage==="function"?this.infra.startCoverage():false;
-      if(scope){try{this.put("token_lookup_v1",pruned);}catch{}finally{try{this.infra.checkpoint?.();}catch{}}}
+      if(scope){try{this.put("token_lookup_v1",pruned);}catch{}finally{try{this.infra.finishCoverage(startUnits,true);}catch{}try{this.infra.checkpoint?.();}catch{}}}
       return pruned;
     };
     const active=[...this.sql.exec("SELECT k,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now));
