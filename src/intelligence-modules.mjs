@@ -182,12 +182,15 @@ export function earlyRejection(e, now = Date.now()) {
   const priceFresh = pos(m.priceUsd) && (() => { const t = stamp(m.checkedAt); return t !== null && t <= now && now - t < 240000; })();
   const anyPrice = pos(m.priceUsd) || pos(e?.liveMarket?.priceUsd) || pos(e?.market?.priceUsd) || pos(e?.alpha?.market?.price);
   const misses = Number.isFinite(e?.marketMisses) ? e.marketMisses : Number.isFinite(e?.misses) ? e.misses : 0;
-  if (!priceFresh && misses >= 2) observe.push("No price after repeated attempts");
+  // Only a token that has never produced a positive price is unpriceable.
+  // A stale but previously priceable candidate stays in the research pool so
+  // priority selection can refresh it; low-frequency handling is not based on
+  // budget-caused staleness alone.
+  if (!anyPrice && misses >= 2) observe.push("No price after repeated attempts");
   const liq = finite(m.liquidityUsd) ? m.liquidityUsd : finite(e?.curveValue?.realQuoteReservesUsd) ? e.curveValue.realQuoteReservesUsd : null;
   const curve = (e.network ?? "solana") === "solana" && e?.onChainCurve?.complete === false;
   if (!curve && liq !== null && liq < 500) observe.push("Confirmed thin liquidity below $500");
   if (finite(e?.holders?.top10OwnerPct) && e.holders.top10OwnerPct > 40) observe.push("Top 10 concentration above 40%");
-  if (!anyPrice && e?.kind === "provider-pool" && misses >= 1 && !e?.liveMarket) observe.push("Unpriced pool");
 
   if (reject.length) return { tier: "reject", reject: true, reasons: [...new Set(reject)], lowFrequency: true };
   if (observe.length) return { tier: "observe", reject: false, reasons: [...new Set(observe)], lowFrequency: true };
