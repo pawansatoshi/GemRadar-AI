@@ -2252,7 +2252,15 @@ export class Radar {
     const text=String(q??"").trim();
     const rawContract=String(contract??"").trim()||(isEvmAddr(text)||isSolAddr(text)?text:"");
     const marks=this.get("coverage_v71")?.marks??{};
-    const lookupCache={...(this.get("token_lookup_v1")??{})};
+    const lookupCache={...(this.lookupCacheMem??{}),...(this.get("token_lookup_v1")??{})};
+    const saveLookupCache=()=>{
+      const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);
+      const pruned=Object.fromEntries(keys.map(k=>[k,lookupCache[k]]));
+      this.lookupCacheMem=pruned;
+      const scope=!this.alarmRunning&&typeof this.infra.startCoverage==="function"?this.infra.startCoverage():false;
+      if(scope){try{this.put("token_lookup_v1",pruned);}catch{}finally{try{this.infra.checkpoint?.();}catch{}}}
+      return pruned;
+    };
     const active=[...this.sql.exec("SELECT k,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now));
     const explore=[];const tagMap={sol:"solana",bnb:"bsc",eth:"ethereum",base:"base"};
     for(const r of this.get("bitget_explore_v1")?.rows??[]){const net=tagMap[r.chain];if(!net)continue;const p=r.points?.at(-1);if(!p)continue;explore.push({network:net,mint:r.contract,name:r.name,symbol:r.symbol,kind:"explore",observedAt:new Date(p[0]).toISOString(),liveMarket:{priceUsd:p[1],checkedAt:new Date(p[0]).toISOString(),source:"Bitget Web3 FullInfo",liquidityUsd:r.liquidityUsd,marketCap:r.marketCap,fdv:r.fdv,volume24h:r.volume24h,volume5m:r.volume5m,buys24h:r.buys24h,sells24h:r.sells24h,change5m:r.change5m,change1h:r.change1h,change24h:r.change24h,holders:r.holders,socialClaims:r.links?{socials:Object.entries(r.links).map(([k,v])=>({type:k,url:v})),websites:r.links?.website?[{url:r.links.website}]:[]}:undefined},holders:r.top10HolderPct!=null?{top10OwnerPct:r.top10HolderPct,holderCount:r.holders}:undefined,creatorHoldingPct:r.devHolderPct,insiderPct:r.insiderPct,sniperPct:r.sniperPct,securityEvidence:r.security?.materialFlag?{materialFlag:true,checkedAt:r.auditAt?new Date(r.auditAt).toISOString():null,source:"Bitget FullInfo"}:undefined});}
@@ -2280,9 +2288,7 @@ export class Radar {
             const hits=chains.map(c=>items.find(it=>it.network===c&&norm(c,it.mint)===norm(c,rawContract))).filter(Boolean);
             if(hits.length){
               for(const it of hits){lookupCache[mk(it.network,it.mint)]={at:now,record:it};}
-              const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);
-              const pruned=Object.fromEntries(keys.map(k=>[k,lookupCache[k]]));
-              try{if(this.infra.canResearch())this.put("token_lookup_v1",pruned);}catch{}
+              saveLookupCache();
               return {ok:true,state:"ok",query:rawContract,source,results:present(hits),count:hits.length,notes:["Fetched from Bitget Web3 FullInfo; reused for 30 minutes"]};
             }
             notes.push("Bitget returned no priced market for this contract");
@@ -2299,7 +2305,7 @@ export class Radar {
             const hits=[];
             for(const p of d.data.pairs){const net=chainId[p.chainId];const mint=p.baseToken?.address;if(!net||!mint||norm(net,mint)!==norm(net,rawContract))continue;if(!(Number(p.priceUsd)>0))continue;
               hits.push({network:net,mint,kind:"lookup",name:p.baseToken?.name??null,symbol:p.baseToken?.symbol??null,liveMarket:{priceUsd:Number(p.priceUsd),liquidityUsd:Number.isFinite(Number(p.liquidity?.usd))?Number(p.liquidity.usd):null,marketCap:Number.isFinite(Number(p.marketCap))?Number(p.marketCap):null,fdv:Number.isFinite(Number(p.fdv))?Number(p.fdv):null,volume24h:Number.isFinite(Number(p.volume?.h24))?Number(p.volume.h24):null,volume5m:Number.isFinite(Number(p.volume?.m5))?Number(p.volume.m5):null,buys24h:Number.isFinite(Number(p.txns?.h24?.buys))?Number(p.txns.h24.buys):null,sells24h:Number.isFinite(Number(p.txns?.h24?.sells))?Number(p.txns.h24.sells):null,change5m:Number.isFinite(Number(p.priceChange?.m5))?Number(p.priceChange.m5):null,change1h:Number.isFinite(Number(p.priceChange?.h1))?Number(p.priceChange.h1):null,change24h:Number.isFinite(Number(p.priceChange?.h24))?Number(p.priceChange.h24):null,pairAddress:p.pairAddress,checkedAt:new Date(t).toISOString(),source:"DEX Screener search"},poolCreatedAt:Number.isFinite(Number(p.pairCreatedAt))?new Date(Number(p.pairCreatedAt)).toISOString():null});}
-            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);try{if(this.infra.canResearch())this.put("token_lookup_v1",Object.fromEntries(keys.map(k=>[k,lookupCache[k]])));}catch{}return {ok:true,state:"ok",query:rawContract,source,results:present(hits.slice(0,5)),count:Math.min(5,hits.length),notes:["Fetched from DEX Screener search"]};}
+            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};saveLookupCache();return {ok:true,state:"ok",query:rawContract,source,results:present(hits.slice(0,5)),count:Math.min(5,hits.length),notes:["Fetched from DEX Screener search"]};}
           }
         }catch{}
       }
@@ -2314,7 +2320,7 @@ export class Radar {
           if(d.ok&&Array.isArray(d.data?.pairs)){
             const t=Date.parse(d.at);const chainId={solana:"solana",bsc:"bsc",ethereum:"ethereum",base:"base"};const hits=[];const seen=new Set();
             for(const p of d.data.pairs.slice(0,40)){const net=chainId[p.chainId];const mint=p.baseToken?.address;if(!net||!mint||!(Number(p.priceUsd)>0))continue;const k=mk(net,mint);if(seen.has(k))continue;seen.add(k);hits.push({network:net,mint,kind:"lookup",name:p.baseToken?.name??null,symbol:p.baseToken?.symbol??null,liveMarket:{priceUsd:Number(p.priceUsd),liquidityUsd:Number.isFinite(Number(p.liquidity?.usd))?Number(p.liquidity.usd):null,marketCap:Number.isFinite(Number(p.marketCap))?Number(p.marketCap):null,fdv:Number.isFinite(Number(p.fdv))?Number(p.fdv):null,volume24h:Number.isFinite(Number(p.volume?.h24))?Number(p.volume.h24):null,volume5m:Number.isFinite(Number(p.volume?.m5))?Number(p.volume.m5):null,buys24h:Number.isFinite(Number(p.txns?.h24?.buys))?Number(p.txns.h24.buys):null,sells24h:Number.isFinite(Number(p.txns?.h24?.sells))?Number(p.txns.h24.sells):null,change5m:Number.isFinite(Number(p.priceChange?.m5))?Number(p.priceChange.m5):null,change1h:Number.isFinite(Number(p.priceChange?.h1))?Number(p.priceChange.h1):null,change24h:Number.isFinite(Number(p.priceChange?.h24))?Number(p.priceChange.h24):null,pairAddress:p.pairAddress,checkedAt:new Date(t).toISOString(),source:"DEX Screener search"}});if(hits.length>=10)break;}
-            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);try{if(this.infra.canResearch())this.put("token_lookup_v1",Object.fromEntries(keys.map(k=>[k,lookupCache[k]])));}catch{}return {ok:true,state:"ok",query:text,source,results:present(hits),count:hits.length,notes:["Fetched from DEX Screener search"]};}
+            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};saveLookupCache();return {ok:true,state:"ok",query:text,source,results:present(hits),count:hits.length,notes:["Fetched from DEX Screener search"]};}
           }
         }catch{}
       }
@@ -2578,7 +2584,8 @@ export class Radar {
     if(path==="/candles"&&request.method==="GET"){
       const u=new URL(request.url);
       const chain=(u.searchParams.get("chain")??"").toLowerCase();
-      const contract=(u.searchParams.get("contract")??"").trim();
+      const rawContract=(u.searchParams.get("contract")??"").trim();
+      const contract=chain==="solana"?rawContract:rawContract.toLowerCase();
       const rawPeriod=u.searchParams.get("period")??"15m";
       const period=["1m","5m","15m","30m","1h","4h","1d","7d"].includes(rawPeriod)?rawPeriod:"15m";
       if(!chain||!/^[-\w:.]{1,128}$/.test(contract)){
@@ -2615,7 +2622,7 @@ export class Radar {
       const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
         ({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[m.network]===normChain)||
         this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract)||
-        Object.values(this.get("token_lookup_v1")??{}).some(x=>x?.record?.mint===contract&&({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[x.record.network]===normChain);
+        [...Object.values(this.lookupCacheMem??{}),...Object.values(this.get("token_lookup_v1")??{})].some(x=>{const m=x?.record?.mint;return m&&(String(m).toLowerCase()===contract.toLowerCase())&&({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[x.record.network]===normChain;});
       const infra=this.infra.status();
       this.chartNextByKey??={};
       for(const k of Object.keys(this.chartNextByKey))if(this.chartNextByKey[k]<nowMs-600000)delete this.chartNextByKey[k];

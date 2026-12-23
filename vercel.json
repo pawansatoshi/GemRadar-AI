@@ -54,6 +54,18 @@
     {
       "source": "/api/candles",
       "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/candles"
+    },
+    {
+      "source": "/api/lookup",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/lookup"
+    },
+    {
+      "source": "/api/search",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/lookup"
+    },
+    {
+      "source": "/api/radar",
+      "destination": "https://gemradar-ai.pawansatoshi.workers.dev/api/radar"
     }
   ],
   "headers": [
