@@ -1005,9 +1005,11 @@ export class Radar {
     try{
       const next=this.top10(),last=this.get("top10_snapshot");
       this.lastComputedRank=next;
-      const nextTop10={at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))};
+            const nextTop10={at:next.at,overall:next.overall,live:next.live.map(e=>({key:e.key,name:e.name,rank:e.rank,network:e.network,score:e.score}))};
       if(JSON.stringify(nextTop10)!==JSON.stringify(last))this.put("top10_snapshot",nextTop10);
-    }finally{this.rankingRunning=false;}
+      const priorCycle=this.get("competitive_cycle");
+      if(priorCycle?.at!==next.at)this.put("competitive_cycle",{at:next.at,previousAt:priorCycle?.at??last?.at??null,policy,id:policy+"/"+next.at,task:this.get("evidence_task")});
+    }finally{this.rankingRunning=false;} 
   }
   async updateTop10({skipRefresh=false}={}){
     if(this.rankingRunning||this.settings().paused)return;

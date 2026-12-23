@@ -44,8 +44,9 @@ test("same-interval chart requests coalesce and survive a cold object without ch
 });
 test("7d charts request daily provider OHLCV and aggregate real weekly bars",async()=>{
  const marks={k:{network:"base",mint:"0x"+"a".repeat(40)}};
- const now=Date.now();
- const daily=[[now-9*86400000,1,2,.5,1.5,10],[now-6*86400000,1.5,3,1,2.5,20],[now-60000,2.5,4,2,3.5,30]]
+ const step=7*86400000,cur=Math.floor(Date.now()/step)*step,prev=cur-step;
+ // Anchor to week boundaries so the 7-day aggregation check is not flaky near a boundary.
+ const daily=[[prev+1000,1,2,.5,1.5,10],[prev+2000,1.5,3,1,2.5,20],[cur+1000,2.5,4,2,3.5,30]]
    .map(([t,o,h,l,c,v])=>({t,o,h,l,c,v}));
  let seen=null;
  const state=new Map([["coverage_v71",{marks}]]);

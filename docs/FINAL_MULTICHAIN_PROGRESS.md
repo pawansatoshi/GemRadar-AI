@@ -93,3 +93,26 @@ Push `fe937a1` and this checkpoint, open an implementation PR, verify CI (lint, 
 - Pending: GitHub Actions CI run on `4931b7e`, merge to `main`, production Worker/Vercel deploy, live API/chart/browser/freshness verification, 24–48h soak.
 
 Rollback for this phase: revert merge commit on `main` (or `git revert 4931b7e 86a8cb8`) and redeploy. Previous production release: `f5417f4ba28cd5126480638bae2bbe01118fdcc9`.
+
+## Production launch and post-merge verification (22 Dec 2026, 12:13–13:20 UTC)
+
+### Deployed commits
+- PR #21 merged to `main` as `90dfe3c` after CI run `51053911064` passed (lint, 384 unit tests, build, Chromium/Firefox/WebKit browser checks at `ab5c924`).
+- Follow-up fixes on `main`: `ead68f4` (market clock coverage cap and Hot tier selection), `98a6038` (chart coverage scope and retained ranking clock), `fbfc4c9` (advance delivery clock; cheap retained ranking refresh), `ebdbdcb` (production 60,000 total / 58,000 coverage reserve; research cap stays 30,000).
+- Deploy workflow `deploy-mvp.yml` runs succeeded for `90dfe3c` (`51054578577`), `ead68f4` (`51057217788`), `98a6038` (`51060175410`), `fbfc4c9` (`51062159776`) and `ebdbdcb` (`51063992436`).
+- Vercel production alias `gemradar-ai.vercel.app` was moved to the new `main` deployments (`dpl_7o…` → `dpl_Cn…` → `dpl_BQnoM7sFvUfiwCQfmtF3kLYZrCNy` for `ebdbdcb`). Vercel does not promote the custom alias automatically; each release was assigned explicitly.
+
+### Live production evidence (Worker release `ebdbdcb`)
+- Market clock resumed after the 5-second delivery-clock spin fix. `/api/snapshot` `lastMarketIngestionAt` moved from 12:43 to 13:05, 13:07 and 13:11 UTC; `activeFreshness` reached 45/240 with real Bitget feed marks; first 50-row batch returned 50 fresh priced rows at 12:28 UTC.
+- `/api/candles` for tracked Solana token Light (`C1qyL1Q6eDgiABxk2GVXHCzdHWbZqjXZZnQkqpCVpump`) returned genuine Bitget getKline OHLCV: 15m 36 bars, 1h 10 bars, 4h 3 bars (for example 15m last bar 13:00 UTC O 0.00004161 H 0.00004529 L 0.00003823 C 0.00004477 V 1826.14). `1d` returned honest `fewer than 2 OHLCV bars`; `7d` returned honest `deferred` after the local chart request budget was used.
+- Production browser (cloud Chromium, 390×844) loaded `#/token/sol:C1qy…pump`; it fetched `/api/candles?…period=15m` (200, 4.2 KB), rendered 133 SVG chart elements with no sampled-price fallback, showed all seven timeframes, no horizontal overflow (scrollWidth = clientWidth = 375), and no console errors. Explore at 360 px had no page overflow and showed `Priority opportunities · 1` (Light), 72 lower-priority rows, `Risk archive · 185 rejected`, and Base chain support.
+- `/api/markets` ETag returned `W/"eb4fbd…"` then HTTP 304 with `If-None-Match`.
+
+### Honest ranking near misses
+- Public Top 10 remains 0. This is not a data failure: the fresh high-liquidity candidates fail real gates. Light has `sniperPct 7.5%` above the 5% threshold plus unverified sellability and Solana mint/freeze authority; Qntn has 0% LP locked/burned; MOONCAT has confirmed Bitget material risk and 0% LP locked; the other fresh rows have less than $5,000 liquidity.
+- Bitget advisory warnings are shown as warnings; confirmed adverse fields remain blocking. No gate was weakened to populate Top 10.
+
+### Budget and remaining pending work
+- Root cause of the budget exhaust: the `delivery` clock was never advanced, so the alarm re-armed every 5 seconds and burned the 40,000-unit ledger by 12:44 UTC. Fixed in `fbfc4c9`. At 13:11 UTC the ledger read 40,368 of 58,000 coverage units (mode `recovery-only`, research cap 30,000 unchanged); the day resets at 00:00 UTC.
+- Pending: 30-minute continuous freshness observation (started 13:12 UTC; sample log), 24–48 hour stability soak, real Android/POCO and Telegram host checks, account-level Cloudflare telemetry (still unavailable), and ranking evaluation telemetry showing the retained 5-minute refresh.
+- Rollback: previous Worker release `f5417f4ba28cd5126480638bae2bbe01118fdcc9` (also Vercel production deployment `dpl_eQ1xB2WQRdcmBNuiGkVH3nT9u9j9`). To roll back code, revert `ebdbdcb`, `fbfc4c9`, `98a6038`, `ead68f4` and redeploy; no historical ledger rows or candidate data were deleted.
