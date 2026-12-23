@@ -369,7 +369,7 @@ export async function bitgetBatchBaseInfo(chain, contracts = [], env = {}, opts 
   return { ...res, items };
 }
 
-const BITGET_TO_RADAR_CHAIN = Object.freeze({ sol: "solana", solana: "solana", bnb: "bsc", bsc: "bsc", eth: "ethereum", ethereum: "ethereum", "56": "bsc", "1": "ethereum" });
+const BITGET_TO_RADAR_CHAIN = Object.freeze({ sol: "solana", solana: "solana", bnb: "bsc", bsc: "bsc", eth: "ethereum", ethereum: "ethereum", base: "base", "8453": "base", "56": "bsc", "1": "ethereum" });
 
 export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
   const seen = new Set();
@@ -398,7 +398,7 @@ export async function bitgetMultiChainBatch(entries = [], env = {}, opts = {}) {
     : requestedCount === 1
     ? await bitgetRequest("/bgw-pro/market/v3/coin/getBaseInfo", list[0], env, opts)
     : await bitgetRequest("/bgw-pro/market/v3/coin/batchGetBaseInfo", { list }, env, opts);
-  if (!res.ok) return { ...res, items: [], requestedCount, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: { solana: 0, bsc: 0, ethereum: 0 } };
+  if (!res.ok) return { ...res, items: [], requestedCount, returnedCount: 0, pricedCount: 0, holdersCount: 0, socialCount: 0, byChain: { ...requestedByChain } };
   const rawList = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.list) ? res.data.list : Array.isArray(res.data?.items) ? res.data.items : res.data && typeof res.data === "object" ? [res.data] : [];
   const stamp = Date.parse(res.at) || opts.now || Date.now();
   const items = [];

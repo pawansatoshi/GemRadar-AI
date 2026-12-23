@@ -3,6 +3,7 @@
 import { marketSample } from "./early-alpha.mjs";
 import { hasResolvedIdentity, isPoolMintMismatch } from "./token-identity.mjs";
 import { key } from "./ranking.mjs";
+import { earlyRejection } from "./intelligence-modules.mjs";
 
 export const HOT_CAP = 28;
 export const WARM_CAP = 72;
@@ -105,11 +106,18 @@ export function hotBatchForMarket(rows = [], now = Date.now(), { protectedKeys =
     const ts = validTs(e?.liveMarket?.checkedAt ?? e?.market?.checkedAt);
     return ts !== null ? now - ts : Infinity;
   };
+  // Priceable, liquid, security-eligible candidates fill priority slots first.
+  // Confirmed high-risk and low-quality rows move to the low-frequency observation list.
+  const eligible = (e) => earlyRejection(e, now).tier === "research";
+  const priced = (e) => {
+    const m = e?.liveMarket ?? e?.market;
+    return Number.isFinite(m?.priceUsd) && m.priceUsd > 0;
+  };
   // Keep the tier score order for Hot so high-liquidity assets are refreshed every cycle.
   // Oldest-first rotation stays on Warm/Cold to prevent starvation of the long tail.
-  const staleHot = hot.filter(isStale);
-  const staleWarm = warm.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a));
-  const staleCold = includeCold > 0 ? cold.filter(isStale).sort((a, b) => ageOf(b) - ageOf(a)) : [];
+  const staleHot = hot.filter((e) => isStale(e) && eligible(e)).sort((a, b) => Number(priced(b)) - Number(priced(a)));
+  const staleWarm = warm.filter((e) => isStale(e) && eligible(e)).sort((a, b) => Number(priced(b)) - Number(priced(a)) || ageOf(b) - ageOf(a));
+  const staleCold = includeCold > 0 ? cold.filter((e) => isStale(e) && eligible(e)).sort((a, b) => Number(priced(b)) - Number(priced(a)) || ageOf(b) - ageOf(a)) : [];
   const pool = [...staleHot, ...staleWarm];
   const picked = [];
   const seen = new Set();

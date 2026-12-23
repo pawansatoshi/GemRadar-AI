@@ -1,6 +1,7 @@
 import {admitBitget,admitChart,usage as bitgetUsage} from './bitget-budget.mjs';
 import {scanMarkets,applyWarnings,researchCandidates} from './bitget-scanner.mjs';
 import {marketFeed} from './markets.mjs';
+import {intelligenceModules,earlyRejection,freshnessSegments,virtualPortfolio,matchLocalToken,radarSummary,INTELLIGENCE_MODULES} from './intelligence-modules.mjs';
 import {priorityMarket,maintain,coverageSummary,applyMark,freshnessCostReport} from "./maintenance.mjs";
 import {CLOCK_POLICY,createClocks,isDue,advanceClock,nextDelay,acquireLease,releaseLease,clockSummary} from "./clock-scheduler.mjs";
 import {curveBatch} from "./venue-coverage.mjs";
@@ -862,6 +863,7 @@ export class Radar {
     const tiers=tierSummary(rows,now,{protectedKeys:this.protectedCandidates(),savedMarks:maintenance.marks??{},backedOffKeys});
     result.registry={requestMetrics:this.get("adaptive_request_metrics"),researchPriority:priorityCounts(rows,Date.now(),this.protectedCandidates()),lastPrefilter:this.get("research_prefilter_status"),dailyPrefilter:this.get("research_prefilter_daily"),riskRefresh:this.get("competitive_risk_status"),active:rows.length,archived:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state='ARCHIVED'")][0].n,backlog:[...this.sql.exec("SELECT COUNT(*) AS n FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date().toISOString())][0].n,oldestDue:[...this.sql.exec("SELECT MIN(due) AS at FROM competitive_candidates WHERE state!='ARCHIVED'")][0].at,refresh:this.get("competitive_refresh_status"),lastCycle:this.get("competitive_cycle"),identityResolution,tiers,hotCohort:tiers.hotCohort};
     result.intelligence.coverage=coverageSummary(rows,now);
+    result.registry.freshnessSegments=freshnessSegments(rows,now,{rankingKeys:new Set([...(result.publicTop10??[]),...(result.live??[]),...(result.overall??[])].map(e=>(e.network??"solana")+":"+(e.network&&e.network!=="solana"?String(e.mint).toLowerCase():e.mint)))});
     const activeDue=new Set([...this.sql.exec("SELECT k FROM competitive_candidates WHERE state!='ARCHIVED' AND due<=?",new Date(now).toISOString())].map(row=>row.k));
     let nextExpiry=Math.min(Infinity,...Object.values(result.publicTop10ByChain??{}).flat().map(e=>e.publicExpiresAt));
     const covered=rows.filter(e=>{
@@ -2239,6 +2241,87 @@ export class Radar {
     }catch{this.put("telegram_status",{started,finished:new Date().toISOString(),state:"error",reason:"Telegram polling or delivery failed; inspect configuration",latency:this.telegramLatencyStats()});}
     finally{this.polling=false;const t=this.get("telegram_status");console.log(JSON.stringify({event:"radar_telegram",release:BUILD_RELEASE,state:t?.state??"unknown",replies:t?.replies??0}));}
   }
+  async lookupToken({q="",chain="",contract=""}={}){
+    const now=Date.now();
+    const normChain=String(chain??"").toLowerCase();
+    const supported=["solana","bsc","ethereum","base"];
+    const isEvmAddr=v=>/^0x[0-9a-fA-F]{40}$/.test(v);
+    const isSolAddr=v=>/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+    const norm=(c,m)=>c==="solana"?m:String(m).toLowerCase();
+    const mk=(c,m)=>c+":"+norm(c,m);
+    const text=String(q??"").trim();
+    const rawContract=String(contract??"").trim()||(isEvmAddr(text)||isSolAddr(text)?text:"");
+    const marks=this.get("coverage_v71")?.marks??{};
+    const lookupCache={...(this.get("token_lookup_v1")??{})};
+    const active=[...this.sql.exec("SELECT k,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),marks[r.k],now));
+    const explore=[];const tagMap={sol:"solana",bnb:"bsc",eth:"ethereum",base:"base"};
+    for(const r of this.get("bitget_explore_v1")?.rows??[]){const net=tagMap[r.chain];if(!net)continue;const p=r.points?.at(-1);if(!p)continue;explore.push({network:net,mint:r.contract,name:r.name,symbol:r.symbol,kind:"explore",observedAt:new Date(p[0]).toISOString(),liveMarket:{priceUsd:p[1],checkedAt:new Date(p[0]).toISOString(),source:"Bitget Web3 FullInfo",liquidityUsd:r.liquidityUsd,marketCap:r.marketCap,fdv:r.fdv,volume24h:r.volume24h,volume5m:r.volume5m,buys24h:r.buys24h,sells24h:r.sells24h,change5m:r.change5m,change1h:r.change1h,change24h:r.change24h,holders:r.holders,socialClaims:r.links?{socials:Object.entries(r.links).map(([k,v])=>({type:k,url:v})),websites:r.links?.website?[{url:r.links.website}]:[]}:undefined},holders:r.top10HolderPct!=null?{top10OwnerPct:r.top10HolderPct,holderCount:r.holders}:undefined,creatorHoldingPct:r.devHolderPct,insiderPct:r.insiderPct,sniperPct:r.sniperPct,securityEvidence:r.security?.materialFlag?{materialFlag:true,checkedAt:r.auditAt?new Date(r.auditAt).toISOString():null,source:"Bitget FullInfo"}:undefined});}
+    const cachedRows=Object.values(lookupCache).map(x=>x?.record).filter(Boolean);
+    const universe=[...active,...explore,...cachedRows];
+    const present=rs=>{
+      const seen=new Set();const out=[];
+      for(const e of rs){const k=mk(e.network??"solana",e.mint);if(seen.has(k))continue;seen.add(k);const mod=intelligenceModules(e,now);out.push({key:k,network:e.network??"solana",mint:e.mint,name:e.name??null,symbol:e.symbol??null,found:true,tracked:active.some(a=>mk(a.network??"solana",a.mint)===k),source:e.liveMarket?.source??e.source??null,observedAt:e.liveMarket?.checkedAt??null,liveMarket:e.liveMarket??null,holders:e.holders??null,authorities:e.authorities??null,sellability:e.sellability??null,thirdPartyRisk:e.thirdPartyRisk??null,evmContractAudit:e.evmContractAudit??null,intelligence:intelligenceModules(e,now),rejection:earlyRejection(e,now),securityReport:mod.modules.filter(m=>["developer","holders","sellability","liquidity"].includes(m.id))});}
+      return out;
+    };
+    let source="local";const notes=[];
+    if(rawContract){
+      const chains=supported.includes(normChain)?[normChain]:(isSolAddr(rawContract)?["solana"]:["base","bsc","ethereum"]);
+      const localHits=universe.filter(e=>chains.includes(e.network)&&norm(e.network,e.mint)===norm(e.network,rawContract));
+      if(localHits.length)return {ok:true,state:"ok",query:text||rawContract,source,results:present(localHits.slice(0,5)),count:Math.min(5,localHits.length),notes:["Reused existing observed or cached record"]};
+      const preview=Boolean(this.env?.PREVIEW_MODE),creds=Boolean(this.env?.BITGET_WEB3_API_KEY&&this.env?.BITGET_WEB3_API_SECRET);
+      const cooldown=(this.get("provider_cooldown_bopenapi.bgwapi.io")?.retryAt??0)>now;
+      const infra=this.infra.status();
+      if(!preview&&creds&&!cooldown&&!infra.overrun&&typeof this.bitgetBatchShared==="function"){
+        try{
+          const bg=await this.bitgetBatchShared(chains.map(c=>({chain:c,mint:rawContract})),now,30000,6000,true);
+          if(bg?.ok&&Array.isArray(bg.items)&&bg.items.length){
+            source="bitget";
+            const items=bg.items.map(it=>({...it,network:it.network??it.chain,kind:"lookup"}));
+            const hits=chains.map(c=>items.find(it=>it.network===c&&norm(c,it.mint)===norm(c,rawContract))).filter(Boolean);
+            if(hits.length){
+              for(const it of hits){lookupCache[mk(it.network,it.mint)]={at:now,record:it};}
+              const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);
+              const pruned=Object.fromEntries(keys.map(k=>[k,lookupCache[k]]));
+              try{if(this.infra.canResearch())this.put("token_lookup_v1",pruned);}catch{}
+              return {ok:true,state:"ok",query:rawContract,source,results:present(hits),count:hits.length,notes:["Fetched from Bitget Web3 FullInfo; reused for 30 minutes"]};
+            }
+            notes.push("Bitget returned no priced market for this contract");
+          }
+        }catch{}
+      }
+      // Supplementary free DEX Screener search fallback (respects provider cooldown).
+      if(!preview&&(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)<=now&&typeof this.providerJSON==="function"){
+        try{
+          const d=await this.providerJSON("dex-lookup","https://api.dexscreener.com/latest/dex/search?q="+encodeURIComponent(rawContract),x=>Array.isArray(x?.pairs));
+          if(d.ok&&Array.isArray(d.data?.pairs)){
+            const t=Date.parse(d.at);
+            const chainId={solana:"solana",bsc:"bsc",ethereum:"ethereum",base:"base"};
+            const hits=[];
+            for(const p of d.data.pairs){const net=chainId[p.chainId];const mint=p.baseToken?.address;if(!net||!mint||norm(net,mint)!==norm(net,rawContract))continue;if(!(Number(p.priceUsd)>0))continue;
+              hits.push({network:net,mint,kind:"lookup",name:p.baseToken?.name??null,symbol:p.baseToken?.symbol??null,liveMarket:{priceUsd:Number(p.priceUsd),liquidityUsd:Number.isFinite(Number(p.liquidity?.usd))?Number(p.liquidity.usd):null,marketCap:Number.isFinite(Number(p.marketCap))?Number(p.marketCap):null,fdv:Number.isFinite(Number(p.fdv))?Number(p.fdv):null,volume24h:Number.isFinite(Number(p.volume?.h24))?Number(p.volume.h24):null,volume5m:Number.isFinite(Number(p.volume?.m5))?Number(p.volume.m5):null,buys24h:Number.isFinite(Number(p.txns?.h24?.buys))?Number(p.txns.h24.buys):null,sells24h:Number.isFinite(Number(p.txns?.h24?.sells))?Number(p.txns.h24.sells):null,change5m:Number.isFinite(Number(p.priceChange?.m5))?Number(p.priceChange.m5):null,change1h:Number.isFinite(Number(p.priceChange?.h1))?Number(p.priceChange.h1):null,change24h:Number.isFinite(Number(p.priceChange?.h24))?Number(p.priceChange.h24):null,pairAddress:p.pairAddress,checkedAt:new Date(t).toISOString(),source:"DEX Screener search"},poolCreatedAt:Number.isFinite(Number(p.pairCreatedAt))?new Date(Number(p.pairCreatedAt)).toISOString():null});}
+            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);try{if(this.infra.canResearch())this.put("token_lookup_v1",Object.fromEntries(keys.map(k=>[k,lookupCache[k]])));}catch{}return {ok:true,state:"ok",query:rawContract,source,results:present(hits.slice(0,5)),count:Math.min(5,hits.length),notes:["Fetched from DEX Screener search"]};}
+          }
+        }catch{}
+      }
+      return {ok:true,state:"not-found",query:rawContract,source:"none",results:[],count:0,notes:[...notes,"No local, Bitget or DEX Screener observation found for this contract"]};
+    }
+    if(text){
+      const local=matchLocalToken(universe,text,10);
+      if(local.length)return {ok:true,state:"ok",query:text,source,results:present(local),count:local.length,notes:["Matched existing observed or cached records"]};
+      if(!this.env?.PREVIEW_MODE&&(this.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)<=now&&typeof this.providerJSON==="function"){
+        try{
+          const d=await this.providerJSON("dex-lookup","https://api.dexscreener.com/latest/dex/search?q="+encodeURIComponent(text),x=>Array.isArray(x?.pairs));
+          if(d.ok&&Array.isArray(d.data?.pairs)){
+            const t=Date.parse(d.at);const chainId={solana:"solana",bsc:"bsc",ethereum:"ethereum",base:"base"};const hits=[];const seen=new Set();
+            for(const p of d.data.pairs.slice(0,40)){const net=chainId[p.chainId];const mint=p.baseToken?.address;if(!net||!mint||!(Number(p.priceUsd)>0))continue;const k=mk(net,mint);if(seen.has(k))continue;seen.add(k);hits.push({network:net,mint,kind:"lookup",name:p.baseToken?.name??null,symbol:p.baseToken?.symbol??null,liveMarket:{priceUsd:Number(p.priceUsd),liquidityUsd:Number.isFinite(Number(p.liquidity?.usd))?Number(p.liquidity.usd):null,marketCap:Number.isFinite(Number(p.marketCap))?Number(p.marketCap):null,fdv:Number.isFinite(Number(p.fdv))?Number(p.fdv):null,volume24h:Number.isFinite(Number(p.volume?.h24))?Number(p.volume.h24):null,volume5m:Number.isFinite(Number(p.volume?.m5))?Number(p.volume.m5):null,buys24h:Number.isFinite(Number(p.txns?.h24?.buys))?Number(p.txns.h24.buys):null,sells24h:Number.isFinite(Number(p.txns?.h24?.sells))?Number(p.txns.h24.sells):null,change5m:Number.isFinite(Number(p.priceChange?.m5))?Number(p.priceChange.m5):null,change1h:Number.isFinite(Number(p.priceChange?.h1))?Number(p.priceChange.h1):null,change24h:Number.isFinite(Number(p.priceChange?.h24))?Number(p.priceChange.h24):null,pairAddress:p.pairAddress,checkedAt:new Date(t).toISOString(),source:"DEX Screener search"}});if(hits.length>=10)break;}
+            if(hits.length){source="dexscreener";for(const it of hits)lookupCache[mk(it.network,it.mint)]={at:now,record:it};const keys=Object.keys(lookupCache).sort((a,b)=>(lookupCache[b]?.at??0)-(lookupCache[a]?.at??0)).slice(0,32);try{if(this.infra.canResearch())this.put("token_lookup_v1",Object.fromEntries(keys.map(k=>[k,lookupCache[k]])));}catch{}return {ok:true,state:"ok",query:text,source,results:present(hits),count:hits.length,notes:["Fetched from DEX Screener search"]};}
+          }
+        }catch{}
+      }
+      return {ok:true,state:"not-found",query:text,source:"none",results:[],count:0,notes:["No matching tracked token or search result"]};
+    }
+    return {ok:false,state:"invalid-input",reason:"Provide a contract address, name or ticker",results:[],count:0};
+  }
   async fetch(request){
     const path=new URL(request.url).pathname,previewMode=Boolean(this.env?.PREVIEW_MODE);
     const previewStatus={state:"preview",mode:"Preview mode (scheduled jobs & Telegram disabled)",source:"None (preview mode)"};
@@ -2531,7 +2614,8 @@ export class Radar {
       // Only cache misses for known assets are allowed to reach Bitget.
       const tracked=Object.values(this.get("coverage_v71")?.marks??{}).some(m=>m.mint===contract&&
         ({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[m.network]===normChain)||
-        this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract);
+        this.get("bitget_explore_v1")?.rows?.some(r=>r.chain===normChain&&r.contract===contract)||
+        Object.values(this.get("token_lookup_v1")??{}).some(x=>x?.record?.mint===contract&&({solana:"sol",ethereum:"eth",bsc:"bnb",base:"base"})[x.record.network]===normChain);
       const infra=this.infra.status();
       this.chartNextByKey??={};
       for(const k of Object.keys(this.chartNextByKey))if(this.chartNextByKey[k]<nowMs-600000)delete this.chartNextByKey[k];
@@ -2573,6 +2657,21 @@ export class Radar {
       }finally{
         if(chartScope){this.infra.coverageLeft=null;if(!this.infra.commandDepth)try{this.infra.checkpoint();}catch{}}
       }
+    }
+    if(path==="/lookup"&&request.method==="GET"){
+      const u=new URL(request.url);
+      try{return json(await this.lookupToken({q:u.searchParams.get("q")??"",chain:u.searchParams.get("chain")??"",contract:u.searchParams.get("contract")??""}));}
+      catch(e){return json({ok:false,state:"degraded",reason:errorCode(e),results:[],count:0});}
+    }
+    if(path==="/radar"&&request.method==="GET"){
+      const nowMs=Date.now(),rank=this.lastComputedRank??this.top10();
+      const cov=this.get("coverage_v71")??{},marks=cov.marks??{};
+      const rows=[...this.sql.exec("SELECT k,payload FROM competitive_candidates WHERE state!='ARCHIVED' ORDER BY due,k LIMIT 260")].map(r=>applyMark(JSON.parse(r.payload),marks[r.k],nowMs));
+      const rankingKeys=new Set([...(rank.publicTop10??[]),...(rank.live??[]),...(rank.overall??[]),...(rank.allCandidates??[]).filter(e=>e.autonomousQualified||e.liveLead)].map(e=>(e.network??"solana")+":"+(e.network&&e.network!=="solana"?String(e.mint).toLowerCase():e.mint)));
+      const freshness=freshnessSegments(rows,nowMs,{rankingKeys});
+      const mods=rows.map(e=>intelligenceModules(e,nowMs).modules).flat();
+      const paper=this.get("adaptive_paper_summary")??this.alphaOutcomeSummary().paper;
+      return json({ok:true,state:"ok",at:new Date(nowMs).toISOString(),release:BUILD_RELEASE,modules:INTELLIGENCE_MODULES,radar:radarSummary(mods),freshness,virtualPortfolio:virtualPortfolio(paper),observationList:rows.map(e=>{const r=earlyRejection(e,nowMs);return r.lowFrequency?{key:(e.network??"solana")+":"+(e.network&&e.network!=="solana"?String(e.mint).toLowerCase():e.mint),network:e.network??"solana",mint:e.mint,name:e.name??null,symbol:e.symbol??null,tier:r.tier,reasons:r.reasons}:null;}).filter(Boolean).slice(0,80),prioritySelection:cov.prioritySelection??null});
     }
     if((path==="/snapshot"||path==="/markets")&&request.method==="GET"){
       const exploreQuery=path==="/markets"?new URL(request.url).search:"";
@@ -2634,6 +2733,7 @@ export class Radar {
         scheduler:schedulerMeta,
         evidencePolicy:{mode:"option-b-v4",ttls:EVIDENCE_TTLS},
         coverage:top?.intelligence?.coverage??null,
+        freshness:top?.registry?.freshnessSegments??null,
         counts:{evaluated:top?.evaluated??0,autonomousCount:top?.autonomousCount??0,liveCount:top?.liveCount??0,qualified:top?.qualified??0},
         publicTop10:(top?.publicTop10??[]).slice(0,10).map(allowItem),
         publicTop10ByChain:Object.fromEntries(["solana","bsc","ethereum"].map(c=>[c,(top?.publicTop10ByChain?.[c]??[]).slice(0,10).map(allowItem)])),
@@ -2643,7 +2743,7 @@ export class Radar {
       };
       const serialized=JSON.stringify(publicBody);
       const stableAt=top.at;
-      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,counts:publicBody.counts,publicTop10:publicBody.publicTop10,publicTop10ByChain:publicBody.publicTop10ByChain,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
+      const etagSource=JSON.stringify({release:publicBody.release,snapshotAt:stableAt,nextAlarm:publicBody.nextAlarm,scheduler:publicBody.scheduler,coverage:publicBody.coverage,freshness:publicBody.freshness,counts:publicBody.counts,publicTop10:publicBody.publicTop10,publicTop10ByChain:publicBody.publicTop10ByChain,live:publicBody.live,overall:publicBody.overall,announcementsPublic:publicBody.announcementsPublic,nextCheckState:publicBody.refreshSchedule?.nextCheckState??null});
       const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(etagSource));
       const etag='W/"'+[...new Uint8Array(digest)].slice(0,12).map(b=>b.toString(16).padStart(2,"0")).join("")+'"';
       const cacheHeaders={"Content-Type":"application/json;charset=utf-8","ETag":etag,"Cache-Control":"public, max-age=15, s-maxage=30, stale-while-revalidate=60","Vary":"Accept-Encoding","X-Content-Type-Options":"nosniff"};
@@ -2719,6 +2819,6 @@ export default {
     if(p==="/api/admin/logout"&&req.method==="POST"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/admin/logout",{method:"POST",headers:req.headers});}
     if(p.startsWith("/api/admin/announcements")&&(req.method==="GET"||req.method==="POST")){const raw=req.method==="POST"?await req.text():undefined;const innerPath=p.slice("/api".length);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal"+innerPath,{method:req.method,headers:req.headers,...(raw!==undefined?{body:raw}:{})});}
     if(p==="/api/ai/advisory"&&req.method==="POST"){const raw=await req.text();return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/ai/advisory",{method:"POST",headers:req.headers,body:raw});}
-    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(["/api/markets","/api/feed","/api/v1/feed","/api/v1/markets"].includes(p)){const q=new URL(req.url).search;const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets"+q,{headers:fwd});}if(["/api/candles","/api/v1/candles"].includes(p)){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(["/api/token","/api/v1/token"].includes(p)){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
+    if(req.method!=="GET")return new Response("Method not allowed",{status:405});if(p==="/")return new Response(page,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});if(["/api/markets","/api/feed","/api/v1/feed","/api/v1/markets"].includes(p)){const q=new URL(req.url).search;const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/markets"+q,{headers:fwd});}if(["/api/candles","/api/v1/candles"].includes(p)){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/candles"+q);}if(["/api/lookup","/api/search","/api/v1/lookup","/api/v1/search"].includes(p)){const q=new URL(req.url).search;return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/lookup"+q);}if(["/api/radar","/api/v1/radar"].includes(p)){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/radar");}if(["/api/token","/api/v1/token"].includes(p)){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/token");}if(p==="/api/news"){return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/news");}if(p==="/api/snapshot"||p==="/api/v1/snapshot"){const fwd=new Headers();const inm=req.headers.get("If-None-Match");if(inm)fwd.set("If-None-Match",inm);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/snapshot",{headers:fwd});}if(p==="/api/events"||p==="/health"){const fwdHeaders=new Headers();const tg=req.headers.get("X-Telegram-Init-Data");if(tg)fwdHeaders.set("X-Telegram-Init-Data",tg);return env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/state",{headers:fwdHeaders});}return new Response("Not found",{status:404});},
   async scheduled(event,env,ctx){if(env?.PREVIEW_MODE)return;const result=await env.RADAR.get(env.RADAR.idFromName("solana")).fetch("https://internal/tick",{method:"POST"});if(!result.ok)throw Error("Scheduled tick failed");const tick=await result.json();console.log(JSON.stringify({...runtimeEvidence(tick,BUILD_RELEASE),infrastructure:tick.infrastructure??null}));}
 };

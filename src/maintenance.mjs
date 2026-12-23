@@ -2,6 +2,7 @@ import {selectWindow,observations} from './research-window.mjs';
 // A bounded maintenance pass on the existing Radar alarm. No second scanner.
 // It never promotes a token, refreshes an audit or changes a risk threshold.
 import {hotBatchForMarket,hotBatchForAudit} from "./adaptive-tiers.mjs";
+import {earlyRejection,isLowFrequencyObservation} from "./intelligence-modules.mjs";
 import {reserveMark} from "./venue-coverage.mjs";
 import {commitFinalizedScan,scanFinalizedPairs,selectEventProvider} from "./evm-events.mjs";
 import {mergeCandidate,refreshFromPairs,validCandidate} from "./competitive-alpha.mjs";
@@ -205,7 +206,8 @@ export async function maintain(radar,release,now=Date.now()){
   const isBackedOff=k=>Number.isFinite(savedBackoff[k]?.retryAt)&&savedBackoff[k].retryAt>now;
   const order=(a,b)=>Number(ranked.has(key(b)))-Number(ranked.has(key(a)))||(attempts[key(a)]??0)-(attempts[key(b)]??0);
   const records=[...byKey.values()].filter(e=>validCandidate(e)&&!isPoolMintMismatch(e)).sort(order);
-  const needFresh=e=>!(now-time(saved[key(e)])<90000)&&!isBackedOff(key(e));
+  const lowFrequency=new Set(records.filter(e=>isLowFrequencyObservation(e,now)).map(key));
+  const needFresh=e=>{const k=key(e);const minAge=lowFrequency.has(k)?1800000:90000;return !(now-time(saved[k])<minAge)&&!isBackedOff(k);};
   // Single consolidated Bitget multi-chain batch runs on BOTH full and venueOnly passes when healthy/not cooling
   // (1 FullInfo call covers up to 50 SOL/BNB/ETH assets with per-chain floor + cold rotation).
   let bitgetRes={state:"skipped",marks:[],requested:0,returnedCount:0,pricedCount:0,holdersCount:0,socialCount:0,byChain:{},schemaSample:null,missedKeys:[]};
@@ -236,7 +238,7 @@ export async function maintain(radar,release,now=Date.now()){
   const turn=chains[(scan-1)%3],geckoChain=chains[(scan-1)%3];
   const dexCooling=(radar.get("provider_cooldown_api.dexscreener.com")?.retryAt??0)>now;
   const dexEligible=c=>{
-   const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e)
+   const pool=records.filter(e=>e.network===c&&!refreshedByBg.has(key(e))&&needFresh(e)&&earlyRejection(e,now).tier==="research"
      &&(!hasBitget||bitgetRes.missedKeys.includes(key(e))||ranked.has(key(e))));
    return hotBatchForMarket(pool,now,{limit:30,savedMarks:saved,backedOffKeys:new Set(Object.keys(savedBackoff).filter(isBackedOff))});
   };
@@ -480,15 +482,38 @@ export async function priorityMarket(radar,now,heavyDue){
    return mark?.liveMarket&&!applied.liveMarket&&Number.isFinite(mark.liveMarket.priceUsd)&&mark.liveMarket.priceUsd>0
     ?{...applied,liveMarket:mark.liveMarket}:applied;
   }).filter(e=>validCandidate(e)&&!isPoolMintMismatch(e));
- const batch=hotBatchForMarket(rows,now,{protectedKeys:radar.protectedCandidates(),limit:50,minPerChain:10,includeCold:8,windowMs:90000});
- if(!batch.length)return {ok:true,updated:0,requested:0};
+ const researchRows=rows.filter(e=>earlyRejection(e,now).tier==="research");
+ const observationCount=rows.length-researchRows.length;
+ const batch=hotBatchForMarket(researchRows,now,{protectedKeys:radar.protectedCandidates(),limit:50,minPerChain:10,includeCold:8,windowMs:90000});
+ if(!batch.length)return {ok:true,updated:0,requested:0,observationList:observationCount};
  const result=await radar.bitgetBatchShared(batch.map(e=>({chain:e.network,mint:e.mint})),now,30000,4000,true);
  // Discard late responses if a newer coverage pass has already committed.
  const current=radar.get("coverage_v71")??{};
  if(current.started!==previous.started||current.lastCollectorSeq!==previous.lastCollectorSeq||current.priorityAt!==previous.priorityAt)return {skipped:"stale",updated:0};
  const wanted=new Map(batch.map(e=>[key(e),e]));
+ const bgItems=result.ok&&Array.isArray(result.items)?result.items:[];
+ const pricedKeys=new Set(bgItems.filter(it=>it?.liveMarket?.priceUsd>0).map(it=>key({...it,network:it.network??it.chain})));
+ // Replace unpriceable priority slots with supplementary DEX Screener quotes when
+ // Bitget misses them. Bounded to two chain requests per priority tick.
+ const dexItems=[];
+ const missed=batch.filter(e=>!pricedKeys.has(key(e)));
+ if(missed.length&&typeof radar.providerJSON==="function"&&(radar.get?.("provider_cooldown_api.dexscreener.com")?.retryAt??0)<=now){
+  const byChain=new Map();
+  for(const e of missed){const list=byChain.get(e.network)??[];if(list.length<30)list.push(e);byChain.set(e.network,list);}
+  for(const [chain,list] of [...byChain.entries()].slice(0,2)){
+   try{
+    const res=await radar.providerJSON("dex-priority-"+chain,"https://api.dexscreener.com/tokens/v1/"+chain+"/"+list.map(e=>e.mint).join(","),Array.isArray);
+    if(!res.ok||!Array.isArray(res.data))continue;
+    const t=Date.parse(res.at);
+    for(const e of list){
+     const obs=refreshFromPairs(e,res.data,t)?.liveMarket;
+     if(obs?.priceUsd>0)dexItems.push({network:chain,mint:e.mint,liveMarket:obs});
+    }
+   }catch{}
+  }
+ }
  let updated=0,newest=Date.parse(previous.lastMarketIngestionAt??"")||0;
- for(const item of result.ok?result.items??[]:[]){
+ for(const item of [...bgItems,...dexItems]){
   const k=key({...item,network:item.network??item.chain}),e=wanted.get(k),at=time(item);
   if(!e||!freshMarket(at,Date.now())||!(item.liveMarket?.priceUsd>0)||at<=time(marks[k])||at<=time(e))continue;
   const mark=marketMark(e,item.liveMarket,item);
@@ -501,7 +526,8 @@ export async function priorityMarket(radar,now,heavyDue){
  const activeKeys=new Set(active.map(r=>r.k));
  for(const k of Object.keys(marks))if(!activeKeys.has(k))delete marks[k];
  radar.put("coverage_v71",{...previous,marks,priorityAt:now,heavyDue,priorityUpdated:updated,
+  prioritySelection:{requested:batch.length,priced:batch.filter(e=>pricedKeys.has(key(e))||dexItems.some(d=>key(d)===key(e))).length,bitgetPriced:pricedKeys.size,dexPriced:dexItems.length,observationList:observationCount,researchEligible:researchRows.length},
   lastMarketIngestionAt:updated?iso(newest):previous.lastMarketIngestionAt??null});
  if(updated){radar.readSnapshot=null;radar.publicRankCache=null;radar.lastComputedRank=null;}
- return {ok:result.ok!==false,updated,requested:batch.length,items:result.ok?result.items?.length??0:0};
+ return {ok:result.ok!==false,updated,requested:batch.length,items:bgItems.length,dexItems:dexItems.length,observationList:observationCount};
 }

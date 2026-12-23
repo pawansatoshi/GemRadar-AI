@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   let TOKENS = [], byId = Object.create(null), feed, coin, failed = false, research = "top", windowMinutes = 60, candleTf = "15m";
+  let radarInfo = null, radarDue = 0, lookupResult = null, lookupQuery = "", lookupBusy = false;
   const TFS = ["1m", "5m", "15m", "1h", "4h", "1d", "7d"];
   let chartView = "chart", chartFull = false;
   const candleCache = new Map();
@@ -499,6 +500,7 @@
           <label class="toggle"><input type="checkbox" id="hideRejected" ${ui.hideRejected ? "checked" : ""}><span>${esc(tr("hide.rejected"))}</span></label>
         </div>
       </div>
+      ${ui.q&&looksLikeContract(ui.q)&&!list.length?lookupPanel():""}
       ${priority.length?`<div class="section-head"><h2 class="h2">Priority opportunities · ${priority.length}</h2><p class="muted small">Fresh, evidence-cleared or watchlist names. Nothing here is a guarantee of safety or return.</p></div>
       <div class="tlist" role="list">${listHead}${priority.slice(0,take).map(tokenRow).join("")}</div>
       ${priority.length>take?`<button class="btn more" data-more>Show more · ${take} of ${priority.length}</button>`:""}`:""}
@@ -525,6 +527,22 @@
         : `<div class="empty big"><div class="empty-star">${ICON.star(false)}</div><b>${esc(tr("empty.saved"))}</b><p class="muted">${esc(tr("empty.saved.desc"))}</p><a class="btn primary" href="#/explore">${esc(tr("explore.cta"))}</a></div>`}`;
   }
 
+  function looksLikeContract(q) { return /^0x[0-9a-fA-F]{40}$/.test(q) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q); }
+  function lookupPanel() {
+    const r = lookupResult && lookupResult.query === ui.q ? lookupResult : null;
+    if (!r) return `<section class="panel" id="lookup-panel"><b>Contract lookup</b><p class="muted small">${lookupBusy ? "Searching tracked data, Bitget Web3 and DEX Screener for this contract…" : "Press Enter or wait a moment to search this contract across supported chains."}</p></section>`;
+    if (!r.results?.length) return `<section class="panel" id="lookup-panel"><b>Contract lookup</b><p class="muted small">${esc(r.notes?.[0] || "No observation found for this contract.")}</p></section>`;
+    return `<section class="panel" id="lookup-panel"><b>Contract lookup · ${r.results.length} result(s)</b><p class="muted small">${esc(r.notes?.[0] || "")}</p>${r.results.map((x) => `<article style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(x.symbol || "?")} · ${esc(x.name || shortAddr(x.mint))}</b><span class="pill neutral">${esc((CHAINS[x.network] || { name: x.network }).name)}</span></div><p class="small mono muted">${esc(x.mint)}</p><p class="small">Price ${fmtPrice(x.liveMarket?.priceUsd)} · Liquidity ${fmtUsd(x.liveMarket?.liquidityUsd)} · Radar ${x.intelligence?.radar?.score ?? "—"}/100</p>${x.rejection?.reasons?.length ? `<p class="small down">Early rejection: ${esc(x.rejection.reasons.join("; "))}</p>` : `<p class="small up">No early-rejection finding</p>`}<div class="sigs">${(x.intelligence?.modules || []).map((m) => `<div class="sig"><span>${esc(m.label)} · ${m.score ?? "—"}</span>${Number.isFinite(m.score) ? `<div class="bar"><i style="width:${Math.max(0, Math.min(100, m.score))}%"></i></div>` : ""}</div>`).join("")}</div>${x.tracked ? `<a class="btn" href="#/token/${esc(x.network === "solana" ? "sol:" : x.network === "bsc" ? "bnb:" : x.network === "ethereum" ? "eth:" : "base") + ":" + esc(x.mint)}">Open tracked token</a>` : `<p class="faint small">Untracked token · genuine market evidence only; no ranking slot is created.</p>`}</article>`).join("")}</section>`;
+  }
+  async function triggerLookup(q) {
+    if (!looksLikeContract(q) || lookupBusy || lookupQuery === q) return;
+    lookupQuery = q; lookupBusy = true; lookupResult = null; render();
+    try {
+      const data = await json(`/api/lookup?q=${encodeURIComponent(q)}`);
+      if (ui.q === q) lookupResult = data;
+    } catch { if (ui.q === q) lookupResult = { query: q, results: [], notes: ["Lookup request failed; try again shortly."] }; }
+    finally { lookupBusy = false; lookupQuery = ""; if (ui.q === q) render(); }
+  }
   function signals(t) {
     const prov = t.provisionalSignals;
     if (prov && typeof prov === "object" && Object.values(prov).some((v) => Number.isFinite(v))) {
@@ -586,6 +604,7 @@
         </div></li>`).join("")}</ol>
       <p class="muted"><b>${ranked.length} of 10</b> slots filled.${ranked.length === 0 ? " Waiting for tokens that pass all mandatory security gates with fresh market evidence." : ""}</p>
       ${grouped.length?`<div class="pulse-head"><strong>Leading blockers</strong>${grouped.map(([k,v])=>`<span>${esc(k)} · ${v}</span>`).join("")}</div>`:""}
+      ${radarPanel()}
       ${watch()}
       <details class="panel research-detail"><summary>${esc(tr("held.back"))} · ${held.length}</summary>
       <div class="heldlist">${held.sort((a,b)=>Number(a.stale)-Number(b.stale)||b.liq-a.liq).slice(0,5).map(heldCard).join("")}</div></details>
@@ -595,6 +614,25 @@
       ${rejected.length>archiveTake?`<button class="btn more" data-more-archive>Show more · ${archiveTake} of ${rejected.length}</button>`:""}</details>`;
   }
 
+  function radarPanel() {
+    if (!radarInfo?.ok) return "";
+    const rad = radarInfo.radar || {}, fs = radarInfo.freshness || {}, vp = radarInfo.virtualPortfolio || {};
+    const seg = (label, s) => `<div class="kpi"><span class="faint">${esc(label)}</span><b class="mono">${s?.fresh ?? 0}/${s?.total ?? 0} · ${s?.pct == null ? "—" : s.pct + "%"}</b></div>`;
+    return `<section class="panel" style="margin-top:14px"><h2 class="ph">Intelligence radar</h2>
+      <p class="small muted">Evidence-based module mean: <b>${rad.score ?? "—"}/100</b> · coverage ${rad.coverage ?? 0}% over ${rad.totalModules ?? 0} modules. Unknown evidence never scores.</p>
+      <div class="kpis" style="margin:8px 0">${seg("Registry fresh", fs.registry)}${seg("Priceable priority fresh", fs.priceablePriorityPool)}${seg("Ranking candidates fresh", fs.rankingCandidates)}</div>
+      <p class="small muted">Low-frequency observation list: ${fs.observationList?.total ?? 0} rows (${fs.observationList?.confirmedRejected ?? 0} confirmed high-risk).</p>
+      <p class="small muted">Virtual portfolio: ${esc(String(vp.state || "unavailable"))} · ${vp.simulated ?? 0} simulated of ${vp.independentPositions ?? 0} independent delayed positions · mean ${Number.isFinite(vp.meanReturnPct) ? vp.meanReturnPct.toFixed(2) + "%" : "—"}. ${esc(vp.scope || "")}</p>
+    </section>`;
+  }
+  function tokenModules(t) {
+    const mods = Array.isArray(t.intelligenceModules) ? t.intelligenceModules : [];
+    if (!mods.length) return "";
+    return `<section class="panel wide"><h2 class="ph">Intelligence modules <span class="pill neutral mono">${t.intelligence?.score ?? "—"}/100</span></h2>
+      <p class="small muted">Eight deterministic evidence modules. Missing evidence stays unknown; this is not a safety guarantee.</p>
+      <div class="sigs">${mods.map((m) => `<div class="sig"><span>${esc(m.label)} · ${m.score ?? "—"} · ${esc(m.state)}</span>${Number.isFinite(m.score) ? `<div class="bar"><i style="width:${Math.max(0, Math.min(100, m.score))}%"></i></div>` : ""}<small class="faint">${esc(m.evidence?.map((e) => `${e.label}: ${e.detail}`).slice(0, 2).join(" · ") || "Evidence unavailable")}</small></div>`).join("")}</div>
+      ${Array.isArray(t.rejection?.reasons) && t.rejection.reasons.length ? `<p class="small down">Early rejection: ${esc(t.rejection.reasons.join("; "))}</p>` : ""}</section>`;
+  }
   function news() {
     return (feed?.announcements || []).map((a) => `<article class="notice"><b>${esc(a.title)}</b><p>${esc(a.body)}</p><small>${esc(when(a.publishedAt))}</small></article>`).join("");
   }
@@ -902,6 +940,7 @@
           <div style="margin-top:14px">${signals(t)}</div>
         </section>
 
+        ${tokenModules(t)}
         <section class="panel wide">
           <h2 class="ph">${esc(tr("summary.title"))}</h2>
           <div class="summary">
@@ -1267,6 +1306,7 @@
         ui.q = e.target.value; store.set("explore", ui);
         const pos = e.target.selectionStart; render();
         const q = $("#q"); if (!q) return; q.focus(); q.setSelectionRange(pos, pos);
+        if (looksLikeContract(ui.q) && !TOKENS.some((t) => t.address.toLowerCase() === ui.q.toLowerCase() || t.address === ui.q)) triggerLookup(ui.q);
       }, 160);
     }
   });
@@ -1340,6 +1380,10 @@
           $("#quote").textContent=!coin?"Launch status unavailable":launched()?(coin.stale?"Market unavailable":fmtPrice(coin.market?.priceUsd)):coin.statusLabel;
           if(route().name==="gradar")render();
         });
+      }
+      if (Date.now() >= radarDue) {
+        radarDue = Date.now() + 120000;
+        json("/api/radar").then((value) => { radarInfo = value; if (route().name === "research") render(); }).catch(() => {});
       }
       const pending=window.firstMarketRead;
       delete window.firstMarketRead;

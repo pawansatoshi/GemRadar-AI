@@ -1,4 +1,5 @@
 import {networks,linkReport} from './bitget-scanner.mjs';
+import {intelligenceModules,earlyRejection,radarSummary} from './intelligence-modules.mjs';
 
 const tags={solana:'sol',ethereum:'eth',bsc:'bnb',base:'base'};
 const id=e=>(tags[e.network]??e.chain)+':'+(e.mint??e.contract);
@@ -291,7 +292,11 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
     if(check?.locked!=null&&!e.lpLock&&e.lpLockedPct==null)
       evidence.lpLock={lockedPct:check.locked,source:'Bitget FullInfo',checkedAt};
     const gates=buildGates({e:evidence,scanRow,flaggedAt:mark?.securityEvidence?.materialFlag?(mark.securityEvidence.checkedAt?Date.parse(mark.securityEvidence.checkedAt):number(at)):scan.flagged?.[key]??null,liq,mcap,holderDist,marketAt:number(at),now});
+    const intelligenceRecord={...evidence,thirdPartyRisk:mark?.securityEvidence?.materialFlag?{...(evidence.thirdPartyRisk??{}),materialFlag:true,source:mark.securityEvidence.source??'Bitget Web3 FullInfo'}:evidence.thirdPartyRisk,insiderPct:holderDist.insider??evidence.insiderPct,sniperPct:holderDist.sniper??evidence.sniperPct,top10OwnerPct:holderDist.top10??evidence.top10OwnerPct,devHolderPct:holderDist.dev??evidence.devHolderPct};
+    const intelligence=intelligenceModules(intelligenceRecord,now);
+    const rejection=earlyRejection(intelligenceRecord,now);
     const row={
+      intelligence:radarSummary(intelligence.modules),intelligenceModules:intelligence.modules,rejection,
       active:slots?.keys?.includes(e.key)??false,
       chain:tags[e.network],address:e.mint,logo:lm.icon??scanRow?.logo??null,name:mark?.name||e.name,symbol:mark?.symbol||e.symbol,
       created:e.createdAt??e.poolCreatedAt,pool,launchpad:detectLaunchpad(e),
@@ -341,6 +346,13 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
     rows.set(key,row);
   }
   const allRows=[...rows.values()];
+  const radarRows=allRows.map(r=>r.intelligenceModules).filter(Array.isArray);
+  const radar=radarSummary(radarRows.flat());
+  const observationList={total:allRows.filter(r=>r.rejection?.lowFrequency).length,confirmedRejected:allRows.filter(r=>r.rejection?.tier==='reject').length,unpriceable:allRows.filter(r=>r.stale).length};
+  const moduleAgg={};
+  for(const mods of radarRows)for(const mod of mods){if(!mod?.id)continue;const a=moduleAgg[mod.id]??{label:mod.label,sum:0,n:0,states:{}};if(Number.isFinite(mod.score)){a.sum+=mod.score;a.n++;}a.states[mod.state]=(a.states[mod.state]??0)+1;moduleAgg[mod.id]=a;}
+  const moduleSummary=Object.fromEntries(Object.entries(moduleAgg).map(([id,a])=>[id,{label:a.label,meanScore:a.n?Math.round((a.sum/a.n)*10)/10:null,known:a.n,states:a.states}]));
+  const evidenceRadar={...radar,modules:moduleSummary,observationList};
   // Provisional equal-weight 25/25/25/25 signals across eligible non-stale candidates (never overrides security gates).
   const eligible=allRows.filter(r=>r.status==='pass'&&!r.stale);
   const sigDefs=[
@@ -366,7 +378,7 @@ export function marketFeed(top={},scan={},marks={},now=Date.now(),slots=null){
     .slice(0,30)
     .map(({at,code,key,reason})=>({at,code,key,reason}));
   return {
-    at:top.at,networks,views,rows:allRows,slower:scan.status==='degraded',
+    at:top.at,networks,views,rows:allRows,radar:evidenceRadar,slower:scan.status==='degraded',
     events:publicEvents,
     slotBreakdown:slots?.keys?{priority:slots.priority,newlyDiscovered:slots.newlyDiscovered,rotating:slots.rotating,total:slots.total,at:slots.at}:scan.slotBreakdown??null,
     scoringModel:{

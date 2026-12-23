@@ -142,7 +142,9 @@ export async function collect(old={},env={},now=Date.now(),request=bitgetRequest
     if(remainingPool.length)state.rotateCursor=(rotatingStart+rotatingSlots.length)%remainingPool.length;
     state.slotBreakdown={priority:prioritySlots.length,newlyDiscovered:newSlots.length,rotating:rotatingSlots.length,total:rows.length};
     state.rows=rows;
-    state.discoveryDue=now+30*minute;
+    // Alternate discovery and FullInfo enrichment every 5-minute watchdog slot
+    // so new promising tokens across all supported networks enter continuously.
+    state.discoveryDue=now+10*minute;
     if(rows.length&&room>=50)state.status='waiting';
     return state;
   }
@@ -227,7 +229,7 @@ export async function scanMarkets(radar){
 
 export function applyWarnings(rows,flagged){
   if(!flagged)return;
-  const tag={solana:'sol',ethereum:'eth',bsc:'bnb'};
+  const tag={solana:'sol',ethereum:'eth',bsc:'bnb',base:'base'};
   for(const row of rows){
     const at=flagged[tag[row.network]+':'+row.mint];
     if(at)row.thirdPartyRisk={...row.thirdPartyRisk,materialFlag:true,source:'Bitget FullInfo',checkedAt:new Date(at).toISOString()};
