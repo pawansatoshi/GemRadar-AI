@@ -25,10 +25,9 @@ export function admitBitget(radar,now){
       charged>=limit?resetAt:day*DAY+Math.ceil((charged-burst+1)*DAY/limit)};
   }
   if(charged===reserved){
-    // The isolated maintenance pass makes one batch call. Reserving eight
-    // before eviction would charge seven unused requests on every restart.
-    const isolated=radar.infra?.status?.().mode==="recovery-only";
-    const left=Math.min(isolated?1:8,limit-reserved);
+    // Reserve one call at a time. Reserving eight jumps ahead of the linear
+    // release curve and stalls the 3-minute market clock for about 11 minutes.
+    const left=Math.min(1,limit-reserved);
     radar.put(KEY,{...(radar.get(KEY)??{}),day,reserved:reserved+left});
     radar.bitgetLease={day,left};
   }

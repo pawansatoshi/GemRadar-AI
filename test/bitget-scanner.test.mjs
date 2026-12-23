@@ -67,9 +67,9 @@ test('aggregate cap paces all callers, forfeits leases on restart and resets at 
   for(let i=0;i<6;i++)assert.equal(admitBitget(radar,now).ok,true);
   assert.equal(admitBitget(radar,now).ok,false);
   radar=make();
-  assert.equal(usage(radar,now).charged,8);
+  assert.equal(usage(radar,now).charged,6);
   const end=now+86400000-1;
-  for(let i=8;i<1008;i++)assert.equal(admitBitget(radar,end).ok,true);
+  for(let i=6;i<1008;i++)assert.equal(admitBitget(radar,end).ok,true);
   assert.equal(admitBitget(make(),end).ok,false);
   assert.equal(admitBitget(make(),end+1).ok,true);
   radar.env.BITGET_DAILY_CALLS='0';
